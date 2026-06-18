@@ -5,7 +5,8 @@ description: "Cross-platform client for the Harbour product"
 publish_to: 'none' # Remove this line if you wish to publish to pub.dev
 platforms:
   android:
-  web:
+  linux:
+  windows:
 
 # The following defines the version and build number for your application.
 # A version number is three numbers separated by dots, like 1.2.43
