@@ -18,16 +18,7 @@ migration:
     - platform: android
       create_revision: a68ab705d988f1df3eb42b11e421b84465a2ac1f
       base_revision: a68ab705d988f1df3eb42b11e421b84465a2ac1f
-    - platform: ios
-      create_revision: a68ab705d988f1df3eb42b11e421b84465a2ac1f
-      base_revision: a68ab705d988f1df3eb42b11e421b84465a2ac1f
     - platform: linux
-      create_revision: a68ab705d988f1df3eb42b11e421b84465a2ac1f
-      base_revision: a68ab705d988f1df3eb42b11e421b84465a2ac1f
-    - platform: macos
-      create_revision: a68ab705d988f1df3eb42b11e421b84465a2ac1f
-      base_revision: a68ab705d988f1df3eb42b11e421b84465a2ac1f
-    - platform: web
       create_revision: a68ab705d988f1df3eb42b11e421b84465a2ac1f
       base_revision: a68ab705d988f1df3eb42b11e421b84465a2ac1f
     - platform: windows
