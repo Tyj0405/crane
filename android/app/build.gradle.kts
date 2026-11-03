@@ -5,7 +5,7 @@ plugins {
 }
 
 android {
-    namespace = "com.anchoranger"
+    namespace = "com.anchoranger.crane"
     compileSdk = flutter.compileSdkVersion
     ndkVersion = flutter.ndkVersion
 
