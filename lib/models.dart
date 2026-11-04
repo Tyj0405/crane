@@ -1,0 +1,314 @@
+import 'package:flutter/material.dart';
+
+enum IncidentStatus { open, investigating, resolving, resolved, notPlanned }
+
+extension IncidentStatusUi on IncidentStatus {
+  String get label => switch (this) {
+    IncidentStatus.open => 'Open',
+    IncidentStatus.investigating => 'Investigating',
+    IncidentStatus.resolving => 'Resolving',
+    IncidentStatus.resolved => 'Resolved',
+    IncidentStatus.notPlanned => 'Not planned',
+  };
+
+  Color get color => switch (this) {
+    IncidentStatus.open => const Color(0xFFE04E4E),
+    IncidentStatus.investigating => const Color(0xFFDD8A23),
+    IncidentStatus.resolving => const Color(0xFF397BC5),
+    IncidentStatus.resolved => const Color(0xFF16836E),
+    IncidentStatus.notPlanned => const Color(0xFF7B6A9D),
+  };
+}
+
+class IncidentLog {
+  const IncidentLog({
+    required this.id,
+    required this.status,
+    required this.description,
+    required this.createdAt,
+    this.remarks,
+  });
+
+  final int id;
+  final IncidentStatus status;
+  final String description;
+  final String? remarks;
+  final DateTime createdAt;
+}
+
+class Incident {
+  const Incident({
+    required this.id,
+    required this.description,
+    required this.portId,
+    required this.portName,
+    required this.createdBy,
+    required this.createdByName,
+    required this.createdAt,
+    required this.logs,
+    this.berthName,
+    this.wharfName,
+    this.terminalName,
+  });
+
+  final int id;
+  final String description;
+  final String? berthName;
+  final String? wharfName;
+  final String? terminalName;
+  final int portId;
+  final String portName;
+  final int createdBy;
+  final String createdByName;
+  final DateTime createdAt;
+  final List<IncidentLog> logs;
+
+  // incidents has no status column; the newest incident_logs row is current.
+  IncidentLog get currentLog => logs.reduce(
+    (latest, candidate) =>
+        candidate.createdAt.isAfter(latest.createdAt) ? candidate : latest,
+  );
+
+  IncidentStatus get currentStatus => currentLog.status;
+  String get location => berthName ?? wharfName ?? terminalName ?? portName;
+
+  Incident copyWith({List<IncidentLog>? logs}) => Incident(
+    id: id,
+    description: description,
+    berthName: berthName,
+    wharfName: wharfName,
+    terminalName: terminalName,
+    portId: portId,
+    portName: portName,
+    createdBy: createdBy,
+    createdByName: createdByName,
+    createdAt: createdAt,
+    logs: logs ?? this.logs,
+  );
+}
+
+enum TaskStatus { pending, ongoing, completed, notCompleted }
+
+extension TaskStatusUi on TaskStatus {
+  String get label => switch (this) {
+    TaskStatus.pending => 'Pending',
+    TaskStatus.ongoing => 'Ongoing',
+    TaskStatus.completed => 'Completed',
+    TaskStatus.notCompleted => 'Not completed',
+  };
+
+  Color get color => switch (this) {
+    TaskStatus.pending => const Color(0xFFDD8A23),
+    TaskStatus.ongoing => const Color(0xFF397BC5),
+    TaskStatus.completed => const Color(0xFF16836E),
+    TaskStatus.notCompleted => const Color(0xFFE04E4E),
+  };
+}
+
+class TaskLog {
+  const TaskLog({
+    required this.id,
+    required this.status,
+    required this.description,
+    required this.createdAt,
+    this.remarks,
+  });
+
+  final int id;
+  final TaskStatus status;
+  final String description;
+  final String? remarks;
+  final DateTime createdAt;
+}
+
+class PortTask {
+  const PortTask({
+    required this.id,
+    required this.userId,
+    required this.assigneeName,
+    required this.portId,
+    required this.portName,
+    required this.name,
+    required this.description,
+    required this.endAt,
+    required this.createdBy,
+    required this.createdByName,
+    required this.createdAt,
+    required this.logs,
+    this.startAt,
+  });
+
+  final int id;
+  final int userId;
+  final String assigneeName;
+  final int portId;
+  final String portName;
+  final String name;
+  final String description;
+  final DateTime? startAt;
+  final DateTime endAt;
+  final int createdBy;
+  final String createdByName;
+  final DateTime createdAt;
+  final List<TaskLog> logs;
+
+  // tasks has no status column; the newest task_logs row is current.
+  TaskLog get currentLog => logs.reduce(
+    (latest, candidate) =>
+        candidate.createdAt.isAfter(latest.createdAt) ? candidate : latest,
+  );
+
+  TaskStatus get currentStatus => currentLog.status;
+
+  PortTask copyWith({List<TaskLog>? logs}) => PortTask(
+    id: id,
+    userId: userId,
+    assigneeName: assigneeName,
+    portId: portId,
+    portName: portName,
+    name: name,
+    description: description,
+    startAt: startAt,
+    endAt: endAt,
+    createdBy: createdBy,
+    createdByName: createdByName,
+    createdAt: createdAt,
+    logs: logs ?? this.logs,
+  );
+}
+
+class Cargo {
+  const Cargo({
+    required this.id,
+    required this.name,
+    required this.description,
+    required this.quantity,
+    required this.unitOfMeasureId,
+    required this.unitAbbreviation,
+    required this.unitHeightM,
+    required this.unitWidthM,
+    required this.unitLengthM,
+  });
+
+  final int id;
+  final String name;
+  final String description;
+  final double quantity;
+  final int unitOfMeasureId;
+  final String unitAbbreviation;
+  final double unitHeightM;
+  final double unitWidthM;
+  final double unitLengthM;
+}
+
+class ShippingRoute {
+  const ShippingRoute({
+    required this.orderNo,
+    required this.addressId,
+    required this.addressLabel,
+    this.callsign,
+  });
+
+  final int orderNo;
+  final int addressId;
+  final String addressLabel;
+  final String? callsign;
+}
+
+class ShippingListItem {
+  const ShippingListItem({
+    required this.id,
+    required this.cargoId,
+    required this.cargoName,
+    this.remarks,
+  });
+
+  final int id;
+  final int cargoId;
+  final String cargoName;
+  final String? remarks;
+}
+
+class ShippingLabel {
+  const ShippingLabel({
+    required this.id,
+    required this.companyId,
+    required this.companyName,
+    required this.shippingCompanyId,
+    required this.shippingCompanyName,
+    required this.createdAt,
+    required this.routes,
+    required this.items,
+    this.remarks,
+  });
+
+  final int id;
+  final int companyId;
+  final String companyName;
+  final int shippingCompanyId;
+  final String shippingCompanyName;
+  final String? remarks;
+  final DateTime createdAt;
+  final List<ShippingRoute> routes;
+  final List<ShippingListItem> items;
+}
+
+enum CargoMovementType { onloading, unloading }
+
+extension CargoMovementTypeUi on CargoMovementType {
+  String get label => switch (this) {
+    CargoMovementType.onloading => 'Onloading',
+    CargoMovementType.unloading => 'Unloading',
+  };
+
+  Color get color => switch (this) {
+    CargoMovementType.onloading => const Color(0xFF397BC5),
+    CargoMovementType.unloading => const Color(0xFF0B8D83),
+  };
+}
+
+class CargoMovement {
+  const CargoMovement({
+    required this.id,
+    required this.type,
+    required this.shippingLabelId,
+    required this.vesselId,
+    required this.vesselName,
+    required this.createdAt,
+    required this.items,
+    this.remarks,
+  });
+
+  final int id;
+  final CargoMovementType type;
+  final int shippingLabelId;
+  final int vesselId;
+  final String vesselName;
+  final String? remarks;
+  final DateTime createdAt;
+  final List<ShippingListItem> items;
+}
+
+String formatDateTime(DateTime value) {
+  const months = [
+    'Jan',
+    'Feb',
+    'Mar',
+    'Apr',
+    'May',
+    'Jun',
+    'Jul',
+    'Aug',
+    'Sep',
+    'Oct',
+    'Nov',
+    'Dec',
+  ];
+  final hour = value.hour.toString().padLeft(2, '0');
+  final minute = value.minute.toString().padLeft(2, '0');
+  return '${value.day} ${months[value.month - 1]} ${value.year}, $hour:$minute';
+}
+
+String formatNumber(double value) => value == value.roundToDouble()
+    ? value.toInt().toString()
+    : value.toStringAsFixed(1);
