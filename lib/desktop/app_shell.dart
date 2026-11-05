@@ -62,6 +62,7 @@ class _OperationsShellState extends State<OperationsShell> {
   late List<Incident> _incidents;
   late List<PortTask> _tasks;
   late List<CargoMovement> _movements;
+  late int _selectedDashboardId;
 
   @override
   void initState() {
@@ -69,6 +70,7 @@ class _OperationsShellState extends State<OperationsShell> {
     _incidents = MockData.incidents();
     _tasks = MockData.tasks();
     _movements = [...MockData.movements];
+    _selectedDashboardId = MockData.userDashboardPreference.dashboardId;
   }
 
   void _addIncident(Incident value) =>
@@ -103,6 +105,16 @@ class _OperationsShellState extends State<OperationsShell> {
       tasks: _tasks,
       cargos: MockData.cargos,
       movements: _movements,
+      dashboards: MockData.dashboards,
+      components: MockData.dashboardComponents,
+      layouts: MockData.dashboardLayouts,
+      portDefaultPreference: MockData.portDefaultDashboardPreference,
+      userPreference: UserDashboardPreference(
+        userId: MockData.userDashboardPreference.userId,
+        dashboardId: _selectedDashboardId,
+      ),
+      onDashboardChanged: (value) =>
+          setState(() => _selectedDashboardId = value),
       onNavigate: (value) => setState(() => _section = value),
     ),
     AppSection.incidents => IncidentPage(
@@ -117,6 +129,7 @@ class _OperationsShellState extends State<OperationsShell> {
     ),
     AppSection.cargo => CargoPage(
       cargos: MockData.cargos,
+      containers: MockData.containers,
       labels: MockData.shippingLabels,
       movements: _movements,
     ),

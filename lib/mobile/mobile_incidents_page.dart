@@ -193,6 +193,7 @@ class _ReportIncidentSheetState extends State<_ReportIncidentSheet> {
   final _form = GlobalKey<FormState>();
   final _description = TextEditingController();
   String _location = 'Berth A1';
+  bool _includeEvidence = false;
 
   @override
   void dispose() {
@@ -222,6 +223,22 @@ class _ReportIncidentSheetState extends State<_ReportIncidentSheet> {
             status: IncidentStatus.open,
             description: 'Incident submitted by port staff.',
             createdAt: now,
+            images: _includeEvidence
+                ? [
+                    RecordImage(
+                      file: SchemaFile(
+                        id: 40000 + widget.nextId,
+                        filename: 'mobile_incident_${widget.nextId}.jpg',
+                        url:
+                            'mock://files/mobile_incident_${widget.nextId}.jpg',
+                        sizeKb: 580,
+                        mimetype: 'image/jpeg',
+                        uploaderId: 201,
+                      ),
+                      remarks: 'Mock field photo.',
+                    ),
+                  ]
+                : const [],
           ),
         ],
       ),
@@ -253,8 +270,7 @@ class _ReportIncidentSheetState extends State<_ReportIncidentSheet> {
             ),
             const SizedBox(height: 14),
             const MobileMockNotice(
-              message:
-                  'The supplied incidents table has no incident_type or related_cargo field, so this schema-aligned form stores description and port location only.',
+              message: 'The supplied incidents table has no incident_type or related_cargo field, so this schema-aligned form stores description and port location only.',
             ),
             const SizedBox(height: 13),
             DropdownButtonFormField<String>(
@@ -287,11 +303,14 @@ class _ReportIncidentSheetState extends State<_ReportIncidentSheet> {
                   : null,
             ),
             const SizedBox(height: 12),
-            const MobileEvidencePlaceholder(),
+            MobileEvidencePlaceholder(
+              selected: _includeEvidence,
+              onChanged: (value) => setState(() => _includeEvidence = value),
+              tableLabel: 'incident_log_images',
+            ),
             const SizedBox(height: 12),
             const MobileMockNotice(
-              message:
-                  'A submitted incident starts in Open status. Evidence requires files and incident_log_images integration.',
+              message: 'A submitted incident starts in Open status. The selected photo is mock data until the files API is connected.',
             ),
             const SizedBox(height: 15),
             SizedBox(
@@ -397,6 +416,32 @@ class _IncidentDetailsSheet extends StatelessWidget {
                               fontSize: 8,
                             ),
                           ),
+                          if (log.images.isNotEmpty) ...[
+                            const SizedBox(height: 6),
+                            ...log.images.map(
+                              (image) => Row(
+                                children: [
+                                  const Icon(
+                                    Icons.image_outlined,
+                                    size: 14,
+                                    color: Color(0xFF0B737A),
+                                  ),
+                                  const SizedBox(width: 4),
+                                  Expanded(
+                                    child: Text(
+                                      image.file.filename,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: const TextStyle(
+                                        color: Color(0xFF0B737A),
+                                        fontSize: 8,
+                                        fontWeight: FontWeight.w700,
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ],
                         ],
                       ),
                     ),
@@ -434,6 +479,7 @@ class _IncidentStatusSheetState extends State<_IncidentStatusSheet> {
   final _description = TextEditingController();
   final _remarks = TextEditingController();
   late IncidentStatus _status = widget.incident.currentStatus;
+  bool _includeEvidence = false;
 
   @override
   void dispose() {
@@ -452,6 +498,22 @@ class _IncidentStatusSheetState extends State<_IncidentStatusSheet> {
         description: _description.text.trim(),
         remarks: _remarks.text.trim().isEmpty ? null : _remarks.text.trim(),
         createdAt: DateTime.now(),
+        images: _includeEvidence
+            ? [
+                RecordImage(
+                  file: SchemaFile(
+                    id: 50000 + widget.nextId,
+                    filename: 'mobile_incident_log_${widget.nextId}.jpg',
+                    url:
+                        'mock://files/mobile_incident_log_${widget.nextId}.jpg',
+                    sizeKb: 610,
+                    mimetype: 'image/jpeg',
+                    uploaderId: 201,
+                  ),
+                  remarks: 'Mock incident status evidence.',
+                ),
+              ]
+            : const [],
       ),
     );
   }
@@ -512,7 +574,11 @@ class _IncidentStatusSheetState extends State<_IncidentStatusSheet> {
               ),
             ),
             const SizedBox(height: 12),
-            const MobileEvidencePlaceholder(),
+            MobileEvidencePlaceholder(
+              selected: _includeEvidence,
+              onChanged: (value) => setState(() => _includeEvidence = value),
+              tableLabel: 'incident_log_images',
+            ),
             const SizedBox(height: 15),
             SizedBox(
               width: double.infinity,

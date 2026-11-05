@@ -201,6 +201,30 @@ class _MobileCargoPageState extends State<MobileCargoPage> {
                                 ),
                               ],
                             ),
+                            if (movement != null &&
+                                movement.items
+                                    .expand((item) => item.images)
+                                    .isNotEmpty) ...[
+                              const SizedBox(height: 8),
+                              Row(
+                                children: [
+                                  const Icon(
+                                    Icons.image_outlined,
+                                    color: Color(0xFF0B737A),
+                                    size: 14,
+                                  ),
+                                  const SizedBox(width: 4),
+                                  Text(
+                                    '${movement.items.expand((item) => item.images).length} evidence image(s)',
+                                    style: const TextStyle(
+                                      color: Color(0xFF0B737A),
+                                      fontSize: 9,
+                                      fontWeight: FontWeight.w700,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ],
                             const SizedBox(height: 11),
                             Row(
                               children: [
@@ -302,6 +326,7 @@ class _CargoUpdateSheetState extends State<_CargoUpdateSheet> {
   CargoMovementType _type = CargoMovementType.onloading;
   late ShippingLabel _label = widget.labels.first;
   String _vessel = 'MV Ocean Star';
+  bool _includeEvidence = false;
 
   @override
   void dispose() {
@@ -329,6 +354,22 @@ class _CargoUpdateSheetState extends State<_CargoUpdateSheet> {
             id: 10000 + widget.cargo.id,
             cargoId: widget.cargo.id,
             cargoName: widget.cargo.name,
+            images: _includeEvidence
+                ? [
+                    RecordImage(
+                      file: SchemaFile(
+                        id: 60000 + widget.nextId,
+                        filename: '${_type.name}_${widget.nextId}_evidence.jpg',
+                        url:
+                            'mock://files/${_type.name}_${widget.nextId}_evidence.jpg',
+                        sizeKb: 670,
+                        mimetype: 'image/jpeg',
+                        uploaderId: 201,
+                      ),
+                      remarks: 'Mock cargo operation evidence.',
+                    ),
+                  ]
+                : const [],
           ),
         ],
       ),
@@ -358,8 +399,7 @@ class _CargoUpdateSheetState extends State<_CargoUpdateSheet> {
           ),
           const SizedBox(height: 14),
           const MobileMockNotice(
-            message:
-                'The supplied schema represents cargo operations with onloading_labels and unloading_labels, so this form records one of those movement types.',
+            message: 'The supplied schema represents cargo operations with onloading_labels and unloading_labels, so this form records one of those movement types.',
           ),
           const SizedBox(height: 13),
           DropdownButtonFormField<CargoMovementType>(
@@ -417,7 +457,13 @@ class _CargoUpdateSheetState extends State<_CargoUpdateSheet> {
             decoration: const InputDecoration(labelText: 'Remarks (optional)'),
           ),
           const SizedBox(height: 12),
-          const MobileEvidencePlaceholder(),
+          MobileEvidencePlaceholder(
+            selected: _includeEvidence,
+            onChanged: (value) => setState(() => _includeEvidence = value),
+            tableLabel: _type == CargoMovementType.onloading
+                ? 'onloading_list_item_images'
+                : 'unloading_list_item_images',
+          ),
           const SizedBox(height: 15),
           SizedBox(
             width: double.infinity,

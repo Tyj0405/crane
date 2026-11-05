@@ -4,6 +4,51 @@ class MockData {
   static DateTime at(int day, int hour, [int minute = 0]) =>
       DateTime(2026, 11, day, hour, minute);
 
+  static const craneInspectionPhoto = SchemaFile(
+    id: 1201,
+    filename: 'crane_inspection.jpg',
+    url: 'mock://files/crane_inspection.jpg',
+    sizeKb: 842,
+    mimetype: 'image/jpeg',
+    uploaderId: 201,
+  );
+
+  static const spillResponsePhoto = SchemaFile(
+    id: 1202,
+    filename: 'spill_response.jpg',
+    url: 'mock://files/spill_response.jpg',
+    sizeKb: 615,
+    mimetype: 'image/jpeg',
+    uploaderId: 203,
+  );
+
+  static const shippingConditionPhoto = SchemaFile(
+    id: 1203,
+    filename: 'shipping_item_condition.jpg',
+    url: 'mock://files/shipping_item_condition.jpg',
+    sizeKb: 506,
+    mimetype: 'image/jpeg',
+    uploaderId: 201,
+  );
+
+  static const onloadingPhoto = SchemaFile(
+    id: 1204,
+    filename: 'onloading_check.jpg',
+    url: 'mock://files/onloading_check.jpg',
+    sizeKb: 731,
+    mimetype: 'image/jpeg',
+    uploaderId: 201,
+  );
+
+  static const unloadingPhoto = SchemaFile(
+    id: 1205,
+    filename: 'unloading_check.jpg',
+    url: 'mock://files/unloading_check.jpg',
+    sizeKb: 694,
+    mimetype: 'image/jpeg',
+    uploaderId: 201,
+  );
+
   static List<Incident> incidents() => [
     Incident(
       id: 1042,
@@ -28,6 +73,12 @@ class MockData {
           description: 'Engineering team isolated the crane for inspection.',
           remarks: 'No injury reported.',
           createdAt: at(3, 9, 38),
+          images: const [
+            RecordImage(
+              file: craneInspectionPhoto,
+              remarks: 'Crane area isolated before inspection.',
+            ),
+          ],
         ),
       ],
     ),
@@ -52,6 +103,12 @@ class MockData {
           status: IncidentStatus.resolving,
           description: 'Cleanup contractor is treating the affected area.',
           createdAt: at(3, 8, 30),
+          images: const [
+            RecordImage(
+              file: spillResponsePhoto,
+              remarks: 'Spill kit and cordon in place.',
+            ),
+          ],
         ),
       ],
     ),
@@ -328,6 +385,48 @@ class MockData {
     ),
   ];
 
+  static const containerSizes = [
+    ContainerStandardizedSize(id: 1, widthFt: 8, lengthFt: 20, heightFt: 8),
+    ContainerStandardizedSize(id: 2, widthFt: 8, lengthFt: 40, heightFt: 8),
+    ContainerStandardizedSize(id: 3, widthFt: 8, lengthFt: 40, heightFt: 9),
+  ];
+
+  static const containers = [
+    CargoContainer(
+      id: 401,
+      cin: 'MSCU1234567',
+      size: ContainerStandardizedSize(
+        id: 2,
+        widthFt: 8,
+        lengthFt: 40,
+        heightFt: 8,
+      ),
+      cargoIds: [301, 303],
+    ),
+    CargoContainer(
+      id: 402,
+      cin: 'TGHU7654321',
+      size: ContainerStandardizedSize(
+        id: 3,
+        widthFt: 8,
+        lengthFt: 40,
+        heightFt: 9,
+      ),
+      cargoIds: [304],
+    ),
+    CargoContainer(
+      id: 403,
+      cin: 'OOLU2468135',
+      size: ContainerStandardizedSize(
+        id: 1,
+        widthFt: 8,
+        lengthFt: 20,
+        heightFt: 8,
+      ),
+      cargoIds: [302, 305],
+    ),
+  ];
+
   static final shippingLabels = [
     ShippingLabel(
       id: 701,
@@ -356,6 +455,12 @@ class MockData {
           id: 901,
           cargoId: 301,
           cargoName: 'Electrical Control Cabinets',
+          images: [
+            RecordImage(
+              file: shippingConditionPhoto,
+              remarks: 'Condition recorded before shipping.',
+            ),
+          ],
         ),
         ShippingListItem(
           id: 902,
@@ -416,6 +521,12 @@ class MockData {
           id: 904,
           cargoId: 304,
           cargoName: 'Refrigerated Food Pallets',
+          images: [
+            RecordImage(
+              file: unloadingPhoto,
+              remarks: 'Cold-chain cargo checked after unloading.',
+            ),
+          ],
         ),
       ],
     ),
@@ -435,6 +546,12 @@ class MockData {
           id: 904,
           cargoId: 304,
           cargoName: 'Refrigerated Food Pallets',
+          images: [
+            RecordImage(
+              file: unloadingPhoto,
+              remarks: 'Cold-chain cargo checked after unloading.',
+            ),
+          ],
         ),
       ],
     ),
@@ -447,7 +564,17 @@ class MockData {
       remarks: 'Load sequence approved by vessel agent.',
       createdAt: at(3, 7, 35),
       items: const [
-        ShippingListItem(id: 903, cargoId: 302, cargoName: 'Palm Oil Drums'),
+        ShippingListItem(
+          id: 903,
+          cargoId: 302,
+          cargoName: 'Palm Oil Drums',
+          images: [
+            RecordImage(
+              file: onloadingPhoto,
+              remarks: 'Load condition recorded before vessel departure.',
+            ),
+          ],
+        ),
       ],
     ),
     CargoMovement(
@@ -462,6 +589,12 @@ class MockData {
           id: 901,
           cargoId: 301,
           cargoName: 'Electrical Control Cabinets',
+          images: [
+            RecordImage(
+              file: onloadingPhoto,
+              remarks: 'Lifting frame connection checked.',
+            ),
+          ],
         ),
         ShippingListItem(
           id: 902,
@@ -471,4 +604,147 @@ class MockData {
       ],
     ),
   ];
+
+  static const dashboardComponents = [
+    DashboardComponentDefinition(
+      id: 1,
+      name: 'open_incidents',
+      description: 'Number of incidents whose latest log is not resolved.',
+    ),
+    DashboardComponentDefinition(
+      id: 2,
+      name: 'active_tasks',
+      description: 'Pending and ongoing daily tasks.',
+    ),
+    DashboardComponentDefinition(
+      id: 3,
+      name: 'cargo_records',
+      description: 'Cargo catalogue record count.',
+    ),
+    DashboardComponentDefinition(
+      id: 4,
+      name: 'vessel_movements',
+      description: 'Onloading and unloading movement count.',
+    ),
+    DashboardComponentDefinition(
+      id: 5,
+      name: 'recent_incidents',
+      description: 'Newest incident records and their latest statuses.',
+    ),
+    DashboardComponentDefinition(
+      id: 6,
+      name: 'task_progress',
+      description: 'Daily task completion summary.',
+    ),
+    DashboardComponentDefinition(
+      id: 7,
+      name: 'latest_cargo_movements',
+      description: 'Newest onloading and unloading labels.',
+    ),
+  ];
+
+  static const dashboards = [
+    OperationsDashboardDefinition(
+      id: 1,
+      name: 'Operations Overview',
+      portId: 1,
+      createdBy: 101,
+    ),
+    OperationsDashboardDefinition(
+      id: 2,
+      name: 'Safety & Tasks Focus',
+      portId: 1,
+      createdBy: 101,
+    ),
+  ];
+
+  static const dashboardLayouts = [
+    DashboardLayoutDefinition(
+      id: 1,
+      dashboardId: 1,
+      componentId: 1,
+      title: 'Open incidents',
+      data: {'order': 1, 'width': 'quarter'},
+    ),
+    DashboardLayoutDefinition(
+      id: 2,
+      dashboardId: 1,
+      componentId: 2,
+      title: 'Active tasks',
+      data: {'order': 2, 'width': 'quarter'},
+    ),
+    DashboardLayoutDefinition(
+      id: 3,
+      dashboardId: 1,
+      componentId: 3,
+      title: 'Cargo records',
+      data: {'order': 3, 'width': 'quarter'},
+    ),
+    DashboardLayoutDefinition(
+      id: 4,
+      dashboardId: 1,
+      componentId: 4,
+      title: 'Vessel movements',
+      data: {'order': 4, 'width': 'quarter'},
+    ),
+    DashboardLayoutDefinition(
+      id: 5,
+      dashboardId: 1,
+      componentId: 5,
+      title: 'Recent incidents',
+      data: {'order': 5, 'width': 'wide'},
+    ),
+    DashboardLayoutDefinition(
+      id: 6,
+      dashboardId: 1,
+      componentId: 6,
+      title: 'Daily task progress',
+      data: {'order': 6, 'width': 'standard'},
+    ),
+    DashboardLayoutDefinition(
+      id: 7,
+      dashboardId: 1,
+      componentId: 7,
+      title: 'Latest cargo movements',
+      data: {'order': 7, 'width': 'full'},
+    ),
+    DashboardLayoutDefinition(
+      id: 8,
+      dashboardId: 2,
+      componentId: 1,
+      title: 'Open incidents',
+      data: {'order': 1, 'width': 'half'},
+    ),
+    DashboardLayoutDefinition(
+      id: 9,
+      dashboardId: 2,
+      componentId: 2,
+      title: 'Active tasks',
+      data: {'order': 2, 'width': 'half'},
+    ),
+    DashboardLayoutDefinition(
+      id: 10,
+      dashboardId: 2,
+      componentId: 5,
+      title: 'Recent incidents',
+      data: {'order': 3, 'width': 'wide'},
+    ),
+    DashboardLayoutDefinition(
+      id: 11,
+      dashboardId: 2,
+      componentId: 6,
+      title: 'Daily task progress',
+      data: {'order': 4, 'width': 'standard'},
+    ),
+  ];
+
+  static const portDefaultDashboardPreference = PortDefaultDashboardPreference(
+    portId: 1,
+    dashboardId: 1,
+  );
+
+  static const userDashboardPreference = UserDashboardPreference(
+    userId: 101,
+    dashboardId: 1,
+  );
 }

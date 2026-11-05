@@ -20,6 +20,31 @@ extension IncidentStatusUi on IncidentStatus {
   };
 }
 
+class SchemaFile {
+  const SchemaFile({
+    required this.id,
+    required this.filename,
+    required this.url,
+    required this.sizeKb,
+    required this.mimetype,
+    required this.uploaderId,
+  });
+
+  final int id;
+  final String filename;
+  final String url;
+  final int sizeKb;
+  final String mimetype;
+  final int uploaderId;
+}
+
+class RecordImage {
+  const RecordImage({required this.file, this.remarks});
+
+  final SchemaFile file;
+  final String? remarks;
+}
+
 class IncidentLog {
   const IncidentLog({
     required this.id,
@@ -27,6 +52,7 @@ class IncidentLog {
     required this.description,
     required this.createdAt,
     this.remarks,
+    this.images = const [],
   });
 
   final int id;
@@ -34,6 +60,7 @@ class IncidentLog {
   final String description;
   final String? remarks;
   final DateTime createdAt;
+  final List<RecordImage> images;
 }
 
 class Incident {
@@ -221,12 +248,14 @@ class ShippingListItem {
     required this.cargoId,
     required this.cargoName,
     this.remarks,
+    this.images = const [],
   });
 
   final int id;
   final int cargoId;
   final String cargoName;
   final String? remarks;
+  final List<RecordImage> images;
 }
 
 class ShippingLabel {
@@ -287,6 +316,98 @@ class CargoMovement {
   final String? remarks;
   final DateTime createdAt;
   final List<ShippingListItem> items;
+}
+
+class ContainerStandardizedSize {
+  const ContainerStandardizedSize({
+    required this.id,
+    required this.widthFt,
+    required this.lengthFt,
+    required this.heightFt,
+  });
+
+  final int id;
+  final int widthFt;
+  final int lengthFt;
+  final int heightFt;
+
+  String get label => '$lengthFt ft × $widthFt ft × $heightFt ft';
+}
+
+class CargoContainer {
+  const CargoContainer({
+    required this.id,
+    required this.cin,
+    required this.size,
+    required this.cargoIds,
+  });
+
+  final int id;
+  final String cin;
+  final ContainerStandardizedSize size;
+  final List<int> cargoIds;
+}
+
+class DashboardComponentDefinition {
+  const DashboardComponentDefinition({
+    required this.id,
+    required this.name,
+    required this.description,
+  });
+
+  final int id;
+  final String name;
+  final String description;
+}
+
+class OperationsDashboardDefinition {
+  const OperationsDashboardDefinition({
+    required this.id,
+    required this.name,
+    required this.portId,
+    required this.createdBy,
+  });
+
+  final int id;
+  final String name;
+  final int portId;
+  final int createdBy;
+}
+
+class DashboardLayoutDefinition {
+  const DashboardLayoutDefinition({
+    required this.id,
+    required this.dashboardId,
+    required this.componentId,
+    required this.title,
+    required this.data,
+  });
+
+  final int id;
+  final int dashboardId;
+  final int componentId;
+  final String title;
+  final Map<String, Object> data;
+}
+
+class PortDefaultDashboardPreference {
+  const PortDefaultDashboardPreference({
+    required this.portId,
+    required this.dashboardId,
+  });
+
+  final int portId;
+  final int dashboardId;
+}
+
+class UserDashboardPreference {
+  const UserDashboardPreference({
+    required this.userId,
+    required this.dashboardId,
+  });
+
+  final int userId;
+  final int dashboardId;
 }
 
 String formatDateTime(DateTime value) {

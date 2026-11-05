@@ -78,7 +78,16 @@ class MobileStatusPill extends StatelessWidget {
 }
 
 class MobileEvidencePlaceholder extends StatelessWidget {
-  const MobileEvidencePlaceholder({super.key});
+  const MobileEvidencePlaceholder({
+    super.key,
+    this.selected = false,
+    this.onChanged,
+    this.tableLabel = 'record image table',
+  });
+
+  final bool selected;
+  final ValueChanged<bool>? onChanged;
+  final String tableLabel;
 
   @override
   Widget build(BuildContext context) => Container(
@@ -100,30 +109,40 @@ class MobileEvidencePlaceholder extends StatelessWidget {
           children: [
             Expanded(
               child: OutlinedButton.icon(
-                onPressed: () => _showMessage(context),
+                onPressed: () => _toggle(context),
                 icon: const Icon(Icons.camera_alt_outlined, size: 17),
-                label: const Text('Take photo'),
+                label: Text(selected ? 'Retake' : 'Take photo'),
               ),
             ),
             const SizedBox(width: 8),
             Expanded(
               child: OutlinedButton.icon(
-                onPressed: () => _showMessage(context),
+                onPressed: () => _toggle(context),
                 icon: const Icon(Icons.image_outlined, size: 17),
-                label: const Text('Attach'),
+                label: Text(selected ? 'Remove' : 'Attach'),
               ),
             ),
           ],
         ),
-        const Text(
-          'UI placeholder for files / incident_log_images. No file is uploaded yet.',
-          style: TextStyle(color: Color(0xFF7B8995), fontSize: 9),
+        Text(
+          selected
+              ? 'Mock photo selected for files + $tableLabel.'
+              : 'No photo selected. This UI maps files + $tableLabel.',
+          style: TextStyle(
+            color: selected ? const Color(0xFF0B737A) : const Color(0xFF7B8995),
+            fontSize: 9,
+            fontWeight: selected ? FontWeight.w700 : FontWeight.normal,
+          ),
         ),
       ],
     ),
   );
 
-  static void _showMessage(BuildContext context) {
+  void _toggle(BuildContext context) {
+    if (onChanged != null) {
+      onChanged!(!selected);
+      return;
+    }
     ScaffoldMessenger.of(context).showSnackBar(
       const SnackBar(
         content: Text(

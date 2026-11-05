@@ -3,17 +3,19 @@ import 'package:flutter/material.dart';
 import '../models.dart';
 import 'common.dart';
 
-enum CargoView { shippingLabels, catalogue, movements }
+enum CargoView { shippingLabels, catalogue, containers, movements }
 
 class CargoPage extends StatefulWidget {
   const CargoPage({
     super.key,
     required this.cargos,
+    required this.containers,
     required this.labels,
     required this.movements,
   });
 
   final List<Cargo> cargos;
+  final List<CargoContainer> containers;
   final List<ShippingLabel> labels;
   final List<CargoMovement> movements;
 
@@ -32,7 +34,11 @@ class _CargoPageState extends State<CargoPage> {
       children: [
         LayoutBuilder(
           builder: (context, constraints) {
-            final columns = constraints.maxWidth >= 850 ? 3 : 1;
+            final columns = constraints.maxWidth >= 1000
+                ? 4
+                : constraints.maxWidth >= 650
+                ? 2
+                : 1;
             final width =
                 (constraints.maxWidth - ((columns - 1) * 14)) / columns;
             final quantity = widget.cargos.fold<double>(
@@ -60,6 +66,15 @@ class _CargoPageState extends State<CargoPage> {
                   icon: Icons.inventory_2_outlined,
                   color: const Color(0xFF0B8D83),
                   onTap: () => setState(() => _view = CargoView.catalogue),
+                ),
+                MetricCard(
+                  width: width,
+                  label: 'Containers',
+                  value: '${widget.containers.length}',
+                  helper: 'Standard size + cargo links',
+                  icon: Icons.view_in_ar_outlined,
+                  color: const Color(0xFF7B6A9D),
+                  onTap: () => setState(() => _view = CargoView.containers),
                 ),
                 MetricCard(
                   width: width,
@@ -96,11 +111,29 @@ class _CargoPageState extends State<CargoPage> {
                       onTap: () => setState(() => _view = CargoView.catalogue),
                     ),
                     _ViewChip(
+                      label: 'Containers',
+                      selected: _view == CargoView.containers,
+                      onTap: () => setState(() => _view = CargoView.containers),
+                    ),
+                    _ViewChip(
                       label: 'Loading / unloading',
                       selected: _view == CargoView.movements,
                       onTap: () => setState(() => _view = CargoView.movements),
                     ),
                   ],
+                ),
+                const SizedBox(height: 14),
+                Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.all(11),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFF2F7F8),
+                    borderRadius: BorderRadius.circular(9),
+                  ),
+                  child: const Text(
+                    'Schema coverage: containers + container_standardized_sizes + container_cargos, with evidence from shipping/onloading/unloading list item image tables.',
+                    style: TextStyle(color: Color(0xFF4E6B73), fontSize: 10),
+                  ),
                 ),
                 const SizedBox(height: 14),
                 SizedBox(
@@ -143,6 +176,7 @@ class _CargoPageState extends State<CargoPage> {
               DataColumn(label: Text('SHIPPING COMPANY')),
               DataColumn(label: Text('ROUTE')),
               DataColumn(label: Text('ITEMS')),
+              DataColumn(label: Text('EVIDENCE')),
               DataColumn(label: Text('CREATED AT')),
               DataColumn(label: Text('REMARKS')),
             ],
@@ -173,6 +207,11 @@ class _CargoPageState extends State<CargoPage> {
                     ),
                   ),
                   DataCell(Text('${label.items.length}')),
+                  DataCell(
+                    Text(
+                      '${label.items.expand((item) => item.images).length} image(s)',
+                    ),
+                  ),
                   DataCell(Text(formatDateTime(label.createdAt))),
                   DataCell(Text(label.remarks ?? '—')),
                 ],
@@ -226,6 +265,56 @@ class _CargoPageState extends State<CargoPage> {
                 .toList(),
           ),
         );
+      case CargoView.containers:
+        final containers = widget.containers.where((container) {
+          final cargoNames = widget.cargos
+              .where((cargo) => container.cargoIds.contains(cargo.id))
+              .map((cargo) => cargo.name)
+              .join(' ')
+              .toLowerCase();
+          return query.isEmpty ||
+              container.cin.toLowerCase().contains(query) ||
+              container.size.label.toLowerCase().contains(query) ||
+              cargoNames.contains(query);
+        });
+        return HorizontalTable(
+          table: DataTable(
+            columns: const [
+              DataColumn(label: Text('CONTAINER ID')),
+              DataColumn(label: Text('CIN')),
+              DataColumn(label: Text('STANDARD SIZE')),
+              DataColumn(label: Text('SIZE ID')),
+              DataColumn(label: Text('LINKED CARGOS')),
+              DataColumn(label: Text('RELATION')),
+            ],
+            rows: containers.map((container) {
+              final cargoNames = widget.cargos
+                  .where((cargo) => container.cargoIds.contains(cargo.id))
+                  .map((cargo) => 'CGO-${cargo.id} · ${cargo.name}')
+                  .join(', ');
+              return DataRow(
+                cells: [
+                  DataCell(Text('CTR-${container.id}')),
+                  DataCell(
+                    Text(
+                      container.cin,
+                      style: const TextStyle(fontWeight: FontWeight.w800),
+                    ),
+                  ),
+                  DataCell(Text(container.size.label)),
+                  DataCell(Text('${container.size.id}')),
+                  DataCell(
+                    SizedBox(
+                      width: 320,
+                      child: Text(cargoNames.isEmpty ? '—' : cargoNames),
+                    ),
+                  ),
+                  const DataCell(Text('container_cargos')),
+                ],
+              );
+            }).toList(),
+          ),
+        );
       case CargoView.movements:
         final movements = widget.movements.where(
           (movement) =>
@@ -241,6 +330,7 @@ class _CargoPageState extends State<CargoPage> {
               DataColumn(label: Text('VESSEL')),
               DataColumn(label: Text('SHIPPING LABEL')),
               DataColumn(label: Text('CARGO ITEMS')),
+              DataColumn(label: Text('EVIDENCE')),
               DataColumn(label: Text('CREATED AT')),
               DataColumn(label: Text('REMARKS')),
             ],
@@ -263,6 +353,11 @@ class _CargoPageState extends State<CargoPage> {
                       DataCell(Text('SHP-${movement.shippingLabelId}')),
                       DataCell(
                         Text(movement.items.map((i) => i.cargoName).join(', ')),
+                      ),
+                      DataCell(
+                        Text(
+                          '${movement.items.expand((item) => item.images).length} image(s)',
+                        ),
                       ),
                       DataCell(Text(formatDateTime(movement.createdAt))),
                       DataCell(Text(movement.remarks ?? '—')),
