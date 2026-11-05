@@ -51,7 +51,9 @@ extension AppSectionUi on AppSection {
 }
 
 class OperationsShell extends StatefulWidget {
-  const OperationsShell({super.key});
+  const OperationsShell({super.key, this.onSwitchWorkspace});
+
+  final VoidCallback? onSwitchWorkspace;
 
   @override
   State<OperationsShell> createState() => _OperationsShellState();
@@ -156,6 +158,7 @@ class _OperationsShellState extends State<OperationsShell> {
           onAddIncidentLog: _addIncidentLog,
           onAddTaskLog: _addTaskLog,
           onCreateMovement: _addMovement,
+          onSwitchWorkspace: widget.onSwitchWorkspace,
         );
       }
 
@@ -173,7 +176,10 @@ class _OperationsShellState extends State<OperationsShell> {
                 Expanded(
                   child: Column(
                     children: [
-                      _PageHeader(section: _section),
+                      _PageHeader(
+                        section: _section,
+                        onSwitchWorkspace: widget.onSwitchWorkspace,
+                      ),
                       Expanded(
                         child: KeyedSubtree(
                           key: ValueKey(_section),
@@ -385,8 +391,9 @@ class _SideNavigation extends StatelessWidget {
 }
 
 class _PageHeader extends StatelessWidget {
-  const _PageHeader({required this.section});
+  const _PageHeader({required this.section, this.onSwitchWorkspace});
   final AppSection section;
+  final VoidCallback? onSwitchWorkspace;
 
   @override
   Widget build(BuildContext context) => Container(
@@ -422,6 +429,15 @@ class _PageHeader extends StatelessWidget {
             ],
           ),
         ),
+        if (onSwitchWorkspace != null) ...[
+          OutlinedButton.icon(
+            key: const ValueKey('switch-to-control'),
+            onPressed: onSwitchWorkspace,
+            icon: const Icon(Icons.shield_outlined, size: 18),
+            label: const Text('Control & Safety'),
+          ),
+          const SizedBox(width: 12),
+        ],
         Container(
           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
           decoration: BoxDecoration(

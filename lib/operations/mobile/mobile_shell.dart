@@ -31,6 +31,7 @@ class MobileOperationsShell extends StatefulWidget {
     required this.onAddIncidentLog,
     required this.onAddTaskLog,
     required this.onCreateMovement,
+    this.onSwitchWorkspace,
   });
 
   final List<Incident> incidents;
@@ -42,6 +43,7 @@ class MobileOperationsShell extends StatefulWidget {
   final void Function(Incident, IncidentLog) onAddIncidentLog;
   final void Function(PortTask, TaskLog) onAddTaskLog;
   final ValueChanged<CargoMovement> onCreateMovement;
+  final VoidCallback? onSwitchWorkspace;
 
   @override
   State<MobileOperationsShell> createState() => _MobileOperationsShellState();
@@ -126,6 +128,13 @@ class _MobileOperationsShellState extends State<MobileOperationsShell> {
               ],
             ),
           ),
+          if (widget.onSwitchWorkspace != null)
+            IconButton(
+              key: const ValueKey('switch-to-control-mobile'),
+              tooltip: 'Open Control & Safety',
+              onPressed: widget.onSwitchWorkspace,
+              icon: const Icon(Icons.swap_horiz_rounded),
+            ),
           const CircleAvatar(
             radius: 17,
             backgroundColor: Color(0xFFDCEFED),
