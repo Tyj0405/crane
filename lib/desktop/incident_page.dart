@@ -164,6 +164,7 @@ class _IncidentPageState extends State<IncidentPage> {
                                   DataColumn(label: Text('REPORTED BY')),
                                   DataColumn(label: Text('CREATED AT')),
                                   DataColumn(label: Text('CURRENT STATUS')),
+                                  DataColumn(label: Text('EVIDENCE')),
                                   DataColumn(label: Text('ACTION')),
                                 ],
                                 rows: items
@@ -211,6 +212,11 @@ class _IncidentPageState extends State<IncidentPage> {
                                             ),
                                           ),
                                           DataCell(
+                                            Text(
+                                              '${incident.logs.expand((log) => log.images).length} image(s)',
+                                            ),
+                                          ),
+                                          DataCell(
                                             IconButton(
                                               tooltip: 'Append status log',
                                               onPressed: () =>
@@ -250,6 +256,7 @@ class _IncidentFormState extends State<_IncidentForm> {
   final _form = GlobalKey<FormState>();
   final _description = TextEditingController();
   String _location = 'Berth A1';
+  bool _includeEvidence = false;
 
   @override
   void dispose() {
@@ -280,6 +287,22 @@ class _IncidentFormState extends State<_IncidentForm> {
             description: 'Incident reported',
             remarks: 'Created from local UI prototype.',
             createdAt: now,
+            images: _includeEvidence
+                ? [
+                    RecordImage(
+                      file: SchemaFile(
+                        id: 20000 + widget.nextId,
+                        filename: 'incident_${widget.nextId}_evidence.jpg',
+                        url:
+                            'mock://files/incident_${widget.nextId}_evidence.jpg',
+                        sizeKb: 640,
+                        mimetype: 'image/jpeg',
+                        uploaderId: 101,
+                      ),
+                      remarks: 'Mock evidence selected in the UI.',
+                    ),
+                  ]
+                : const [],
           ),
         ],
       ),
@@ -324,6 +347,18 @@ class _IncidentFormState extends State<_IncidentForm> {
               ],
               onChanged: (value) => setState(() => _location = value!),
             ),
+            const SizedBox(height: 10),
+            CheckboxListTile(
+              contentPadding: EdgeInsets.zero,
+              value: _includeEvidence,
+              onChanged: (value) =>
+                  setState(() => _includeEvidence = value ?? false),
+              title: const Text('Attach mock photo evidence'),
+              subtitle: const Text(
+                'Represents files + incident_log_images. No real upload is made.',
+              ),
+              controlAffinity: ListTileControlAffinity.leading,
+            ),
           ],
         ),
       ),
@@ -352,6 +387,7 @@ class _IncidentLogFormState extends State<_IncidentLogForm> {
   final _description = TextEditingController();
   final _remarks = TextEditingController();
   late IncidentStatus _status = widget.incident.currentStatus;
+  bool _includeEvidence = false;
 
   @override
   void dispose() {
@@ -370,6 +406,21 @@ class _IncidentLogFormState extends State<_IncidentLogForm> {
         description: _description.text.trim(),
         remarks: _remarks.text.trim().isEmpty ? null : _remarks.text.trim(),
         createdAt: DateTime.now(),
+        images: _includeEvidence
+            ? [
+                RecordImage(
+                  file: SchemaFile(
+                    id: 30000 + widget.nextId,
+                    filename: 'incident_log_${widget.nextId}.jpg',
+                    url: 'mock://files/incident_log_${widget.nextId}.jpg',
+                    sizeKb: 720,
+                    mimetype: 'image/jpeg',
+                    uploaderId: 101,
+                  ),
+                  remarks: 'Mock status-update evidence.',
+                ),
+              ]
+            : const [],
       ),
     );
   }
@@ -408,6 +459,15 @@ class _IncidentLogFormState extends State<_IncidentLogForm> {
               decoration: const InputDecoration(
                 labelText: 'Remarks (optional)',
               ),
+            ),
+            CheckboxListTile(
+              contentPadding: EdgeInsets.zero,
+              value: _includeEvidence,
+              onChanged: (value) =>
+                  setState(() => _includeEvidence = value ?? false),
+              title: const Text('Attach mock photo evidence'),
+              subtitle: const Text('Stored through incident_log_images.'),
+              controlAffinity: ListTileControlAffinity.leading,
             ),
           ],
         ),
@@ -461,12 +521,38 @@ class _IncidentDetails extends StatelessWidget {
               ),
               const SizedBox(height: 10),
               ...logs.map(
-                (log) => TimelineEntry(
-                  color: log.status.color,
-                  title: log.status.label,
-                  description: log.description,
-                  remarks: log.remarks,
-                  time: formatDateTime(log.createdAt),
+                (log) => Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    TimelineEntry(
+                      color: log.status.color,
+                      title: log.status.label,
+                      description: log.description,
+                      remarks: log.remarks,
+                      time: formatDateTime(log.createdAt),
+                    ),
+                    if (log.images.isNotEmpty)
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(20, 0, 0, 12),
+                        child: Wrap(
+                          spacing: 8,
+                          runSpacing: 8,
+                          children: log.images
+                              .map(
+                                (image) => Chip(
+                                  avatar: const Icon(
+                                    Icons.image_outlined,
+                                    size: 17,
+                                  ),
+                                  label: Text(
+                                    '${image.file.filename} · ${image.file.sizeKb} KB',
+                                  ),
+                                ),
+                              )
+                              .toList(),
+                        ),
+                      ),
+                  ],
                 ),
               ),
             ],
