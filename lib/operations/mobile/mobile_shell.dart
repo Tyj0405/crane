@@ -1,0 +1,200 @@
+import 'package:flutter/material.dart';
+
+import '../models.dart';
+import 'mobile_cargo_page.dart';
+import 'mobile_home_page.dart';
+import 'mobile_incidents_page.dart';
+import 'mobile_notifications_page.dart';
+import 'mobile_tasks_page.dart';
+
+enum MobileSection { home, tasks, cargo, incidents, notifications }
+
+extension MobileSectionUi on MobileSection {
+  String get label => switch (this) {
+    MobileSection.home => 'Daily Operations',
+    MobileSection.tasks => 'My Tasks',
+    MobileSection.cargo => 'Registered Cargo',
+    MobileSection.incidents => 'Incident Reports',
+    MobileSection.notifications => 'Notifications',
+  };
+}
+
+class MobileOperationsShell extends StatefulWidget {
+  const MobileOperationsShell({
+    super.key,
+    required this.incidents,
+    required this.tasks,
+    required this.cargos,
+    required this.shippingLabels,
+    required this.movements,
+    required this.onCreateIncident,
+    required this.onAddIncidentLog,
+    required this.onAddTaskLog,
+    required this.onCreateMovement,
+    this.onSwitchWorkspace,
+  });
+
+  final List<Incident> incidents;
+  final List<PortTask> tasks;
+  final List<Cargo> cargos;
+  final List<ShippingLabel> shippingLabels;
+  final List<CargoMovement> movements;
+  final ValueChanged<Incident> onCreateIncident;
+  final void Function(Incident, IncidentLog) onAddIncidentLog;
+  final void Function(PortTask, TaskLog) onAddTaskLog;
+  final ValueChanged<CargoMovement> onCreateMovement;
+  final VoidCallback? onSwitchWorkspace;
+
+  @override
+  State<MobileOperationsShell> createState() => _MobileOperationsShellState();
+}
+
+class _MobileOperationsShellState extends State<MobileOperationsShell> {
+  static const staffId = 201;
+  MobileSection _section = MobileSection.home;
+
+  void _goTo(MobileSection value) => setState(() => _section = value);
+
+  Widget _page() => switch (_section) {
+    MobileSection.home => MobileHomePage(
+      staffId: staffId,
+      incidents: widget.incidents,
+      tasks: widget.tasks,
+      movements: widget.movements,
+      onNavigate: _goTo,
+    ),
+    MobileSection.tasks => MobileTasksPage(
+      staffId: staffId,
+      tasks: widget.tasks,
+      onAddLog: widget.onAddTaskLog,
+    ),
+    MobileSection.cargo => MobileCargoPage(
+      cargos: widget.cargos,
+      labels: widget.shippingLabels,
+      movements: widget.movements,
+      onCreateMovement: widget.onCreateMovement,
+    ),
+    MobileSection.incidents => MobileIncidentsPage(
+      staffId: staffId,
+      incidents: widget.incidents,
+      onCreate: widget.onCreateIncident,
+      onAddLog: widget.onAddIncidentLog,
+    ),
+    MobileSection.notifications => const MobileNotificationsPage(),
+  };
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    backgroundColor: const Color(0xFFF3F6F9),
+    appBar: AppBar(
+      backgroundColor: Colors.white,
+      surfaceTintColor: Colors.white,
+      automaticallyImplyLeading: false,
+      titleSpacing: 16,
+      title: Row(
+        children: [
+          Container(
+            width: 36,
+            height: 36,
+            decoration: BoxDecoration(
+              color: const Color(0xFF0B737A),
+              borderRadius: BorderRadius.circular(10),
+            ),
+            child: const Icon(
+              Icons.anchor_rounded,
+              color: Colors.white,
+              size: 20,
+            ),
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  _section.label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    color: Color(0xFF1B2C3B),
+                    fontSize: 17,
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
+                const Text(
+                  'Port Staff · Port Klang',
+                  style: TextStyle(color: Color(0xFF7B8995), fontSize: 9),
+                ),
+              ],
+            ),
+          ),
+          if (widget.onSwitchWorkspace != null)
+            IconButton(
+              key: const ValueKey('switch-to-control-mobile'),
+              tooltip: 'Open Control & Safety',
+              onPressed: widget.onSwitchWorkspace,
+              icon: const Icon(Icons.swap_horiz_rounded),
+            ),
+          const CircleAvatar(
+            radius: 17,
+            backgroundColor: Color(0xFFDCEFED),
+            child: Text(
+              'NA',
+              style: TextStyle(
+                color: Color(0xFF0B737A),
+                fontSize: 11,
+                fontWeight: FontWeight.w800,
+              ),
+            ),
+          ),
+        ],
+      ),
+      bottom: const PreferredSize(
+        preferredSize: Size.fromHeight(1),
+        child: Divider(height: 1, color: Color(0xFFE3E9EE)),
+      ),
+    ),
+    body: SafeArea(
+      top: false,
+      child: KeyedSubtree(key: ValueKey(_section), child: _page()),
+    ),
+    bottomNavigationBar: NavigationBar(
+      height: 68,
+      selectedIndex: _section.index,
+      onDestinationSelected: (index) => _goTo(MobileSection.values[index]),
+      labelBehavior: NavigationDestinationLabelBehavior.onlyShowSelected,
+      destinations: const [
+        NavigationDestination(
+          key: ValueKey('mobile-nav-home'),
+          icon: Icon(Icons.home_outlined),
+          selectedIcon: Icon(Icons.home_rounded),
+          label: 'Home',
+        ),
+        NavigationDestination(
+          key: ValueKey('mobile-nav-tasks'),
+          icon: Icon(Icons.task_alt_outlined),
+          selectedIcon: Icon(Icons.task_alt_rounded),
+          label: 'Tasks',
+        ),
+        NavigationDestination(
+          key: ValueKey('mobile-nav-cargo'),
+          icon: Icon(Icons.inventory_2_outlined),
+          selectedIcon: Icon(Icons.inventory_2_rounded),
+          label: 'Cargo',
+        ),
+        NavigationDestination(
+          key: ValueKey('mobile-nav-incidents'),
+          icon: Icon(Icons.health_and_safety_outlined),
+          selectedIcon: Icon(Icons.health_and_safety_rounded),
+          label: 'Incidents',
+        ),
+        NavigationDestination(
+          key: ValueKey('mobile-nav-notifications'),
+          icon: Icon(Icons.notifications_none_rounded),
+          selectedIcon: Icon(Icons.notifications_rounded),
+          label: 'Notices',
+        ),
+      ],
+    ),
+  );
+}
