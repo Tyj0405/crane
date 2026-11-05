@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 
-import 'desktop/app_shell.dart';
+import 'unified_shell.dart';
 
 void main() => runApp(const CraneApp());
 
@@ -49,6 +49,6 @@ class CraneApp extends StatelessWidget {
         dividerThickness: 0.7,
       ),
     ),
-    home: const OperationsShell(),
+    home: const UnifiedHarbourShell(),
   );
 }

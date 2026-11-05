@@ -1,6 +1,6 @@
 import 'package:crane/main.dart';
-import 'package:crane/mock_data.dart';
-import 'package:crane/models.dart';
+import 'package:crane/operations/mock_data.dart';
+import 'package:crane/operations/models.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
