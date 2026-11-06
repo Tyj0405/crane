@@ -53,7 +53,7 @@ void main() {
     );
   });
 
-  testWidgets('desktop main app switches between both system modules', (
+  testWidgets('desktop main app presents one integrated system', (
     tester,
   ) async {
     tester.view.devicePixelRatio = 1;
@@ -63,20 +63,22 @@ void main() {
 
     await tester.pumpWidget(const CraneApp());
     await tester.pumpAndSettle();
+    expect(find.text('Harbour Management Dashboard'), findsOneWidget);
     expect(find.text('Open incidents'), findsOneWidget);
+    expect(find.text('Pending entries'), findsOneWidget);
 
-    await tester.tap(find.byKey(const ValueKey('switch-to-control')));
+    expect(find.byKey(const ValueKey('switch-to-control')), findsNothing);
+    await tester.tap(find.byKey(const ValueKey('nav-companies')));
     await tester.pumpAndSettle();
-    expect(find.text('Port Control & Safety Overview'), findsOneWidget);
+    expect(find.text('Company profiles'), findsOneWidget);
 
-    await tester.tap(find.byKey(const ValueKey('switch-to-operations')));
+    await tester.tap(find.byKey(const ValueKey('nav-vessels')));
     await tester.pumpAndSettle();
-    expect(find.text('Open incidents'), findsOneWidget);
+    expect(find.text('Registered vessels'), findsOneWidget);
+    expect(find.text('Port entry requests'), findsOneWidget);
   });
 
-  testWidgets('mobile main app switches between both staff modules', (
-    tester,
-  ) async {
+  testWidgets('mobile main app uses one integrated drawer', (tester) async {
     tester.view.devicePixelRatio = 1;
     tester.view.physicalSize = const Size(390, 844);
     addTearDown(tester.view.resetPhysicalSize);
@@ -84,14 +86,19 @@ void main() {
 
     await tester.pumpWidget(const CraneApp());
     await tester.pumpAndSettle();
-    expect(find.text('Daily Operations'), findsOneWidget);
+    expect(find.text('Harbour Management Dashboard'), findsOneWidget);
 
-    await tester.tap(find.byKey(const ValueKey('switch-to-control-mobile')));
+    await tester.tap(find.byKey(const ValueKey('open-navigation')));
     await tester.pumpAndSettle();
-    expect(find.text('Port Control'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('nav-terminals')));
+    await tester.pumpAndSettle();
+    expect(find.text('Terminals'), findsOneWidget);
+    expect(find.text('Westport Cargo Terminal'), findsWidgets);
 
-    await tester.tap(find.byKey(const ValueKey('switch-to-operations-mobile')));
+    await tester.tap(find.byKey(const ValueKey('open-navigation')));
     await tester.pumpAndSettle();
-    expect(find.text('Daily Operations'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('nav-vessels')));
+    await tester.pumpAndSettle();
+    expect(find.text('Registered vessels'), findsOneWidget);
   });
 }

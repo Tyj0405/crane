@@ -157,6 +157,8 @@ class _TaskPageState extends State<TaskPage> {
                             child: HorizontalTable(
                               table: DataTable(
                                 showCheckboxColumn: false,
+                                dataRowMinHeight: 58,
+                                dataRowMaxHeight: 68,
                                 columns: const [
                                   DataColumn(label: Text('TASK ID')),
                                   DataColumn(label: Text('TASK')),

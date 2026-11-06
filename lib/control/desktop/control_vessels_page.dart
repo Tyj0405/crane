@@ -29,33 +29,36 @@ class ControlVesselsPage extends StatelessWidget {
                 'The report requires port entry requests, but the supplied SQL has no port_entry_requests table. Entry requests below are mock workflow records and must not be treated as backend-backed data.',
           ),
           const SizedBox(height: 14),
-          Card(
-            child: Column(
-              children: [
-                const TabBar(
-                  tabs: [
-                    Tab(text: 'Registered vessels'),
-                    Tab(text: 'Port entry requests'),
-                    Tab(text: 'Traffic control board'),
-                  ],
-                ),
-                SizedBox(
-                  height: 640,
-                  child: TabBarView(
-                    children: [
-                      _RegisteredVessels(
-                        vessels: vessels,
-                        onChanged: onVesselChanged,
-                      ),
-                      _EntryRequests(
-                        requests: entryRequests,
-                        onStatusChanged: onRequestStatusChanged,
-                      ),
-                      _TrafficBoard(vessels: vessels),
+          Expanded(
+            child: Card(
+              child: Column(
+                children: [
+                  const TabBar(
+                    isScrollable: true,
+                    tabAlignment: TabAlignment.start,
+                    tabs: [
+                      Tab(text: 'Registered vessels'),
+                      Tab(text: 'Port entry requests'),
+                      Tab(text: 'Traffic control board'),
                     ],
                   ),
-                ),
-              ],
+                  Expanded(
+                    child: TabBarView(
+                      children: [
+                        _RegisteredVessels(
+                          vessels: vessels,
+                          onChanged: onVesselChanged,
+                        ),
+                        _EntryRequests(
+                          requests: entryRequests,
+                          onStatusChanged: onRequestStatusChanged,
+                        ),
+                        _TrafficBoard(vessels: vessels),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
             ),
           ),
         ],
