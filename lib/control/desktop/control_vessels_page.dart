@@ -67,6 +67,70 @@ class ControlVesselsPage extends StatelessWidget {
   );
 }
 
+class ControlRegisteredVesselsPage extends StatelessWidget {
+  const ControlRegisteredVesselsPage({
+    super.key,
+    required this.vessels,
+    required this.onVesselChanged,
+  });
+
+  final List<VesselRecord> vessels;
+  final ValueChanged<VesselRecord> onVesselChanged;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.all(24),
+    child: Card(
+      child: _RegisteredVessels(vessels: vessels, onChanged: onVesselChanged),
+    ),
+  );
+}
+
+class ControlEntryRequestsPage extends StatelessWidget {
+  const ControlEntryRequestsPage({
+    super.key,
+    required this.entryRequests,
+    required this.onRequestStatusChanged,
+  });
+
+  final List<PortEntryRequestRecord> entryRequests;
+  final void Function(int, EntryRequestStatus) onRequestStatusChanged;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.all(24),
+    child: Column(
+      children: [
+        const SchemaGapNotice(
+          message:
+              'Port entry requests are required by Project I, but the supplied SQL has no port_entry_requests table. These are mock workflow records until that entity is added.',
+        ),
+        const SizedBox(height: 14),
+        Expanded(
+          child: Card(
+            child: _EntryRequests(
+              requests: entryRequests,
+              onStatusChanged: onRequestStatusChanged,
+            ),
+          ),
+        ),
+      ],
+    ),
+  );
+}
+
+class ControlShipLogPage extends StatelessWidget {
+  const ControlShipLogPage({super.key, required this.vessels});
+
+  final List<VesselRecord> vessels;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.all(24),
+    child: Card(child: _TrafficBoard(vessels: vessels)),
+  );
+}
+
 class _RegisteredVessels extends StatelessWidget {
   const _RegisteredVessels({required this.vessels, required this.onChanged});
 

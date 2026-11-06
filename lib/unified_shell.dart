@@ -12,58 +12,101 @@ import 'operations/desktop/task_page.dart';
 import 'operations/mock_data.dart';
 import 'operations/models.dart';
 import 'system_dashboard_page.dart';
+import 'system_map_page.dart';
 
 enum HarbourSection {
   dashboard,
+  map,
   terminals,
-  wharf,
+  wharfs,
+  berths,
+  anchorages,
+  channels,
+  storage,
   incidents,
   tasks,
+  shippingLabels,
+  requests,
   vessels,
+  shipLog,
   cargo,
-  users,
   companies,
+  users,
+  roles,
+  policies,
 }
 
 extension HarbourSectionUi on HarbourSection {
   String get label => switch (this) {
     HarbourSection.dashboard => 'Dashboard',
+    HarbourSection.map => 'Map',
     HarbourSection.terminals => 'Terminals',
-    HarbourSection.wharf => 'Wharf',
+    HarbourSection.wharfs => 'Wharfs',
+    HarbourSection.berths => 'Berths',
+    HarbourSection.anchorages => 'Anchorages',
+    HarbourSection.channels => 'Channels',
+    HarbourSection.storage => 'Storage',
     HarbourSection.incidents => 'Incidents',
     HarbourSection.tasks => 'Tasks',
+    HarbourSection.shippingLabels => 'Shipping Labels',
+    HarbourSection.requests => 'Requests',
     HarbourSection.vessels => 'Vessels',
+    HarbourSection.shipLog => 'Ship Log',
     HarbourSection.cargo => 'Cargo',
-    HarbourSection.users => 'Users',
     HarbourSection.companies => 'Companies',
+    HarbourSection.users => 'Users',
+    HarbourSection.roles => 'Roles',
+    HarbourSection.policies => 'Policies',
   };
 
   String get subtitle => switch (this) {
     HarbourSection.dashboard =>
       'Unified overview of port, operations, entries and administration',
+    HarbourSection.map =>
+      'Schematic infrastructure and manually updated vessel positions',
     HarbourSection.terminals =>
       'Review terminal records, capacity and current usage',
-    HarbourSection.wharf => 'Review wharf records, capacity and allocation',
+    HarbourSection.wharfs => 'Review wharf records, capacity and allocation',
+    HarbourSection.berths => 'Review berth records and vessel allocation',
+    HarbourSection.anchorages =>
+      'Review anchorage records and current capacity',
+    HarbourSection.channels => 'Review navigation channel records and usage',
+    HarbourSection.storage => 'Warehouses, container yards and liquid tanks',
     HarbourSection.incidents => 'Report, review and track port incidents',
     HarbourSection.tasks => 'Plan and monitor daily operational work',
-    HarbourSection.vessels =>
-      'Manage vessels, port entry requests and traffic status',
-    HarbourSection.cargo => 'Review cargo, shipping and vessel movements',
-    HarbourSection.users => 'Manage users, authentication, roles and policies',
+    HarbourSection.shippingLabels =>
+      'Shipping, onloading and unloading records',
+    HarbourSection.requests => 'Review vessel arrival and port entry requests',
+    HarbourSection.vessels => 'Manage registered vessels and navigation status',
+    HarbourSection.shipLog => 'Review manual vessel movement status history',
+    HarbourSection.cargo => 'Manage cargo records and linked containers',
     HarbourSection.companies =>
       'Manage tenant accounts and registered company profiles',
+    HarbourSection.users => 'Manage users and authentication methods',
+    HarbourSection.roles => 'Manage roles and user assignments',
+    HarbourSection.policies => 'Manage resource access policies',
   };
 
   IconData get icon => switch (this) {
     HarbourSection.dashboard => Icons.grid_view_rounded,
+    HarbourSection.map => Icons.map_outlined,
     HarbourSection.terminals => Icons.account_tree_outlined,
-    HarbourSection.wharf => Icons.dock_outlined,
+    HarbourSection.wharfs => Icons.dock_outlined,
+    HarbourSection.berths => Icons.anchor_outlined,
+    HarbourSection.anchorages => Icons.waves_outlined,
+    HarbourSection.channels => Icons.water_rounded,
+    HarbourSection.storage => Icons.warehouse_outlined,
     HarbourSection.incidents => Icons.health_and_safety_outlined,
     HarbourSection.tasks => Icons.task_alt_rounded,
+    HarbourSection.shippingLabels => Icons.local_shipping_outlined,
+    HarbourSection.requests => Icons.fact_check_outlined,
     HarbourSection.vessels => Icons.directions_boat_outlined,
+    HarbourSection.shipLog => Icons.history_rounded,
     HarbourSection.cargo => Icons.inventory_2_outlined,
-    HarbourSection.users => Icons.manage_accounts_outlined,
     HarbourSection.companies => Icons.apartment_rounded,
+    HarbourSection.users => Icons.manage_accounts_outlined,
+    HarbourSection.roles => Icons.shield_outlined,
+    HarbourSection.policies => Icons.policy_outlined,
   };
 }
 
@@ -139,6 +182,11 @@ class _UnifiedHarbourShellState extends State<UnifiedHarbourShell> {
       .where((record) => record.type == type)
       .toList();
 
+  List<InfrastructureRecord> _infrastructureWhere(Set<String> types) =>
+      ControlMockData.infrastructures
+          .where((record) => types.contains(record.type))
+          .toList();
+
   Widget _page() => switch (_section) {
     HarbourSection.dashboard => SystemDashboardPage(
       incidents: _incidents,
@@ -151,17 +199,46 @@ class _UnifiedHarbourShellState extends State<UnifiedHarbourShell> {
       entryRequests: _entryRequests,
       onOpenIncidents: () => _select(HarbourSection.incidents),
       onOpenTasks: () => _select(HarbourSection.tasks),
+      onOpenRequests: () => _select(HarbourSection.requests),
       onOpenVessels: () => _select(HarbourSection.vessels),
       onOpenCargo: () => _select(HarbourSection.cargo),
+    ),
+    HarbourSection.map => SystemMapPage(
+      infrastructures: ControlMockData.infrastructures,
+      vessels: _vessels,
     ),
     HarbourSection.terminals => ControlInfrastructurePage(
       key: const ValueKey('terminal-records'),
       infrastructures: _infrastructureOf('Terminal'),
       vessels: _vessels,
     ),
-    HarbourSection.wharf => ControlInfrastructurePage(
+    HarbourSection.wharfs => ControlInfrastructurePage(
       key: const ValueKey('wharf-records'),
       infrastructures: _infrastructureOf('Wharf'),
+      vessels: _vessels,
+    ),
+    HarbourSection.berths => ControlInfrastructurePage(
+      key: const ValueKey('berth-records'),
+      infrastructures: _infrastructureOf('Berth'),
+      vessels: _vessels,
+    ),
+    HarbourSection.anchorages => ControlInfrastructurePage(
+      key: const ValueKey('anchorage-records'),
+      infrastructures: _infrastructureOf('Anchorage'),
+      vessels: _vessels,
+    ),
+    HarbourSection.channels => ControlInfrastructurePage(
+      key: const ValueKey('channel-records'),
+      infrastructures: _infrastructureOf('Channel'),
+      vessels: _vessels,
+    ),
+    HarbourSection.storage => ControlInfrastructurePage(
+      key: const ValueKey('storage-records'),
+      infrastructures: _infrastructureWhere({
+        'Warehouse',
+        'Container Yard',
+        'Liquid Tank',
+      }),
       vessels: _vessels,
     ),
     HarbourSection.incidents => IncidentPage(
@@ -174,25 +251,54 @@ class _UnifiedHarbourShellState extends State<UnifiedHarbourShell> {
       onCreate: _addTask,
       onAddLog: _addTaskLog,
     ),
-    HarbourSection.vessels => ControlVesselsPage(
-      vessels: _vessels,
-      entryRequests: _entryRequests,
-      onVesselChanged: _updateVessel,
-      onRequestStatusChanged: _updateRequestStatus,
-    ),
-    HarbourSection.cargo => CargoPage(
+    HarbourSection.shippingLabels => CargoPage(
+      key: const ValueKey('shipping-labels-page'),
       cargos: MockData.cargos,
       containers: MockData.containers,
       labels: MockData.shippingLabels,
       movements: _movements,
+      availableViews: const [CargoView.shippingLabels, CargoView.movements],
+      initialView: CargoView.shippingLabels,
     ),
-    HarbourSection.users => ControlAccessPage(
-      users: ControlMockData.users,
-      roles: ControlMockData.roles,
+    HarbourSection.requests => ControlEntryRequestsPage(
+      entryRequests: _entryRequests,
+      onRequestStatusChanged: _updateRequestStatus,
+    ),
+    HarbourSection.vessels => ControlRegisteredVesselsPage(
+      vessels: _vessels,
+      onVesselChanged: _updateVessel,
+    ),
+    HarbourSection.shipLog => ControlShipLogPage(vessels: _vessels),
+    HarbourSection.cargo => CargoPage(
+      key: const ValueKey('cargo-and-containers-page'),
+      cargos: MockData.cargos,
+      containers: MockData.containers,
+      labels: MockData.shippingLabels,
+      movements: _movements,
+      availableViews: const [CargoView.catalogue, CargoView.containers],
+      initialView: CargoView.catalogue,
     ),
     HarbourSection.companies => ControlOrganizationPage(
       tenants: ControlMockData.tenants,
       companies: ControlMockData.companies,
+    ),
+    HarbourSection.users => ControlAccessPage(
+      users: ControlMockData.users,
+      roles: ControlMockData.roles,
+      initialView: AccessView.users,
+      showSwitcher: false,
+    ),
+    HarbourSection.roles => ControlAccessPage(
+      users: ControlMockData.users,
+      roles: ControlMockData.roles,
+      initialView: AccessView.roles,
+      showSwitcher: false,
+    ),
+    HarbourSection.policies => ControlAccessPage(
+      users: ControlMockData.users,
+      roles: ControlMockData.roles,
+      initialView: AccessView.policies,
+      showSwitcher: false,
     ),
   };
 
@@ -321,6 +427,11 @@ class _HarbourNavigation extends StatelessWidget {
                     selected: selected,
                     onSelected: onSelected,
                   ),
+                  _NavigationItem(
+                    section: HarbourSection.map,
+                    selected: selected,
+                    onSelected: onSelected,
+                  ),
                   const _NavigationGroupLabel(
                     label: 'PORT',
                     icon: Icons.anchor_outlined,
@@ -332,13 +443,37 @@ class _HarbourNavigation extends StatelessWidget {
                     nested: true,
                   ),
                   _NavigationItem(
-                    section: HarbourSection.wharf,
+                    section: HarbourSection.wharfs,
+                    selected: selected,
+                    onSelected: onSelected,
+                    nested: true,
+                  ),
+                  _NavigationItem(
+                    section: HarbourSection.berths,
+                    selected: selected,
+                    onSelected: onSelected,
+                    nested: true,
+                  ),
+                  _NavigationItem(
+                    section: HarbourSection.anchorages,
+                    selected: selected,
+                    onSelected: onSelected,
+                    nested: true,
+                  ),
+                  _NavigationItem(
+                    section: HarbourSection.channels,
+                    selected: selected,
+                    onSelected: onSelected,
+                    nested: true,
+                  ),
+                  _NavigationItem(
+                    section: HarbourSection.storage,
                     selected: selected,
                     onSelected: onSelected,
                     nested: true,
                   ),
                   const _NavigationGroupLabel(
-                    label: 'OPERATIONS',
+                    label: 'ACTIVITIES',
                     icon: Icons.settings_suggest_outlined,
                   ),
                   _NavigationItem(
@@ -354,11 +489,29 @@ class _HarbourNavigation extends StatelessWidget {
                     nested: true,
                   ),
                   const _NavigationGroupLabel(
-                    label: 'ENTRY',
+                    label: 'ARRIVALS',
                     icon: Icons.login_rounded,
                   ),
                   _NavigationItem(
+                    section: HarbourSection.shippingLabels,
+                    selected: selected,
+                    onSelected: onSelected,
+                    nested: true,
+                  ),
+                  _NavigationItem(
+                    section: HarbourSection.requests,
+                    selected: selected,
+                    onSelected: onSelected,
+                    nested: true,
+                  ),
+                  const SizedBox(height: 8),
+                  _NavigationItem(
                     section: HarbourSection.vessels,
+                    selected: selected,
+                    onSelected: onSelected,
+                  ),
+                  _NavigationItem(
+                    section: HarbourSection.shipLog,
                     selected: selected,
                     onSelected: onSelected,
                     nested: true,
@@ -367,18 +520,33 @@ class _HarbourNavigation extends StatelessWidget {
                     section: HarbourSection.cargo,
                     selected: selected,
                     onSelected: onSelected,
-                    nested: true,
-                  ),
-                  const SizedBox(height: 8),
-                  _NavigationItem(
-                    section: HarbourSection.users,
-                    selected: selected,
-                    onSelected: onSelected,
                   ),
                   _NavigationItem(
                     section: HarbourSection.companies,
                     selected: selected,
                     onSelected: onSelected,
+                  ),
+                  const _NavigationGroupLabel(
+                    label: 'USERS',
+                    icon: Icons.manage_accounts_outlined,
+                  ),
+                  _NavigationItem(
+                    section: HarbourSection.users,
+                    selected: selected,
+                    onSelected: onSelected,
+                    nested: true,
+                  ),
+                  _NavigationItem(
+                    section: HarbourSection.roles,
+                    selected: selected,
+                    onSelected: onSelected,
+                    nested: true,
+                  ),
+                  _NavigationItem(
+                    section: HarbourSection.policies,
+                    selected: selected,
+                    onSelected: onSelected,
+                    nested: true,
                   ),
                 ],
               ),
@@ -510,12 +678,16 @@ class _NavigationItem extends StatelessWidget {
                       : const Color(0xFFA2B3C2),
                 ),
                 const SizedBox(width: 12),
-                Text(
-                  section.label,
-                  style: TextStyle(
-                    color: active ? Colors.white : const Color(0xFFC3CFD9),
-                    fontSize: 13,
-                    fontWeight: active ? FontWeight.w700 : FontWeight.w500,
+                Expanded(
+                  child: Text(
+                    section.label,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      color: active ? Colors.white : const Color(0xFFC3CFD9),
+                      fontSize: 13,
+                      fontWeight: active ? FontWeight.w700 : FontWeight.w500,
+                    ),
                   ),
                 ),
               ],

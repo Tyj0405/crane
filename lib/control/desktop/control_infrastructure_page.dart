@@ -72,7 +72,7 @@ class _ControlInfrastructurePageState extends State<ControlInfrastructurePage> {
           const SizedBox(height: 16),
           const SchemaGapNotice(
             message:
-                'Project I includes anchorage allocation, and vessel_navigation_status references anchorages, but the supplied SQL file does not define an anchorages table. Anchorage markers below are UI-only until the schema is completed.',
+                'Infrastructure records follow the supplied port, terminal, wharf, berth, anchorage, channel and storage schemas. Map positions remain schematic and manually maintained.',
           ),
           const SizedBox(height: 16),
           if (_showMap)

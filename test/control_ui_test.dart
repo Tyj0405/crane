@@ -68,14 +68,23 @@ void main() {
     expect(find.text('Pending entries'), findsOneWidget);
 
     expect(find.byKey(const ValueKey('switch-to-control')), findsNothing);
-    await tester.tap(find.byKey(const ValueKey('nav-companies')));
+    final companiesNav = find.byKey(const ValueKey('nav-companies'));
+    await tester.ensureVisible(companiesNav);
+    await tester.tap(companiesNav);
     await tester.pumpAndSettle();
     expect(find.text('Company profiles'), findsOneWidget);
 
-    await tester.tap(find.byKey(const ValueKey('nav-vessels')));
+    final vesselsNav = find.byKey(const ValueKey('nav-vessels'));
+    await tester.ensureVisible(vesselsNav);
+    await tester.tap(vesselsNav);
     await tester.pumpAndSettle();
-    expect(find.text('Registered vessels'), findsOneWidget);
-    expect(find.text('Port entry requests'), findsOneWidget);
+    expect(find.text('Register vessel'), findsOneWidget);
+
+    final requestsNav = find.byKey(const ValueKey('nav-requests'));
+    await tester.ensureVisible(requestsNav);
+    await tester.tap(requestsNav);
+    await tester.pumpAndSettle();
+    expect(find.textContaining('ENT-'), findsWidgets);
   });
 
   testWidgets('mobile main app uses one integrated drawer', (tester) async {
@@ -97,8 +106,10 @@ void main() {
 
     await tester.tap(find.byKey(const ValueKey('open-navigation')));
     await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const ValueKey('nav-vessels')));
+    final shipLogNav = find.byKey(const ValueKey('nav-shipLog'));
+    await tester.ensureVisible(shipLogNav);
+    await tester.tap(shipLogNav);
     await tester.pumpAndSettle();
-    expect(find.text('Registered vessels'), findsOneWidget);
+    expect(find.text('Shipping vessel docking state'), findsOneWidget);
   });
 }

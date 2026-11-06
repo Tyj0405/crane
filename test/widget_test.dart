@@ -18,20 +18,29 @@ void main() {
     expect(find.text('Open incidents'), findsOneWidget);
     expect(find.text('Recent incidents'), findsOneWidget);
 
+    await tester.tap(find.byKey(const ValueKey('nav-map')));
+    await tester.pumpAndSettle();
+    expect(find.text('Port Klang infrastructure map'), findsOneWidget);
+
     await tester.tap(find.byKey(const ValueKey('nav-incidents')));
     await tester.pumpAndSettle();
     expect(find.text('Incidents'), findsWidgets);
     expect(find.text('Report incident'), findsOneWidget);
     expect(find.text('INC-1042'), findsWidgets);
 
-    await tester.tap(find.byKey(const ValueKey('nav-cargo')));
+    final cargoNav = find.byKey(const ValueKey('nav-cargo'));
+    await tester.ensureVisible(cargoNav);
+    await tester.tap(cargoNav);
     await tester.pumpAndSettle();
     expect(find.text('Cargo'), findsWidgets);
-    expect(find.text('Shipping labels'), findsWidgets);
+    expect(find.text('Cargo catalogue'), findsWidgets);
+    expect(find.text('Containers'), findsWidgets);
 
-    await tester.tap(find.byKey(const ValueKey('nav-users')));
+    final policiesNav = find.byKey(const ValueKey('nav-policies'));
+    await tester.ensureVisible(policiesNav);
+    await tester.tap(policiesNav);
     await tester.pumpAndSettle();
-    expect(find.text('Users & authentication'), findsOneWidget);
+    expect(find.text('Resource policies'), findsOneWidget);
   });
 
   test('incident and task status come from newest log timestamps', () {
@@ -58,16 +67,20 @@ void main() {
 
     await tester.tap(find.byKey(const ValueKey('open-navigation')));
     await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const ValueKey('nav-tasks')));
+    final anchorageNav = find.byKey(const ValueKey('nav-anchorages'));
+    await tester.ensureVisible(anchorageNav);
+    await tester.tap(anchorageNav);
     await tester.pumpAndSettle();
-    expect(find.text('Tasks'), findsWidgets);
-    expect(find.text('Create task'), findsOneWidget);
+    expect(find.text('Anchorages'), findsWidgets);
+    expect(find.text('Anchorage A'), findsWidgets);
 
     await tester.tap(find.byKey(const ValueKey('open-navigation')));
     await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const ValueKey('nav-incidents')));
+    final requestsNav = find.byKey(const ValueKey('nav-requests'));
+    await tester.ensureVisible(requestsNav);
+    await tester.tap(requestsNav);
     await tester.pumpAndSettle();
-    expect(find.text('Incidents'), findsWidgets);
-    expect(find.text('Report incident'), findsOneWidget);
+    expect(find.text('Requests'), findsWidgets);
+    expect(find.textContaining('ENT-'), findsWidgets);
   });
 }

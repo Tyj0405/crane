@@ -16,6 +16,7 @@ class SystemDashboardPage extends StatelessWidget {
     required this.entryRequests,
     required this.onOpenIncidents,
     required this.onOpenTasks,
+    required this.onOpenRequests,
     required this.onOpenVessels,
     required this.onOpenCargo,
   });
@@ -30,6 +31,7 @@ class SystemDashboardPage extends StatelessWidget {
   final List<PortEntryRequestRecord> entryRequests;
   final VoidCallback onOpenIncidents;
   final VoidCallback onOpenTasks;
+  final VoidCallback onOpenRequests;
   final VoidCallback onOpenVessels;
   final VoidCallback onOpenCargo;
 
@@ -133,7 +135,7 @@ class SystemDashboardPage extends StatelessWidget {
                   helper: 'Awaiting administrator review',
                   icon: Icons.login_rounded,
                   color: const Color(0xFFDD8A23),
-                  onTap: onOpenVessels,
+                  onTap: onOpenRequests,
                 ),
                 _DashboardMetric(
                   width: width,
@@ -211,8 +213,8 @@ class SystemDashboardPage extends StatelessWidget {
             final entryCard = _DashboardSection(
               title: 'Entry and vessel attention',
               subtitle: 'Pending requests and current vessel positions',
-              actionLabel: 'View vessels',
-              onAction: onOpenVessels,
+              actionLabel: 'View requests',
+              onAction: onOpenRequests,
               child: Column(
                 children: [
                   ...pendingEntries

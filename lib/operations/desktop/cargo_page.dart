@@ -12,20 +12,37 @@ class CargoPage extends StatefulWidget {
     required this.containers,
     required this.labels,
     required this.movements,
-  });
+    this.availableViews = const [
+      CargoView.shippingLabels,
+      CargoView.catalogue,
+      CargoView.containers,
+      CargoView.movements,
+    ],
+    this.initialView = CargoView.shippingLabels,
+  }) : assert(availableViews.length > 0);
 
   final List<Cargo> cargos;
   final List<CargoContainer> containers;
   final List<ShippingLabel> labels;
   final List<CargoMovement> movements;
+  final List<CargoView> availableViews;
+  final CargoView initialView;
 
   @override
   State<CargoPage> createState() => _CargoPageState();
 }
 
 class _CargoPageState extends State<CargoPage> {
-  CargoView _view = CargoView.shippingLabels;
+  late CargoView _view;
   String _query = '';
+
+  @override
+  void initState() {
+    super.initState();
+    _view = widget.availableViews.contains(widget.initialView)
+        ? widget.initialView
+        : widget.availableViews.first;
+  }
 
   @override
   Widget build(BuildContext context) => SingleChildScrollView(
@@ -49,42 +66,47 @@ class _CargoPageState extends State<CargoPage> {
               spacing: 14,
               runSpacing: 14,
               children: [
-                MetricCard(
-                  width: width,
-                  label: 'Shipping labels',
-                  value: '${widget.labels.length}',
-                  helper: 'Between registered companies',
-                  icon: Icons.local_shipping_outlined,
-                  color: const Color(0xFF397BC5),
-                  onTap: () => setState(() => _view = CargoView.shippingLabels),
-                ),
-                MetricCard(
-                  width: width,
-                  label: 'Cargo catalogue',
-                  value: '${widget.cargos.length}',
-                  helper: '${formatNumber(quantity)} total units',
-                  icon: Icons.inventory_2_outlined,
-                  color: const Color(0xFF0B8D83),
-                  onTap: () => setState(() => _view = CargoView.catalogue),
-                ),
-                MetricCard(
-                  width: width,
-                  label: 'Containers',
-                  value: '${widget.containers.length}',
-                  helper: 'Standard size + cargo links',
-                  icon: Icons.view_in_ar_outlined,
-                  color: const Color(0xFF7B6A9D),
-                  onTap: () => setState(() => _view = CargoView.containers),
-                ),
-                MetricCard(
-                  width: width,
-                  label: 'Movement labels',
-                  value: '${widget.movements.length}',
-                  helper: 'Onloading + unloading',
-                  icon: Icons.directions_boat_outlined,
-                  color: const Color(0xFFF09A36),
-                  onTap: () => setState(() => _view = CargoView.movements),
-                ),
+                if (widget.availableViews.contains(CargoView.shippingLabels))
+                  MetricCard(
+                    width: width,
+                    label: 'Shipping labels',
+                    value: '${widget.labels.length}',
+                    helper: 'Between registered companies',
+                    icon: Icons.local_shipping_outlined,
+                    color: const Color(0xFF397BC5),
+                    onTap: () =>
+                        setState(() => _view = CargoView.shippingLabels),
+                  ),
+                if (widget.availableViews.contains(CargoView.catalogue))
+                  MetricCard(
+                    width: width,
+                    label: 'Cargo catalogue',
+                    value: '${widget.cargos.length}',
+                    helper: '${formatNumber(quantity)} total units',
+                    icon: Icons.inventory_2_outlined,
+                    color: const Color(0xFF0B8D83),
+                    onTap: () => setState(() => _view = CargoView.catalogue),
+                  ),
+                if (widget.availableViews.contains(CargoView.containers))
+                  MetricCard(
+                    width: width,
+                    label: 'Containers',
+                    value: '${widget.containers.length}',
+                    helper: 'Standard size + cargo links',
+                    icon: Icons.view_in_ar_outlined,
+                    color: const Color(0xFF7B6A9D),
+                    onTap: () => setState(() => _view = CargoView.containers),
+                  ),
+                if (widget.availableViews.contains(CargoView.movements))
+                  MetricCard(
+                    width: width,
+                    label: 'Onloading / unloading',
+                    value: '${widget.movements.length}',
+                    helper: 'Movement labels and evidence',
+                    icon: Icons.directions_boat_outlined,
+                    color: const Color(0xFFF09A36),
+                    onTap: () => setState(() => _view = CargoView.movements),
+                  ),
               ],
             );
           },
@@ -99,27 +121,36 @@ class _CargoPageState extends State<CargoPage> {
                 Wrap(
                   spacing: 8,
                   children: [
-                    _ViewChip(
-                      label: 'Shipping labels',
-                      selected: _view == CargoView.shippingLabels,
-                      onTap: () =>
-                          setState(() => _view = CargoView.shippingLabels),
-                    ),
-                    _ViewChip(
-                      label: 'Cargo catalogue',
-                      selected: _view == CargoView.catalogue,
-                      onTap: () => setState(() => _view = CargoView.catalogue),
-                    ),
-                    _ViewChip(
-                      label: 'Containers',
-                      selected: _view == CargoView.containers,
-                      onTap: () => setState(() => _view = CargoView.containers),
-                    ),
-                    _ViewChip(
-                      label: 'Loading / unloading',
-                      selected: _view == CargoView.movements,
-                      onTap: () => setState(() => _view = CargoView.movements),
-                    ),
+                    if (widget.availableViews.contains(
+                      CargoView.shippingLabels,
+                    ))
+                      _ViewChip(
+                        label: 'Shipping',
+                        selected: _view == CargoView.shippingLabels,
+                        onTap: () =>
+                            setState(() => _view = CargoView.shippingLabels),
+                      ),
+                    if (widget.availableViews.contains(CargoView.catalogue))
+                      _ViewChip(
+                        label: 'Cargo catalogue',
+                        selected: _view == CargoView.catalogue,
+                        onTap: () =>
+                            setState(() => _view = CargoView.catalogue),
+                      ),
+                    if (widget.availableViews.contains(CargoView.containers))
+                      _ViewChip(
+                        label: 'Containers',
+                        selected: _view == CargoView.containers,
+                        onTap: () =>
+                            setState(() => _view = CargoView.containers),
+                      ),
+                    if (widget.availableViews.contains(CargoView.movements))
+                      _ViewChip(
+                        label: 'Onloading / unloading',
+                        selected: _view == CargoView.movements,
+                        onTap: () =>
+                            setState(() => _view = CargoView.movements),
+                      ),
                   ],
                 ),
                 const SizedBox(height: 14),
@@ -130,9 +161,14 @@ class _CargoPageState extends State<CargoPage> {
                     color: const Color(0xFFF2F7F8),
                     borderRadius: BorderRadius.circular(9),
                   ),
-                  child: const Text(
-                    'Schema coverage: containers + container_standardized_sizes + container_cargos, with evidence from shipping/onloading/unloading list item image tables.',
-                    style: TextStyle(color: Color(0xFF4E6B73), fontSize: 10),
+                  child: Text(
+                    widget.availableViews.contains(CargoView.shippingLabels)
+                        ? 'Schema coverage: shipping labels, routes and list items together with onloading and unloading movement records.'
+                        : 'Schema coverage: cargo catalogue, containers, standardized sizes and container-to-cargo relationships.',
+                    style: const TextStyle(
+                      color: Color(0xFF4E6B73),
+                      fontSize: 10,
+                    ),
                   ),
                 ),
                 const SizedBox(height: 14),

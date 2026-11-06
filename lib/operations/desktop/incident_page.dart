@@ -157,6 +157,8 @@ class _IncidentPageState extends State<IncidentPage> {
                             child: HorizontalTable(
                               table: DataTable(
                                 showCheckboxColumn: false,
+                                dataRowMinHeight: 58,
+                                dataRowMaxHeight: 68,
                                 columns: const [
                                   DataColumn(label: Text('INCIDENT ID')),
                                   DataColumn(label: Text('DESCRIPTION')),
