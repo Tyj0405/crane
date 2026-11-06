@@ -1,0 +1,482 @@
+import 'package:flutter/material.dart';
+
+import 'control/control_models.dart';
+import 'operations/models.dart';
+
+class SystemDashboardPage extends StatelessWidget {
+  const SystemDashboardPage({
+    super.key,
+    required this.incidents,
+    required this.tasks,
+    required this.cargos,
+    required this.companies,
+    required this.users,
+    required this.infrastructures,
+    required this.vessels,
+    required this.entryRequests,
+    required this.onOpenIncidents,
+    required this.onOpenTasks,
+    required this.onOpenVessels,
+    required this.onOpenCargo,
+  });
+
+  final List<Incident> incidents;
+  final List<PortTask> tasks;
+  final List<Cargo> cargos;
+  final List<CompanyRecord> companies;
+  final List<UserAccountRecord> users;
+  final List<InfrastructureRecord> infrastructures;
+  final List<VesselRecord> vessels;
+  final List<PortEntryRequestRecord> entryRequests;
+  final VoidCallback onOpenIncidents;
+  final VoidCallback onOpenTasks;
+  final VoidCallback onOpenVessels;
+  final VoidCallback onOpenCargo;
+
+  @override
+  Widget build(BuildContext context) {
+    final openIncidents = incidents
+        .where((item) => item.currentStatus != IncidentStatus.resolved)
+        .toList();
+    final activeTasks = tasks
+        .where(
+          (item) =>
+              item.currentStatus == TaskStatus.pending ||
+              item.currentStatus == TaskStatus.ongoing,
+        )
+        .toList();
+    final pendingEntries = entryRequests
+        .where((item) => item.status == EntryRequestStatus.pending)
+        .toList();
+    final occupiedInfrastructure = infrastructures
+        .where((item) => item.currentUsage > 0)
+        .length;
+
+    return ListView(
+      padding: const EdgeInsets.all(24),
+      children: [
+        Container(
+          padding: const EdgeInsets.all(22),
+          decoration: BoxDecoration(
+            gradient: const LinearGradient(
+              colors: [Color(0xFF123A52), Color(0xFF147B7E)],
+            ),
+            borderRadius: BorderRadius.circular(18),
+          ),
+          child: const Row(
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Harbour Management Dashboard',
+                      style: TextStyle(
+                        color: Colors.white,
+                        fontSize: 21,
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                    SizedBox(height: 6),
+                    Text(
+                      'One view for port infrastructure, operations, vessel entry, users and companies.',
+                      style: TextStyle(color: Color(0xFFD8ECEE), fontSize: 11),
+                    ),
+                    SizedBox(height: 8),
+                    Text(
+                      'Prototype currently uses local mock data only.',
+                      style: TextStyle(color: Color(0xFF9ED3D5), fontSize: 9),
+                    ),
+                  ],
+                ),
+              ),
+              Icon(Icons.anchor_rounded, color: Color(0xFF8EE0DD), size: 54),
+            ],
+          ),
+        ),
+        const SizedBox(height: 18),
+        LayoutBuilder(
+          builder: (context, constraints) {
+            final columns = constraints.maxWidth >= 1120
+                ? 4
+                : constraints.maxWidth >= 650
+                ? 2
+                : 1;
+            final width =
+                (constraints.maxWidth - ((columns - 1) * 14)) / columns;
+            return Wrap(
+              spacing: 14,
+              runSpacing: 14,
+              children: [
+                _DashboardMetric(
+                  width: width,
+                  label: 'Open incidents',
+                  value: '${openIncidents.length}',
+                  helper: 'Latest log is not resolved',
+                  icon: Icons.health_and_safety_outlined,
+                  color: const Color(0xFFE04E4E),
+                  onTap: onOpenIncidents,
+                ),
+                _DashboardMetric(
+                  width: width,
+                  label: 'Active tasks',
+                  value: '${activeTasks.length}',
+                  helper: 'Pending or ongoing work',
+                  icon: Icons.task_alt_rounded,
+                  color: const Color(0xFF397BC5),
+                  onTap: onOpenTasks,
+                ),
+                _DashboardMetric(
+                  width: width,
+                  label: 'Pending entries',
+                  value: '${pendingEntries.length}',
+                  helper: 'Awaiting administrator review',
+                  icon: Icons.login_rounded,
+                  color: const Color(0xFFDD8A23),
+                  onTap: onOpenVessels,
+                ),
+                _DashboardMetric(
+                  width: width,
+                  label: 'Registered vessels',
+                  value: '${vessels.length}',
+                  helper: 'Manual navigation status',
+                  icon: Icons.directions_boat_outlined,
+                  color: const Color(0xFF0B8D83),
+                  onTap: onOpenVessels,
+                ),
+                _DashboardMetric(
+                  width: width,
+                  label: 'Cargo records',
+                  value: '${cargos.length}',
+                  helper: 'Catalogue and shipping data',
+                  icon: Icons.inventory_2_outlined,
+                  color: const Color(0xFF7B6A9D),
+                  onTap: onOpenCargo,
+                ),
+                _DashboardMetric(
+                  width: width,
+                  label: 'Infrastructure in use',
+                  value: '$occupiedInfrastructure/${infrastructures.length}',
+                  helper: 'Port records with current usage',
+                  icon: Icons.account_tree_outlined,
+                  color: const Color(0xFF16836E),
+                ),
+                _DashboardMetric(
+                  width: width,
+                  label: 'System users',
+                  value: '${users.length}',
+                  helper: 'Authentication and access records',
+                  icon: Icons.manage_accounts_outlined,
+                  color: const Color(0xFF3D6D99),
+                ),
+                _DashboardMetric(
+                  width: width,
+                  label: 'Companies',
+                  value: '${companies.length}',
+                  helper: 'Registered company profiles',
+                  icon: Icons.apartment_rounded,
+                  color: const Color(0xFF8A6542),
+                ),
+              ],
+            );
+          },
+        ),
+        const SizedBox(height: 18),
+        LayoutBuilder(
+          builder: (context, constraints) {
+            final incidentCard = _DashboardSection(
+              title: 'Recent incidents',
+              subtitle: 'Status is derived from each incident’s newest log',
+              actionLabel: 'View incidents',
+              onAction: onOpenIncidents,
+              child: Column(
+                children: incidents
+                    .take(4)
+                    .map(
+                      (incident) => _DashboardRow(
+                        icon: Icons.warning_amber_rounded,
+                        iconColor: incident.currentStatus.color,
+                        title: 'INC-${incident.id} · ${incident.description}',
+                        subtitle:
+                            '${incident.location} · ${incident.createdByName}',
+                        trailing: _StatusPill(
+                          label: incident.currentStatus.label,
+                          color: incident.currentStatus.color,
+                        ),
+                      ),
+                    )
+                    .toList(),
+              ),
+            );
+            final entryCard = _DashboardSection(
+              title: 'Entry and vessel attention',
+              subtitle: 'Pending requests and current vessel positions',
+              actionLabel: 'View vessels',
+              onAction: onOpenVessels,
+              child: Column(
+                children: [
+                  ...pendingEntries
+                      .take(3)
+                      .map(
+                        (request) => _DashboardRow(
+                          icon: Icons.fact_check_outlined,
+                          iconColor: request.status.color,
+                          title:
+                              '${request.vesselName} · ${request.companyName}',
+                          subtitle: 'Entry request ENT-${request.id}',
+                          trailing: _StatusPill(
+                            label: request.status.label,
+                            color: request.status.color,
+                          ),
+                        ),
+                      ),
+                  ...vessels
+                      .take(2)
+                      .map(
+                        (vessel) => _DashboardRow(
+                          icon: Icons.directions_boat_rounded,
+                          iconColor: vessel.status.color,
+                          title: vessel.name,
+                          subtitle: vessel.locationLabel,
+                          trailing: _StatusPill(
+                            label: vessel.status.label,
+                            color: vessel.status.color,
+                          ),
+                        ),
+                      ),
+                ],
+              ),
+            );
+
+            if (constraints.maxWidth < 900) {
+              return Column(
+                children: [incidentCard, const SizedBox(height: 14), entryCard],
+              );
+            }
+            return Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Expanded(child: incidentCard),
+                const SizedBox(width: 14),
+                Expanded(child: entryCard),
+              ],
+            );
+          },
+        ),
+      ],
+    );
+  }
+}
+
+class _DashboardMetric extends StatelessWidget {
+  const _DashboardMetric({
+    required this.width,
+    required this.label,
+    required this.value,
+    required this.helper,
+    required this.icon,
+    required this.color,
+    this.onTap,
+  });
+
+  final double width;
+  final String label;
+  final String value;
+  final String helper;
+  final IconData icon;
+  final Color color;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) => SizedBox(
+    width: width,
+    child: Card(
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(16),
+        child: Padding(
+          padding: const EdgeInsets.all(16),
+          child: Row(
+            children: [
+              Container(
+                width: 44,
+                height: 44,
+                decoration: BoxDecoration(
+                  color: color.withValues(alpha: 0.11),
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: Icon(icon, color: color, size: 22),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      value,
+                      style: const TextStyle(
+                        fontSize: 22,
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                    Text(
+                      label,
+                      style: const TextStyle(
+                        fontSize: 11,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    Text(
+                      helper,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        color: Color(0xFF7B8995),
+                        fontSize: 8,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    ),
+  );
+}
+
+class _DashboardSection extends StatelessWidget {
+  const _DashboardSection({
+    required this.title,
+    required this.subtitle,
+    required this.actionLabel,
+    required this.onAction,
+    required this.child,
+  });
+
+  final String title;
+  final String subtitle;
+  final String actionLabel;
+  final VoidCallback onAction;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => Card(
+    child: Padding(
+      padding: const EdgeInsets.all(17),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      title,
+                      style: const TextStyle(
+                        fontSize: 14,
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                    Text(
+                      subtitle,
+                      style: const TextStyle(
+                        color: Color(0xFF798793),
+                        fontSize: 9,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              TextButton(onPressed: onAction, child: Text(actionLabel)),
+            ],
+          ),
+          const Divider(height: 22),
+          child,
+        ],
+      ),
+    ),
+  );
+}
+
+class _DashboardRow extends StatelessWidget {
+  const _DashboardRow({
+    required this.icon,
+    required this.iconColor,
+    required this.title,
+    required this.subtitle,
+    required this.trailing,
+  });
+
+  final IconData icon;
+  final Color iconColor;
+  final String title;
+  final String subtitle;
+  final Widget trailing;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.only(bottom: 12),
+    child: Row(
+      children: [
+        Container(
+          width: 36,
+          height: 36,
+          decoration: BoxDecoration(
+            color: iconColor.withValues(alpha: 0.1),
+            borderRadius: BorderRadius.circular(10),
+          ),
+          child: Icon(icon, color: iconColor, size: 19),
+        ),
+        const SizedBox(width: 10),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                title,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(
+                  fontSize: 11,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+              Text(
+                subtitle,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(color: Color(0xFF7B8995), fontSize: 9),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(width: 8),
+        trailing,
+      ],
+    ),
+  );
+}
+
+class _StatusPill extends StatelessWidget {
+  const _StatusPill({required this.label, required this.color});
+
+  final String label;
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) => Container(
+    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
+    decoration: BoxDecoration(
+      color: color.withValues(alpha: 0.1),
+      borderRadius: BorderRadius.circular(20),
+    ),
+    child: Text(
+      label,
+      style: TextStyle(color: color, fontSize: 8, fontWeight: FontWeight.w700),
+    ),
+  );
+}
