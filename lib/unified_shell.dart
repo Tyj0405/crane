@@ -383,11 +383,66 @@ class _UnifiedHarbourShellState extends State<UnifiedHarbourShell> {
   );
 }
 
-class _HarbourNavigation extends StatelessWidget {
+class _HarbourNavigation extends StatefulWidget {
   const _HarbourNavigation({required this.selected, required this.onSelected});
 
   final HarbourSection selected;
   final ValueChanged<HarbourSection> onSelected;
+
+  @override
+  State<_HarbourNavigation> createState() => _HarbourNavigationState();
+}
+
+class _HarbourNavigationState extends State<_HarbourNavigation> {
+  bool _portExpanded = false;
+  bool _activitiesExpanded = false;
+  bool _arrivalsExpanded = false;
+  bool _usersExpanded = false;
+
+  @override
+  void didUpdateWidget(covariant _HarbourNavigation oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.selected != widget.selected) {
+      _expandGroupContaining(widget.selected);
+    }
+  }
+
+  void _expandGroupContaining(HarbourSection section) {
+    if ({
+      HarbourSection.terminals,
+      HarbourSection.wharfs,
+      HarbourSection.berths,
+      HarbourSection.anchorages,
+      HarbourSection.channels,
+      HarbourSection.storage,
+    }.contains(section)) {
+      _portExpanded = true;
+    } else if ({
+      HarbourSection.incidents,
+      HarbourSection.tasks,
+    }.contains(section)) {
+      _activitiesExpanded = true;
+    } else if ({
+      HarbourSection.shippingLabels,
+      HarbourSection.requests,
+    }.contains(section)) {
+      _arrivalsExpanded = true;
+    } else if ({
+      HarbourSection.users,
+      HarbourSection.roles,
+      HarbourSection.policies,
+    }.contains(section)) {
+      _usersExpanded = true;
+    }
+  }
+
+  Widget _item(HarbourSection section, {bool nested = false}) =>
+      _NavigationItem(
+        section: section,
+        selected: widget.selected,
+        onSelected: widget.onSelected,
+        nested: nested,
+      );
 
   @override
   Widget build(BuildContext context) => Container(
@@ -403,132 +458,62 @@ class _HarbourNavigation extends StatelessWidget {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  _NavigationItem(
-                    section: HarbourSection.dashboard,
-                    selected: selected,
-                    onSelected: onSelected,
-                  ),
-                  _NavigationItem(
-                    section: HarbourSection.map,
-                    selected: selected,
-                    onSelected: onSelected,
-                  ),
-                  const _NavigationGroupLabel(
+                  _item(HarbourSection.dashboard),
+                  _item(HarbourSection.map),
+                  _NavigationGroupLabel(
                     label: 'PORT',
                     icon: Icons.anchor_outlined,
+                    expanded: _portExpanded,
+                    onTap: () => setState(() => _portExpanded = !_portExpanded),
                   ),
-                  _NavigationItem(
-                    section: HarbourSection.terminals,
-                    selected: selected,
-                    onSelected: onSelected,
-                    nested: true,
-                  ),
-                  _NavigationItem(
-                    section: HarbourSection.wharfs,
-                    selected: selected,
-                    onSelected: onSelected,
-                    nested: true,
-                  ),
-                  _NavigationItem(
-                    section: HarbourSection.berths,
-                    selected: selected,
-                    onSelected: onSelected,
-                    nested: true,
-                  ),
-                  _NavigationItem(
-                    section: HarbourSection.anchorages,
-                    selected: selected,
-                    onSelected: onSelected,
-                    nested: true,
-                  ),
-                  _NavigationItem(
-                    section: HarbourSection.channels,
-                    selected: selected,
-                    onSelected: onSelected,
-                    nested: true,
-                  ),
-                  _NavigationItem(
-                    section: HarbourSection.storage,
-                    selected: selected,
-                    onSelected: onSelected,
-                    nested: true,
-                  ),
-                  const _NavigationGroupLabel(
+                  if (_portExpanded) ...[
+                    _item(HarbourSection.terminals, nested: true),
+                    _item(HarbourSection.wharfs, nested: true),
+                    _item(HarbourSection.berths, nested: true),
+                    _item(HarbourSection.anchorages, nested: true),
+                    _item(HarbourSection.channels, nested: true),
+                    _item(HarbourSection.storage, nested: true),
+                  ],
+                  _NavigationGroupLabel(
                     label: 'ACTIVITIES',
                     icon: Icons.settings_suggest_outlined,
+                    expanded: _activitiesExpanded,
+                    onTap: () => setState(
+                      () => _activitiesExpanded = !_activitiesExpanded,
+                    ),
                   ),
-                  _NavigationItem(
-                    section: HarbourSection.incidents,
-                    selected: selected,
-                    onSelected: onSelected,
-                    nested: true,
-                  ),
-                  _NavigationItem(
-                    section: HarbourSection.tasks,
-                    selected: selected,
-                    onSelected: onSelected,
-                    nested: true,
-                  ),
-                  const _NavigationGroupLabel(
+                  if (_activitiesExpanded) ...[
+                    _item(HarbourSection.incidents, nested: true),
+                    _item(HarbourSection.tasks, nested: true),
+                  ],
+                  _NavigationGroupLabel(
                     label: 'ARRIVALS',
                     icon: Icons.login_rounded,
+                    expanded: _arrivalsExpanded,
+                    onTap: () =>
+                        setState(() => _arrivalsExpanded = !_arrivalsExpanded),
                   ),
-                  _NavigationItem(
-                    section: HarbourSection.shippingLabels,
-                    selected: selected,
-                    onSelected: onSelected,
-                    nested: true,
-                  ),
-                  _NavigationItem(
-                    section: HarbourSection.requests,
-                    selected: selected,
-                    onSelected: onSelected,
-                    nested: true,
-                  ),
+                  if (_arrivalsExpanded) ...[
+                    _item(HarbourSection.shippingLabels, nested: true),
+                    _item(HarbourSection.requests, nested: true),
+                  ],
                   const SizedBox(height: 8),
-                  _NavigationItem(
-                    section: HarbourSection.vessels,
-                    selected: selected,
-                    onSelected: onSelected,
-                  ),
-                  _NavigationItem(
-                    section: HarbourSection.shipLog,
-                    selected: selected,
-                    onSelected: onSelected,
-                    nested: true,
-                  ),
-                  _NavigationItem(
-                    section: HarbourSection.cargo,
-                    selected: selected,
-                    onSelected: onSelected,
-                  ),
-                  _NavigationItem(
-                    section: HarbourSection.companies,
-                    selected: selected,
-                    onSelected: onSelected,
-                  ),
-                  const _NavigationGroupLabel(
+                  _item(HarbourSection.vessels),
+                  _item(HarbourSection.shipLog, nested: true),
+                  _item(HarbourSection.cargo),
+                  _item(HarbourSection.companies),
+                  _NavigationGroupLabel(
                     label: 'USERS',
                     icon: Icons.manage_accounts_outlined,
+                    expanded: _usersExpanded,
+                    onTap: () =>
+                        setState(() => _usersExpanded = !_usersExpanded),
                   ),
-                  _NavigationItem(
-                    section: HarbourSection.users,
-                    selected: selected,
-                    onSelected: onSelected,
-                    nested: true,
-                  ),
-                  _NavigationItem(
-                    section: HarbourSection.roles,
-                    selected: selected,
-                    onSelected: onSelected,
-                    nested: true,
-                  ),
-                  _NavigationItem(
-                    section: HarbourSection.policies,
-                    selected: selected,
-                    onSelected: onSelected,
-                    nested: true,
-                  ),
+                  if (_usersExpanded) ...[
+                    _item(HarbourSection.users, nested: true),
+                    _item(HarbourSection.roles, nested: true),
+                    _item(HarbourSection.policies, nested: true),
+                  ],
                 ],
               ),
             ),
@@ -595,28 +580,54 @@ class _BrandHeader extends StatelessWidget {
 }
 
 class _NavigationGroupLabel extends StatelessWidget {
-  const _NavigationGroupLabel({required this.label, required this.icon});
+  const _NavigationGroupLabel({
+    required this.label,
+    required this.icon,
+    required this.expanded,
+    required this.onTap,
+  });
 
   final String label;
   final IconData icon;
+  final bool expanded;
+  final VoidCallback onTap;
 
   @override
-  Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.fromLTRB(10, 16, 10, 7),
-    child: Row(
-      children: [
-        Icon(icon, size: 15, color: const Color(0xFF6F889C)),
-        const SizedBox(width: 8),
-        Text(
-          label,
-          style: const TextStyle(
-            color: Color(0xFF7890A3),
-            fontSize: 10,
-            fontWeight: FontWeight.w800,
-            letterSpacing: 1.2,
-          ),
+  Widget build(BuildContext context) => Material(
+    color: Colors.transparent,
+    child: InkWell(
+      key: ValueKey('nav-group-${label.toLowerCase()}'),
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(8),
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(10, 14, 8, 8),
+        child: Row(
+          children: [
+            Icon(icon, size: 15, color: const Color(0xFF6F889C)),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                label,
+                style: const TextStyle(
+                  color: Color(0xFF7890A3),
+                  fontSize: 10,
+                  fontWeight: FontWeight.w800,
+                  letterSpacing: 1.2,
+                ),
+              ),
+            ),
+            AnimatedRotation(
+              turns: expanded ? 0.5 : 0,
+              duration: const Duration(milliseconds: 160),
+              child: const Icon(
+                Icons.expand_more_rounded,
+                size: 17,
+                color: Color(0xFF6F889C),
+              ),
+            ),
+          ],
         ),
-      ],
+      ),
     ),
   );
 }

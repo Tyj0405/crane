@@ -80,6 +80,10 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Register vessel'), findsOneWidget);
 
+    final arrivalsGroup = find.byKey(const ValueKey('nav-group-arrivals'));
+    await tester.ensureVisible(arrivalsGroup);
+    await tester.tap(arrivalsGroup);
+    await tester.pumpAndSettle();
     final requestsNav = find.byKey(const ValueKey('nav-requests'));
     await tester.ensureVisible(requestsNav);
     await tester.tap(requestsNav);
@@ -87,7 +91,9 @@ void main() {
     expect(find.textContaining('ENT-'), findsWidgets);
   });
 
-  testWidgets('mobile main app uses the staff operations shell', (tester) async {
+  testWidgets('mobile main app uses the staff operations shell', (
+    tester,
+  ) async {
     tester.view.devicePixelRatio = 1;
     tester.view.physicalSize = const Size(390, 844);
     addTearDown(tester.view.resetPhysicalSize);
