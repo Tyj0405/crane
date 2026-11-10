@@ -18,14 +18,17 @@ import 'system_map_page.dart';
 enum HarbourSection {
   dashboard,
   map,
+  port,
   terminals,
   wharfs,
   berths,
   anchorages,
   channels,
   storage,
+  activities,
   incidents,
   tasks,
+  arrivals,
   shippingLabels,
   requests,
   vessels,
@@ -41,14 +44,17 @@ extension HarbourSectionUi on HarbourSection {
   String get label => switch (this) {
     HarbourSection.dashboard => 'Dashboard',
     HarbourSection.map => 'Map',
+    HarbourSection.port => 'Port',
     HarbourSection.terminals => 'Terminals',
     HarbourSection.wharfs => 'Wharfs',
     HarbourSection.berths => 'Berths',
     HarbourSection.anchorages => 'Anchorages',
     HarbourSection.channels => 'Channels',
     HarbourSection.storage => 'Storage',
+    HarbourSection.activities => 'Activities',
     HarbourSection.incidents => 'Incidents',
     HarbourSection.tasks => 'Tasks',
+    HarbourSection.arrivals => 'Arrivals',
     HarbourSection.shippingLabels => 'Shipping Labels',
     HarbourSection.requests => 'Requests',
     HarbourSection.vessels => 'Vessels',
@@ -65,6 +71,8 @@ extension HarbourSectionUi on HarbourSection {
       'Unified overview of port, operations, entries and administration',
     HarbourSection.map =>
       'Schematic infrastructure and manually updated vessel positions',
+    HarbourSection.port =>
+      'Overview of terminals, wharfs, berths and port infrastructure',
     HarbourSection.terminals =>
       'Review terminal records, capacity and current usage',
     HarbourSection.wharfs => 'Review wharf records, capacity and allocation',
@@ -73,8 +81,12 @@ extension HarbourSectionUi on HarbourSection {
       'Review anchorage records and current capacity',
     HarbourSection.channels => 'Review navigation channel records and usage',
     HarbourSection.storage => 'Warehouses, container yards and liquid tanks',
+    HarbourSection.activities =>
+      'Overview of operational incidents and daily tasks',
     HarbourSection.incidents => 'Report, review and track port incidents',
     HarbourSection.tasks => 'Plan and monitor daily operational work',
+    HarbourSection.arrivals =>
+      'Overview of shipping labels and port entry requests',
     HarbourSection.shippingLabels =>
       'Shipping, onloading and unloading records',
     HarbourSection.requests => 'Review vessel arrival and port entry requests',
@@ -91,14 +103,17 @@ extension HarbourSectionUi on HarbourSection {
   IconData get icon => switch (this) {
     HarbourSection.dashboard => Icons.grid_view_rounded,
     HarbourSection.map => Icons.map_outlined,
+    HarbourSection.port => Icons.anchor_outlined,
     HarbourSection.terminals => Icons.account_tree_outlined,
     HarbourSection.wharfs => Icons.dock_outlined,
     HarbourSection.berths => Icons.anchor_outlined,
     HarbourSection.anchorages => Icons.waves_outlined,
     HarbourSection.channels => Icons.water_rounded,
     HarbourSection.storage => Icons.warehouse_outlined,
+    HarbourSection.activities => Icons.settings_suggest_outlined,
     HarbourSection.incidents => Icons.health_and_safety_outlined,
     HarbourSection.tasks => Icons.task_alt_rounded,
+    HarbourSection.arrivals => Icons.login_rounded,
     HarbourSection.shippingLabels => Icons.local_shipping_outlined,
     HarbourSection.requests => Icons.fact_check_outlined,
     HarbourSection.vessels => Icons.directions_boat_outlined,
@@ -243,6 +258,44 @@ class _UnifiedHarbourShellState extends State<UnifiedHarbourShell> {
       infrastructures: ControlMockData.infrastructures,
       vessels: _vessels,
     ),
+    HarbourSection.port => _NavigationOverviewPage(
+      title: 'Port management',
+      description: 'Open a port infrastructure area to review its registered records and current usage.',
+      links: [
+        _OverviewLink(
+          section: HarbourSection.terminals,
+          value: '${_infrastructureOf('Terminal').length}',
+          helper: 'Registered terminals',
+        ),
+        _OverviewLink(
+          section: HarbourSection.wharfs,
+          value: '${_infrastructureOf('Wharf').length}',
+          helper: 'Registered wharfs',
+        ),
+        _OverviewLink(
+          section: HarbourSection.berths,
+          value: '${_infrastructureOf('Berth').length}',
+          helper: 'Registered berths',
+        ),
+        _OverviewLink(
+          section: HarbourSection.anchorages,
+          value: '${_infrastructureOf('Anchorage').length}',
+          helper: 'Anchorage areas',
+        ),
+        _OverviewLink(
+          section: HarbourSection.channels,
+          value: '${_infrastructureOf('Channel').length}',
+          helper: 'Navigation channels',
+        ),
+        _OverviewLink(
+          section: HarbourSection.storage,
+          value:
+              '${_infrastructureWhere({'Warehouse', 'Container Yard', 'Liquid Tank'}).length}',
+          helper: 'Storage facilities',
+        ),
+      ],
+      onSelected: _select,
+    ),
     HarbourSection.terminals => ControlInfrastructurePage(
       key: const ValueKey('terminal-records'),
       infrastructures: _infrastructureOf('Terminal'),
@@ -277,6 +330,23 @@ class _UnifiedHarbourShellState extends State<UnifiedHarbourShell> {
       }),
       vessels: _vessels,
     ),
+    HarbourSection.activities => _NavigationOverviewPage(
+      title: 'Operational activities',
+      description: 'Review incident handling and daily task activity from one starting page.',
+      links: [
+        _OverviewLink(
+          section: HarbourSection.incidents,
+          value: '${_incidents.length}',
+          helper: 'Incident records',
+        ),
+        _OverviewLink(
+          section: HarbourSection.tasks,
+          value: '${_tasks.length}',
+          helper: 'Operational tasks',
+        ),
+      ],
+      onSelected: _select,
+    ),
     HarbourSection.incidents => IncidentPage(
       incidents: _incidents,
       onCreate: _addIncident,
@@ -286,6 +356,23 @@ class _UnifiedHarbourShellState extends State<UnifiedHarbourShell> {
       tasks: _tasks,
       onCreate: _addTask,
       onAddLog: _addTaskLog,
+    ),
+    HarbourSection.arrivals => _NavigationOverviewPage(
+      title: 'Arrivals and shipping',
+      description: 'Open shipping labels or port entry requests to review arrival-related records.',
+      links: [
+        _OverviewLink(
+          section: HarbourSection.shippingLabels,
+          value: '${_shippingLabels.length}',
+          helper: 'Shipping labels',
+        ),
+        _OverviewLink(
+          section: HarbourSection.requests,
+          value: '${_entryRequests.length}',
+          helper: 'Port entry requests',
+        ),
+      ],
+      onSelected: _select,
     ),
     HarbourSection.shippingLabels => CargoPage(
       key: const ValueKey('shipping-labels-page'),
@@ -383,6 +470,159 @@ class _UnifiedHarbourShellState extends State<UnifiedHarbourShell> {
   );
 }
 
+class _OverviewLink {
+  const _OverviewLink({
+    required this.section,
+    required this.value,
+    required this.helper,
+  });
+
+  final HarbourSection section;
+  final String value;
+  final String helper;
+}
+
+class _NavigationOverviewPage extends StatelessWidget {
+  const _NavigationOverviewPage({
+    required this.title,
+    required this.description,
+    required this.links,
+    required this.onSelected,
+  });
+
+  final String title;
+  final String description;
+  final List<_OverviewLink> links;
+  final ValueChanged<HarbourSection> onSelected;
+
+  @override
+  Widget build(BuildContext context) => SingleChildScrollView(
+    padding: const EdgeInsets.all(24),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Card(
+          child: Padding(
+            padding: const EdgeInsets.all(22),
+            child: Row(
+              children: [
+                Container(
+                  width: 48,
+                  height: 48,
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFDAEFEE),
+                    borderRadius: BorderRadius.circular(13),
+                  ),
+                  child: const Icon(
+                    Icons.space_dashboard_outlined,
+                    color: Color(0xFF0B737A),
+                  ),
+                ),
+                const SizedBox(width: 14),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        title,
+                        style: const TextStyle(
+                          fontSize: 19,
+                          fontWeight: FontWeight.w800,
+                        ),
+                      ),
+                      const SizedBox(height: 4),
+                      Text(
+                        description,
+                        style: const TextStyle(
+                          color: Color(0xFF6F7F8B),
+                          fontSize: 12,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+        const SizedBox(height: 18),
+        LayoutBuilder(
+          builder: (context, constraints) {
+            final columns = constraints.maxWidth >= 1000
+                ? 3
+                : constraints.maxWidth >= 620
+                ? 2
+                : 1;
+            final width =
+                (constraints.maxWidth - ((columns - 1) * 14)) / columns;
+            return Wrap(
+              spacing: 14,
+              runSpacing: 14,
+              children: links
+                  .map(
+                    (link) => SizedBox(
+                      width: width,
+                      child: Card(
+                        child: InkWell(
+                          key: ValueKey('overview-${link.section.name}'),
+                          onTap: () => onSelected(link.section),
+                          borderRadius: BorderRadius.circular(16),
+                          child: Padding(
+                            padding: const EdgeInsets.all(18),
+                            child: Row(
+                              children: [
+                                Container(
+                                  width: 44,
+                                  height: 44,
+                                  decoration: BoxDecoration(
+                                    color: const Color(0xFFF0F6F7),
+                                    borderRadius: BorderRadius.circular(12),
+                                  ),
+                                  child: Icon(
+                                    link.section.icon,
+                                    color: const Color(0xFF0B737A),
+                                  ),
+                                ),
+                                const SizedBox(width: 13),
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Text(
+                                        link.section.label,
+                                        style: const TextStyle(
+                                          fontWeight: FontWeight.w800,
+                                        ),
+                                      ),
+                                      const SizedBox(height: 3),
+                                      Text(
+                                        '${link.value} · ${link.helper}',
+                                        style: const TextStyle(
+                                          color: Color(0xFF74848F),
+                                          fontSize: 10,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                                const Icon(Icons.chevron_right_rounded),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  )
+                  .toList(),
+            );
+          },
+        ),
+      ],
+    ),
+  );
+}
+
 class _HarbourNavigation extends StatefulWidget {
   const _HarbourNavigation({required this.selected, required this.onSelected});
 
@@ -397,17 +637,13 @@ class _HarbourNavigationState extends State<_HarbourNavigation> {
   bool _portExpanded = false;
   bool _activitiesExpanded = false;
   bool _arrivalsExpanded = false;
+  bool _vesselsExpanded = false;
   bool _usersExpanded = false;
 
   @override
   void didUpdateWidget(covariant _HarbourNavigation oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.selected != widget.selected) {
-      _expandGroupContaining(widget.selected);
-    }
-  }
-
-  void _expandGroupContaining(HarbourSection section) {
+    if (oldWidget.selected == widget.selected) return;
     if ({
       HarbourSection.terminals,
       HarbourSection.wharfs,
@@ -415,23 +651,25 @@ class _HarbourNavigationState extends State<_HarbourNavigation> {
       HarbourSection.anchorages,
       HarbourSection.channels,
       HarbourSection.storage,
-    }.contains(section)) {
+    }.contains(widget.selected)) {
       _portExpanded = true;
     } else if ({
       HarbourSection.incidents,
       HarbourSection.tasks,
-    }.contains(section)) {
+    }.contains(widget.selected)) {
       _activitiesExpanded = true;
     } else if ({
       HarbourSection.shippingLabels,
       HarbourSection.requests,
-    }.contains(section)) {
+    }.contains(widget.selected)) {
       _arrivalsExpanded = true;
+    } else if (widget.selected == HarbourSection.shipLog) {
+      _vesselsExpanded = true;
     } else if ({
       HarbourSection.users,
       HarbourSection.roles,
       HarbourSection.policies,
-    }.contains(section)) {
+    }.contains(widget.selected)) {
       _usersExpanded = true;
     }
   }
@@ -461,10 +699,12 @@ class _HarbourNavigationState extends State<_HarbourNavigation> {
                   _item(HarbourSection.dashboard),
                   _item(HarbourSection.map),
                   _NavigationGroupLabel(
-                    label: 'PORT',
-                    icon: Icons.anchor_outlined,
+                    section: HarbourSection.port,
+                    selected: widget.selected,
+                    onSelected: widget.onSelected,
                     expanded: _portExpanded,
-                    onTap: () => setState(() => _portExpanded = !_portExpanded),
+                    onToggle: () =>
+                        setState(() => _portExpanded = !_portExpanded),
                   ),
                   if (_portExpanded) ...[
                     _item(HarbourSection.terminals, nested: true),
@@ -475,10 +715,11 @@ class _HarbourNavigationState extends State<_HarbourNavigation> {
                     _item(HarbourSection.storage, nested: true),
                   ],
                   _NavigationGroupLabel(
-                    label: 'ACTIVITIES',
-                    icon: Icons.settings_suggest_outlined,
+                    section: HarbourSection.activities,
+                    selected: widget.selected,
+                    onSelected: widget.onSelected,
                     expanded: _activitiesExpanded,
-                    onTap: () => setState(
+                    onToggle: () => setState(
                       () => _activitiesExpanded = !_activitiesExpanded,
                     ),
                   ),
@@ -487,26 +728,34 @@ class _HarbourNavigationState extends State<_HarbourNavigation> {
                     _item(HarbourSection.tasks, nested: true),
                   ],
                   _NavigationGroupLabel(
-                    label: 'ARRIVALS',
-                    icon: Icons.login_rounded,
+                    section: HarbourSection.arrivals,
+                    selected: widget.selected,
+                    onSelected: widget.onSelected,
                     expanded: _arrivalsExpanded,
-                    onTap: () =>
+                    onToggle: () =>
                         setState(() => _arrivalsExpanded = !_arrivalsExpanded),
                   ),
                   if (_arrivalsExpanded) ...[
                     _item(HarbourSection.shippingLabels, nested: true),
                     _item(HarbourSection.requests, nested: true),
                   ],
-                  const SizedBox(height: 8),
-                  _item(HarbourSection.vessels),
-                  _item(HarbourSection.shipLog, nested: true),
+                  _NavigationGroupLabel(
+                    section: HarbourSection.vessels,
+                    selected: widget.selected,
+                    onSelected: widget.onSelected,
+                    expanded: _vesselsExpanded,
+                    onToggle: () =>
+                        setState(() => _vesselsExpanded = !_vesselsExpanded),
+                  ),
+                  if (_vesselsExpanded)
+                    _item(HarbourSection.shipLog, nested: true),
                   _item(HarbourSection.cargo),
                   _item(HarbourSection.companies),
-                  _NavigationGroupLabel(
+                  _NavigationCategoryLabel(
                     label: 'USERS',
                     icon: Icons.manage_accounts_outlined,
                     expanded: _usersExpanded,
-                    onTap: () =>
+                    onToggle: () =>
                         setState(() => _usersExpanded = !_usersExpanded),
                   ),
                   if (_usersExpanded) ...[
@@ -581,51 +830,160 @@ class _BrandHeader extends StatelessWidget {
 
 class _NavigationGroupLabel extends StatelessWidget {
   const _NavigationGroupLabel({
+    required this.section,
+    required this.selected,
+    required this.onSelected,
+    required this.expanded,
+    required this.onToggle,
+  });
+
+  final HarbourSection section;
+  final HarbourSection selected;
+  final ValueChanged<HarbourSection> onSelected;
+  final bool expanded;
+  final VoidCallback onToggle;
+
+  @override
+  Widget build(BuildContext context) {
+    final active = section == selected;
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 5),
+      child: Material(
+        color: active ? const Color(0xFF123F52) : Colors.transparent,
+        borderRadius: BorderRadius.circular(10),
+        child: Row(
+          children: [
+            Expanded(
+              child: InkWell(
+                key: ValueKey('nav-group-${section.name}'),
+                onTap: () => onSelected(section),
+                borderRadius: const BorderRadius.horizontal(
+                  left: Radius.circular(10),
+                ),
+                child: SizedBox(
+                  height: 43,
+                  child: Row(
+                    children: [
+                      const SizedBox(width: 12),
+                      Icon(
+                        section.icon,
+                        size: 19,
+                        color: active
+                            ? const Color(0xFF50D2CF)
+                            : const Color(0xFFA2B3C2),
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Text(
+                          section.label,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            color: active
+                                ? Colors.white
+                                : const Color(0xFFC3CFD9),
+                            fontSize: 13,
+                            fontWeight: active
+                                ? FontWeight.w700
+                                : FontWeight.w500,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+            IconButton(
+              key: ValueKey('nav-group-toggle-${section.name}'),
+              tooltip: expanded
+                  ? 'Collapse ${section.label}'
+                  : 'Expand ${section.label}',
+              onPressed: onToggle,
+              visualDensity: VisualDensity.compact,
+              constraints: const BoxConstraints.tightFor(width: 43, height: 43),
+              padding: EdgeInsets.zero,
+              icon: AnimatedRotation(
+                turns: expanded ? 0.5 : 0,
+                duration: const Duration(milliseconds: 160),
+                child: Icon(
+                  Icons.expand_more_rounded,
+                  size: 19,
+                  color: active
+                      ? const Color(0xFF50D2CF)
+                      : const Color(0xFFA2B3C2),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _NavigationCategoryLabel extends StatelessWidget {
+  const _NavigationCategoryLabel({
     required this.label,
     required this.icon,
     required this.expanded,
-    required this.onTap,
+    required this.onToggle,
   });
 
   final String label;
   final IconData icon;
   final bool expanded;
-  final VoidCallback onTap;
+  final VoidCallback onToggle;
 
   @override
-  Widget build(BuildContext context) => Material(
-    color: Colors.transparent,
-    child: InkWell(
-      key: ValueKey('nav-group-${label.toLowerCase()}'),
-      onTap: onTap,
-      borderRadius: BorderRadius.circular(8),
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(10, 14, 8, 8),
-        child: Row(
-          children: [
-            Icon(icon, size: 15, color: const Color(0xFF6F889C)),
-            const SizedBox(width: 8),
-            Expanded(
-              child: Text(
-                label,
-                style: const TextStyle(
-                  color: Color(0xFF7890A3),
-                  fontSize: 10,
-                  fontWeight: FontWeight.w800,
-                  letterSpacing: 1.2,
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.only(bottom: 5),
+    child: Material(
+      color: Colors.transparent,
+      borderRadius: BorderRadius.circular(10),
+      child: InkWell(
+        key: ValueKey('nav-group-${label.toLowerCase()}'),
+        onTap: onToggle,
+        borderRadius: BorderRadius.circular(10),
+        child: SizedBox(
+          height: 43,
+          child: Row(
+            children: [
+              const SizedBox(width: 12),
+              Icon(icon, size: 19, color: const Color(0xFFA2B3C2)),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Text(
+                  label.substring(0, 1) + label.substring(1).toLowerCase(),
+                  style: const TextStyle(
+                    color: Color(0xFFC3CFD9),
+                    fontSize: 13,
+                    fontWeight: FontWeight.w500,
+                  ),
                 ),
               ),
-            ),
-            AnimatedRotation(
-              turns: expanded ? 0.5 : 0,
-              duration: const Duration(milliseconds: 160),
-              child: const Icon(
-                Icons.expand_more_rounded,
-                size: 17,
-                color: Color(0xFF6F889C),
+              IconButton(
+                key: ValueKey('nav-group-toggle-${label.toLowerCase()}'),
+                tooltip: expanded ? 'Collapse $label' : 'Expand $label',
+                onPressed: onToggle,
+                visualDensity: VisualDensity.compact,
+                constraints: const BoxConstraints.tightFor(
+                  width: 43,
+                  height: 43,
+                ),
+                padding: EdgeInsets.zero,
+                icon: AnimatedRotation(
+                  turns: expanded ? 0.5 : 0,
+                  duration: const Duration(milliseconds: 160),
+                  child: const Icon(
+                    Icons.expand_more_rounded,
+                    size: 19,
+                    color: Color(0xFFA2B3C2),
+                  ),
+                ),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     ),
@@ -648,10 +1006,13 @@ class _NavigationItem extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final active = section == selected;
+    final backgroundColor = active
+        ? (nested ? const Color(0xFF185064) : const Color(0xFF123F52))
+        : (nested ? const Color(0xFF102B3E) : Colors.transparent);
     return Padding(
       padding: const EdgeInsets.only(bottom: 5),
       child: Material(
-        color: active ? const Color(0xFF123F52) : Colors.transparent,
+        color: backgroundColor,
         borderRadius: BorderRadius.circular(10),
         child: InkWell(
           key: ValueKey('nav-${section.name}'),
@@ -667,6 +1028,8 @@ class _NavigationItem extends StatelessWidget {
                   size: 19,
                   color: active
                       ? const Color(0xFF50D2CF)
+                      : nested
+                      ? const Color(0xFF8198AA)
                       : const Color(0xFFA2B3C2),
                 ),
                 const SizedBox(width: 12),
@@ -676,9 +1039,17 @@ class _NavigationItem extends StatelessWidget {
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(
-                      color: active ? Colors.white : const Color(0xFFC3CFD9),
+                      color: active
+                          ? Colors.white
+                          : nested
+                          ? const Color(0xFFA8B8C5)
+                          : const Color(0xFFC3CFD9),
                       fontSize: 13,
-                      fontWeight: active ? FontWeight.w700 : FontWeight.w500,
+                      fontWeight: active
+                          ? FontWeight.w700
+                          : nested
+                          ? FontWeight.w400
+                          : FontWeight.w500,
                     ),
                   ),
                 ),

@@ -74,15 +74,22 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Company profiles'), findsOneWidget);
 
-    final vesselsNav = find.byKey(const ValueKey('nav-vessels'));
+    final vesselsNav = find.byKey(const ValueKey('nav-group-vessels'));
     await tester.ensureVisible(vesselsNav);
     await tester.tap(vesselsNav);
     await tester.pumpAndSettle();
     expect(find.text('Register vessel'), findsOneWidget);
+    expect(find.byKey(const ValueKey('nav-shipLog')), findsNothing);
+    await tester.tap(find.byKey(const ValueKey('nav-group-toggle-vessels')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('nav-shipLog')), findsOneWidget);
 
     final arrivalsGroup = find.byKey(const ValueKey('nav-group-arrivals'));
     await tester.ensureVisible(arrivalsGroup);
     await tester.tap(arrivalsGroup);
+    await tester.pumpAndSettle();
+    expect(find.text('Arrivals and shipping'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('nav-group-toggle-arrivals')));
     await tester.pumpAndSettle();
     final requestsNav = find.byKey(const ValueKey('nav-requests'));
     await tester.ensureVisible(requestsNav);

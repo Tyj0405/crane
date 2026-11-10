@@ -21,6 +21,11 @@ void main() {
     expect(find.byKey(const ValueKey('nav-terminals')), findsNothing);
     await tester.tap(find.byKey(const ValueKey('nav-group-port')));
     await tester.pumpAndSettle();
+    expect(find.text('Port management'), findsOneWidget);
+    expect(find.byKey(const ValueKey('overview-terminals')), findsOneWidget);
+    expect(find.byKey(const ValueKey('nav-terminals')), findsNothing);
+    await tester.tap(find.byKey(const ValueKey('nav-group-toggle-port')));
+    await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('nav-terminals')), findsOneWidget);
 
     await tester.tap(find.byKey(const ValueKey('nav-map')));
@@ -28,6 +33,11 @@ void main() {
     expect(find.text('Port Klang infrastructure map'), findsOneWidget);
 
     await tester.tap(find.byKey(const ValueKey('nav-group-activities')));
+    await tester.pumpAndSettle();
+    expect(find.text('Operational activities'), findsOneWidget);
+    await tester.tap(
+      find.byKey(const ValueKey('nav-group-toggle-activities')),
+    );
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('nav-incidents')));
     await tester.pumpAndSettle();
