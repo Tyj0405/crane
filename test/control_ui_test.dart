@@ -87,7 +87,7 @@ void main() {
     expect(find.textContaining('ENT-'), findsWidgets);
   });
 
-  testWidgets('mobile main app uses one integrated drawer', (tester) async {
+  testWidgets('mobile main app uses the staff operations shell', (tester) async {
     tester.view.devicePixelRatio = 1;
     tester.view.physicalSize = const Size(390, 844);
     addTearDown(tester.view.resetPhysicalSize);
@@ -95,21 +95,18 @@ void main() {
 
     await tester.pumpWidget(const CraneApp());
     await tester.pumpAndSettle();
-    expect(find.text('Harbour Management Dashboard'), findsOneWidget);
+    expect(find.text('Daily Operations'), findsOneWidget);
+    expect(find.text('Port Staff · Port Klang'), findsOneWidget);
+    expect(find.byKey(const ValueKey('open-navigation')), findsNothing);
 
-    await tester.tap(find.byKey(const ValueKey('open-navigation')));
+    await tester.tap(find.byKey(const ValueKey('mobile-nav-cargo')));
     await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const ValueKey('nav-terminals')));
-    await tester.pumpAndSettle();
-    expect(find.text('Terminals'), findsOneWidget);
-    expect(find.text('Westport Cargo Terminal'), findsWidgets);
+    expect(find.text('Registered Cargo'), findsOneWidget);
+    expect(find.text('CGO-301'), findsOneWidget);
+    expect(find.text('Register cargo'), findsNothing);
 
-    await tester.tap(find.byKey(const ValueKey('open-navigation')));
+    await tester.tap(find.byKey(const ValueKey('mobile-nav-tasks')));
     await tester.pumpAndSettle();
-    final shipLogNav = find.byKey(const ValueKey('nav-shipLog'));
-    await tester.ensureVisible(shipLogNav);
-    await tester.tap(shipLogNav);
-    await tester.pumpAndSettle();
-    expect(find.text('Shipping vessel docking state'), findsOneWidget);
+    expect(find.text('My Tasks'), findsOneWidget);
   });
 }

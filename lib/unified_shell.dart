@@ -9,6 +9,7 @@ import 'control/desktop/control_vessels_page.dart';
 import 'operations/desktop/cargo_page.dart';
 import 'operations/desktop/incident_page.dart';
 import 'operations/desktop/task_page.dart';
+import 'operations/mobile/mobile_shell.dart';
 import 'operations/mock_data.dart';
 import 'operations/models.dart';
 import 'system_dashboard_page.dart';
@@ -121,6 +122,9 @@ class _UnifiedHarbourShellState extends State<UnifiedHarbourShell> {
   HarbourSection _section = HarbourSection.dashboard;
   late List<Incident> _incidents;
   late List<PortTask> _tasks;
+  late List<Cargo> _cargos;
+  late List<CargoContainer> _containers;
+  late List<ShippingLabel> _shippingLabels;
   late List<CargoMovement> _movements;
   late List<VesselRecord> _vessels;
   late List<PortEntryRequestRecord> _entryRequests;
@@ -130,6 +134,9 @@ class _UnifiedHarbourShellState extends State<UnifiedHarbourShell> {
     super.initState();
     _incidents = MockData.incidents();
     _tasks = MockData.tasks();
+    _cargos = [...MockData.cargos];
+    _containers = [...MockData.containers];
+    _shippingLabels = [...MockData.shippingLabels];
     _movements = [...MockData.movements];
     _vessels = [...ControlMockData.vessels];
     _entryRequests = [...ControlMockData.entryRequests];
@@ -162,6 +169,35 @@ class _UnifiedHarbourShellState extends State<UnifiedHarbourShell> {
     });
   }
 
+  void _createCargo(Cargo value) {
+    setState(() => _cargos = [value, ..._cargos]);
+  }
+
+  void _updateCargo(Cargo value) {
+    final index = _cargos.indexWhere((item) => item.id == value.id);
+    if (index < 0) return;
+    setState(() => _cargos = [..._cargos]..[index] = value);
+  }
+
+  void _saveContainer(CargoContainer value) {
+    final index = _containers.indexWhere((item) => item.id == value.id);
+    setState(() {
+      if (index < 0) {
+        _containers = [value, ..._containers];
+      } else {
+        _containers = [..._containers]..[index] = value;
+      }
+    });
+  }
+
+  void _createShippingLabel(ShippingLabel value) {
+    setState(() => _shippingLabels = [value, ..._shippingLabels]);
+  }
+
+  void _recordCargoMovement(CargoMovement value) {
+    setState(() => _movements = [value, ..._movements]);
+  }
+
   void _updateVessel(VesselRecord value) {
     final index = _vessels.indexWhere((item) => item.id == value.id);
     if (index < 0) return;
@@ -191,7 +227,7 @@ class _UnifiedHarbourShellState extends State<UnifiedHarbourShell> {
     HarbourSection.dashboard => SystemDashboardPage(
       incidents: _incidents,
       tasks: _tasks,
-      cargos: MockData.cargos,
+      cargos: _cargos,
       companies: ControlMockData.companies,
       users: ControlMockData.users,
       infrastructures: ControlMockData.infrastructures,
@@ -253,10 +289,11 @@ class _UnifiedHarbourShellState extends State<UnifiedHarbourShell> {
     ),
     HarbourSection.shippingLabels => CargoPage(
       key: const ValueKey('shipping-labels-page'),
-      cargos: MockData.cargos,
-      containers: MockData.containers,
-      labels: MockData.shippingLabels,
+      cargos: _cargos,
+      containers: _containers,
+      labels: _shippingLabels,
       movements: _movements,
+      onCreateShippingLabel: _createShippingLabel,
       availableViews: const [CargoView.shippingLabels, CargoView.movements],
       initialView: CargoView.shippingLabels,
     ),
@@ -271,10 +308,13 @@ class _UnifiedHarbourShellState extends State<UnifiedHarbourShell> {
     HarbourSection.shipLog => ControlShipLogPage(vessels: _vessels),
     HarbourSection.cargo => CargoPage(
       key: const ValueKey('cargo-and-containers-page'),
-      cargos: MockData.cargos,
-      containers: MockData.containers,
-      labels: MockData.shippingLabels,
+      cargos: _cargos,
+      containers: _containers,
+      labels: _shippingLabels,
       movements: _movements,
+      onCreateCargo: _createCargo,
+      onUpdateCargo: _updateCargo,
+      onSaveContainer: _saveContainer,
       availableViews: const [CargoView.catalogue, CargoView.containers],
       initialView: CargoView.catalogue,
     ),
@@ -306,10 +346,16 @@ class _UnifiedHarbourShellState extends State<UnifiedHarbourShell> {
   Widget build(BuildContext context) => LayoutBuilder(
     builder: (context, constraints) {
       if (constraints.maxWidth < 800) {
-        return _MobileUnifiedShell(
-          section: _section,
-          onSelected: _select,
-          page: _page(),
+        return MobileOperationsShell(
+          incidents: _incidents,
+          tasks: _tasks,
+          cargos: _cargos,
+          shippingLabels: _shippingLabels,
+          movements: _movements,
+          onCreateIncident: _addIncident,
+          onAddIncidentLog: _addIncidentLog,
+          onAddTaskLog: _addTaskLog,
+          onCreateMovement: _recordCargoMovement,
         );
       }
 
@@ -337,80 +383,15 @@ class _UnifiedHarbourShellState extends State<UnifiedHarbourShell> {
   );
 }
 
-class _MobileUnifiedShell extends StatelessWidget {
-  const _MobileUnifiedShell({
-    required this.section,
-    required this.onSelected,
-    required this.page,
-  });
-
-  final HarbourSection section;
-  final ValueChanged<HarbourSection> onSelected;
-  final Widget page;
-
-  @override
-  Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(
-      leading: Builder(
-        builder: (context) => IconButton(
-          key: const ValueKey('open-navigation'),
-          tooltip: 'Open navigation',
-          onPressed: Scaffold.of(context).openDrawer,
-          icon: const Icon(Icons.menu_rounded),
-        ),
-      ),
-      title: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            section.label,
-            style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800),
-          ),
-          const Text(
-            'Port Klang · PKG',
-            style: TextStyle(fontSize: 9, fontWeight: FontWeight.w400),
-          ),
-        ],
-      ),
-      actions: [
-        IconButton(
-          tooltip: 'Notifications placeholder',
-          onPressed: () => ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(content: Text('Notification integration pending.')),
-          ),
-          icon: const Badge(child: Icon(Icons.notifications_none_rounded)),
-        ),
-      ],
-    ),
-    drawer: Drawer(
-      width: 280,
-      child: _HarbourNavigation(
-        selected: section,
-        onSelected: (value) {
-          Navigator.pop(context);
-          onSelected(value);
-        },
-        drawerMode: true,
-      ),
-    ),
-    body: KeyedSubtree(key: ValueKey(section), child: page),
-  );
-}
-
 class _HarbourNavigation extends StatelessWidget {
-  const _HarbourNavigation({
-    required this.selected,
-    required this.onSelected,
-    this.drawerMode = false,
-  });
+  const _HarbourNavigation({required this.selected, required this.onSelected});
 
   final HarbourSection selected;
   final ValueChanged<HarbourSection> onSelected;
-  final bool drawerMode;
 
   @override
   Widget build(BuildContext context) => Container(
-    width: drawerMode ? double.infinity : 260,
+    width: 260,
     color: const Color(0xFF0A2033),
     child: SafeArea(
       child: Column(

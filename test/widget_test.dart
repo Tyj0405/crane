@@ -51,7 +51,7 @@ void main() {
     expect(MockData.tasks().first.currentStatus, TaskStatus.ongoing);
   });
 
-  testWidgets('mobile unified harbour UI uses the same navigation', (
+  testWidgets('mobile main app opens the existing staff operations UI', (
     tester,
   ) async {
     tester.view.physicalSize = const Size(390, 844);
@@ -62,25 +62,16 @@ void main() {
     await tester.pumpWidget(const CraneApp());
     await tester.pumpAndSettle();
 
-    expect(find.text('Harbour Management Dashboard'), findsOneWidget);
-    expect(find.text('Dashboard'), findsOneWidget);
+    expect(find.text('Daily Operations'), findsOneWidget);
+    expect(find.text('Port Staff · Port Klang'), findsOneWidget);
+    expect(find.text('Hello, Nur Aisyah'), findsOneWidget);
+    expect(find.byKey(const ValueKey('open-navigation')), findsNothing);
 
-    await tester.tap(find.byKey(const ValueKey('open-navigation')));
+    await tester.tap(find.byKey(const ValueKey('mobile-nav-cargo')));
     await tester.pumpAndSettle();
-    final anchorageNav = find.byKey(const ValueKey('nav-anchorages'));
-    await tester.ensureVisible(anchorageNav);
-    await tester.tap(anchorageNav);
-    await tester.pumpAndSettle();
-    expect(find.text('Anchorages'), findsWidgets);
-    expect(find.text('Anchorage A'), findsWidgets);
-
-    await tester.tap(find.byKey(const ValueKey('open-navigation')));
-    await tester.pumpAndSettle();
-    final requestsNav = find.byKey(const ValueKey('nav-requests'));
-    await tester.ensureVisible(requestsNav);
-    await tester.tap(requestsNav);
-    await tester.pumpAndSettle();
-    expect(find.text('Requests'), findsWidgets);
-    expect(find.textContaining('ENT-'), findsWidgets);
+    expect(find.text('Registered Cargo'), findsOneWidget);
+    expect(find.text('Record cargo operation'), findsWidgets);
+    expect(find.text('Register cargo'), findsNothing);
+    expect(find.text('Manage links'), findsNothing);
   });
 }
