@@ -53,7 +53,7 @@ void main() {
     );
   });
 
-  testWidgets('desktop main app switches between both system modules', (
+  testWidgets('desktop main app presents one integrated system', (
     tester,
   ) async {
     tester.view.devicePixelRatio = 1;
@@ -63,18 +63,42 @@ void main() {
 
     await tester.pumpWidget(const CraneApp());
     await tester.pumpAndSettle();
+    expect(find.text('Harbour Management Dashboard'), findsOneWidget);
     expect(find.text('Open incidents'), findsOneWidget);
+    expect(find.text('Pending entries'), findsOneWidget);
 
-    await tester.tap(find.byKey(const ValueKey('switch-to-control')));
+    expect(find.byKey(const ValueKey('switch-to-control')), findsNothing);
+    final companiesNav = find.byKey(const ValueKey('nav-companies'));
+    await tester.ensureVisible(companiesNav);
+    await tester.tap(companiesNav);
     await tester.pumpAndSettle();
-    expect(find.text('Port Control & Safety Overview'), findsOneWidget);
+    expect(find.text('Company profiles'), findsOneWidget);
 
-    await tester.tap(find.byKey(const ValueKey('switch-to-operations')));
+    final vesselsNav = find.byKey(const ValueKey('nav-group-vessels'));
+    await tester.ensureVisible(vesselsNav);
+    await tester.tap(vesselsNav);
     await tester.pumpAndSettle();
-    expect(find.text('Open incidents'), findsOneWidget);
+    expect(find.text('Register vessel'), findsOneWidget);
+    expect(find.byKey(const ValueKey('nav-shipLog')), findsNothing);
+    await tester.tap(find.byKey(const ValueKey('nav-group-toggle-vessels')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('nav-shipLog')), findsOneWidget);
+
+    final arrivalsGroup = find.byKey(const ValueKey('nav-group-arrivals'));
+    await tester.ensureVisible(arrivalsGroup);
+    await tester.tap(arrivalsGroup);
+    await tester.pumpAndSettle();
+    expect(find.text('Arrivals and shipping'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('nav-group-toggle-arrivals')));
+    await tester.pumpAndSettle();
+    final requestsNav = find.byKey(const ValueKey('nav-requests'));
+    await tester.ensureVisible(requestsNav);
+    await tester.tap(requestsNav);
+    await tester.pumpAndSettle();
+    expect(find.textContaining('ENT-'), findsWidgets);
   });
 
-  testWidgets('mobile main app switches between both staff modules', (
+  testWidgets('mobile main app uses the staff operations shell', (
     tester,
   ) async {
     tester.view.devicePixelRatio = 1;
@@ -85,13 +109,17 @@ void main() {
     await tester.pumpWidget(const CraneApp());
     await tester.pumpAndSettle();
     expect(find.text('Daily Operations'), findsOneWidget);
+    expect(find.text('Port Staff · Port Klang'), findsOneWidget);
+    expect(find.byKey(const ValueKey('open-navigation')), findsNothing);
 
-    await tester.tap(find.byKey(const ValueKey('switch-to-control-mobile')));
+    await tester.tap(find.byKey(const ValueKey('mobile-nav-cargo')));
     await tester.pumpAndSettle();
-    expect(find.text('Port Control'), findsOneWidget);
+    expect(find.text('Registered Cargo'), findsOneWidget);
+    expect(find.text('CGO-301'), findsOneWidget);
+    expect(find.text('Register cargo'), findsNothing);
 
-    await tester.tap(find.byKey(const ValueKey('switch-to-operations-mobile')));
+    await tester.tap(find.byKey(const ValueKey('mobile-nav-tasks')));
     await tester.pumpAndSettle();
-    expect(find.text('Daily Operations'), findsOneWidget);
+    expect(find.text('My Tasks'), findsOneWidget);
   });
 }

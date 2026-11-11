@@ -158,6 +158,15 @@ class ControlMockData {
       usageLimit: 3,
     ),
     InfrastructureRecord(
+      id: 42,
+      type: 'Anchorage',
+      name: 'Anchorage A',
+      identification: 'ANC-A',
+      locationLabel: 'Port Klang Outer Harbour',
+      currentUsage: 2,
+      usageLimit: 6,
+    ),
+    InfrastructureRecord(
       id: 51,
       type: 'Warehouse',
       name: 'Warehouse C',
@@ -165,6 +174,24 @@ class ControlMockData {
       locationLabel: 'Wharf North',
       currentUsage: 68,
       usageLimit: 100,
+    ),
+    InfrastructureRecord(
+      id: 52,
+      type: 'Container Yard',
+      name: 'Container Yard CY-2',
+      identification: 'CY-2',
+      locationLabel: 'Westport Cargo Terminal',
+      currentUsage: 320,
+      usageLimit: 500,
+    ),
+    InfrastructureRecord(
+      id: 53,
+      type: 'Liquid Tank',
+      name: 'Liquid Tank LT-4',
+      identification: 'LT-4',
+      locationLabel: 'Wharf North',
+      currentUsage: 72,
+      usageLimit: 120,
     ),
   ];
 

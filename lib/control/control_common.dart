@@ -119,33 +119,42 @@ class ControlSectionCard extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
-            children: [
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
+          LayoutBuilder(
+            builder: (context, constraints) {
+              final heading = Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    title,
+                    style: const TextStyle(
+                      color: Color(0xFF1C3042),
+                      fontSize: 15,
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
+                  if (subtitle != null)
                     Text(
-                      title,
+                      subtitle!,
                       style: const TextStyle(
-                        color: Color(0xFF1C3042),
-                        fontSize: 15,
-                        fontWeight: FontWeight.w800,
+                        color: Color(0xFF7D8995),
+                        fontSize: 10,
                       ),
                     ),
-                    if (subtitle != null)
-                      Text(
-                        subtitle!,
-                        style: const TextStyle(
-                          color: Color(0xFF7D8995),
-                          fontSize: 10,
-                        ),
-                      ),
-                  ],
-                ),
-              ),
-              ?action,
-            ],
+                ],
+              );
+              if (action != null && constraints.maxWidth < 560) {
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [heading, const SizedBox(height: 10), action!],
+                );
+              }
+              return Row(
+                children: [
+                  Expanded(child: heading),
+                  ?action,
+                ],
+              );
+            },
           ),
           const SizedBox(height: 14),
           child,

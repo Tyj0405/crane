@@ -3,51 +3,73 @@ import 'package:flutter/material.dart';
 import '../control_common.dart';
 import '../control_models.dart';
 
-enum AccessView { users, roles }
+enum AccessView { users, roles, policies }
 
 class ControlAccessPage extends StatefulWidget {
   const ControlAccessPage({
     super.key,
     required this.users,
     required this.roles,
+    this.initialView = AccessView.users,
+    this.showSwitcher = true,
   });
 
   final List<UserAccountRecord> users;
   final List<RoleRecord> roles;
+  final AccessView initialView;
+  final bool showSwitcher;
 
   @override
   State<ControlAccessPage> createState() => _ControlAccessPageState();
 }
 
 class _ControlAccessPageState extends State<ControlAccessPage> {
-  AccessView _view = AccessView.users;
+  late AccessView _view;
+
+  @override
+  void initState() {
+    super.initState();
+    _view = widget.initialView;
+  }
 
   @override
   Widget build(BuildContext context) => SingleChildScrollView(
     padding: const EdgeInsets.all(24),
     child: Column(
       children: [
-        Align(
-          alignment: Alignment.centerLeft,
-          child: SegmentedButton<AccessView>(
-            segments: const [
-              ButtonSegment(
-                value: AccessView.users,
-                icon: Icon(Icons.manage_accounts_outlined),
-                label: Text('Users & authentication'),
-              ),
-              ButtonSegment(
-                value: AccessView.roles,
-                icon: Icon(Icons.policy_outlined),
-                label: Text('Roles & policies'),
-              ),
-            ],
-            selected: {_view},
-            onSelectionChanged: (value) => setState(() => _view = value.first),
+        if (widget.showSwitcher) ...[
+          Align(
+            alignment: Alignment.centerLeft,
+            child: SegmentedButton<AccessView>(
+              segments: const [
+                ButtonSegment(
+                  value: AccessView.users,
+                  icon: Icon(Icons.manage_accounts_outlined),
+                  label: Text('Users'),
+                ),
+                ButtonSegment(
+                  value: AccessView.roles,
+                  icon: Icon(Icons.shield_outlined),
+                  label: Text('Roles'),
+                ),
+                ButtonSegment(
+                  value: AccessView.policies,
+                  icon: Icon(Icons.policy_outlined),
+                  label: Text('Policies'),
+                ),
+              ],
+              selected: {_view},
+              onSelectionChanged: (value) =>
+                  setState(() => _view = value.first),
+            ),
           ),
-        ),
-        const SizedBox(height: 16),
-        if (_view == AccessView.users) _users(context) else _roles(context),
+          const SizedBox(height: 16),
+        ],
+        switch (_view) {
+          AccessView.users => _users(context),
+          AccessView.roles => _roles(context),
+          AccessView.policies => _policies(context),
+        },
       ],
     ),
   );
@@ -202,27 +224,23 @@ class _ControlAccessPageState extends State<ControlAccessPage> {
                         ),
                       ),
                       const Divider(height: 22),
-                      ...role.policies.map(
-                        (policy) => Padding(
-                          padding: const EdgeInsets.only(bottom: 7),
-                          child: Row(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              const Icon(
-                                Icons.check_circle_outline_rounded,
-                                size: 15,
-                                color: Color(0xFF16836E),
-                              ),
-                              const SizedBox(width: 6),
-                              Expanded(
-                                child: Text(
-                                  policy,
-                                  style: const TextStyle(fontSize: 10),
-                                ),
-                              ),
-                            ],
+                      Row(
+                        children: [
+                          const Icon(
+                            Icons.policy_outlined,
+                            size: 16,
+                            color: Color(0xFF16836E),
                           ),
-                        ),
+                          const SizedBox(width: 7),
+                          Text(
+                            '${role.policies.length} assigned policies',
+                            style: const TextStyle(
+                              color: Color(0xFF687986),
+                              fontSize: 10,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                        ],
                       ),
                       const SizedBox(height: 6),
                       SizedBox(
@@ -230,10 +248,10 @@ class _ControlAccessPageState extends State<ControlAccessPage> {
                         child: OutlinedButton.icon(
                           onPressed: () => showMockAction(
                             context,
-                            'Policy editor opened for ${role.name}.',
+                            'Role editor opened for ${role.name}.',
                           ),
-                          icon: const Icon(Icons.tune_rounded, size: 16),
-                          label: const Text('Edit policies'),
+                          icon: const Icon(Icons.edit_outlined, size: 16),
+                          label: const Text('Manage role'),
                         ),
                       ),
                     ],
@@ -245,6 +263,77 @@ class _ControlAccessPageState extends State<ControlAccessPage> {
           .toList(),
     ),
   );
+
+  Widget _policies(BuildContext context) {
+    final assignments = <String, List<String>>{};
+    for (final role in widget.roles) {
+      for (final policy in role.policies) {
+        assignments.putIfAbsent(policy, () => []).add(role.name);
+      }
+    }
+    final policies = assignments.entries.toList()
+      ..sort((a, b) => a.key.compareTo(b.key));
+
+    return ControlSectionCard(
+      title: 'Resource policies',
+      subtitle: 'resources + resource_policies + roles_policies',
+      action: FilledButton.icon(
+        onPressed: () =>
+            showMockAction(context, 'Create policy form opened locally.'),
+        icon: const Icon(Icons.add_moderator_outlined, size: 17),
+        label: const Text('Create policy'),
+      ),
+      child: ControlTableWrapper(
+        table: DataTable(
+          columns: const [
+            DataColumn(label: Text('POLICY')),
+            DataColumn(label: Text('ASSIGNED ROLES')),
+            DataColumn(label: Text('ACTIONS')),
+          ],
+          rows: policies
+              .map(
+                (policy) => DataRow(
+                  cells: [
+                    DataCell(
+                      SizedBox(
+                        width: 330,
+                        child: Text(
+                          policy.key,
+                          style: const TextStyle(fontWeight: FontWeight.w700),
+                        ),
+                      ),
+                    ),
+                    DataCell(Text(policy.value.join(', '))),
+                    DataCell(
+                      Row(
+                        children: [
+                          IconButton(
+                            tooltip: 'Edit policy',
+                            onPressed: () => showMockAction(
+                              context,
+                              'Policy editor opened for ${policy.key}.',
+                            ),
+                            icon: const Icon(Icons.edit_outlined),
+                          ),
+                          IconButton(
+                            tooltip: 'Remove policy',
+                            onPressed: () => showMockAction(
+                              context,
+                              'Policy removal confirmation opened.',
+                            ),
+                            icon: const Icon(Icons.delete_outline_rounded),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              )
+              .toList(),
+        ),
+      ),
+    );
+  }
 
   Future<void> _userDialog(BuildContext context) => showDialog<void>(
     context: context,
