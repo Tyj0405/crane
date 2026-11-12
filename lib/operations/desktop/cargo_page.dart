@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../../widgets/harbour_paginated_table.dart';
 import '../models.dart';
 import 'common.dart';
 
@@ -880,43 +881,13 @@ class _CargoPageState extends State<CargoPage> {
   }
 }
 
-class _ScrollableCargoTable extends StatefulWidget {
+class _ScrollableCargoTable extends StatelessWidget {
   const _ScrollableCargoTable({required this.table});
 
   final DataTable table;
 
   @override
-  State<_ScrollableCargoTable> createState() => _ScrollableCargoTableState();
-}
-
-class _ScrollableCargoTableState extends State<_ScrollableCargoTable> {
-  final ScrollController _horizontalController = ScrollController();
-
-  @override
-  void dispose() {
-    _horizontalController.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) => SizedBox(
-    width: double.infinity,
-    child: Scrollbar(
-      controller: _horizontalController,
-      thumbVisibility: true,
-      trackVisibility: true,
-      interactive: true,
-      thickness: 8,
-      radius: const Radius.circular(8),
-      scrollbarOrientation: ScrollbarOrientation.bottom,
-      child: SingleChildScrollView(
-        controller: _horizontalController,
-        scrollDirection: Axis.horizontal,
-        padding: const EdgeInsets.only(bottom: 14),
-        child: widget.table,
-      ),
-    ),
-  );
+  Widget build(BuildContext context) => HarbourPaginatedTable(table: table);
 }
 
 class _ViewChip extends StatelessWidget {

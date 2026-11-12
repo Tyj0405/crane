@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import '../../widgets/harbour_paginated_table.dart';
+
 class StatusChip extends StatelessWidget {
   const StatusChip({super.key, required this.label, required this.color});
 
@@ -166,18 +168,7 @@ class HorizontalTable extends StatelessWidget {
   final DataTable table;
 
   @override
-  Widget build(BuildContext context) => LayoutBuilder(
-    builder: (context, constraints) => SizedBox(
-      width: double.infinity,
-      child: SingleChildScrollView(
-        scrollDirection: Axis.horizontal,
-        child: ConstrainedBox(
-          constraints: BoxConstraints(minWidth: constraints.maxWidth),
-          child: table,
-        ),
-      ),
-    ),
-  );
+  Widget build(BuildContext context) => HarbourPaginatedTable(table: table);
 }
 
 class MockOnlyNotice extends StatelessWidget {
