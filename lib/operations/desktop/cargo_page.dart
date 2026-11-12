@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../../widgets/harbour_paginated_table.dart';
 import '../models.dart';
 import 'common.dart';
 
@@ -582,7 +583,7 @@ class _CargoPageState extends State<CargoPage> {
               label.shippingCompanyName.toLowerCase().contains(query) ||
               label.id.toString().contains(query),
         );
-        return HorizontalTable(
+        return _ScrollableCargoTable(
           table: DataTable(
             columns: const [
               DataColumn(label: Text('LABEL ID')),
@@ -661,7 +662,7 @@ class _CargoPageState extends State<CargoPage> {
               movementLabel == _movementFilter;
           return matchesQuery && matchesMovement;
         });
-        return HorizontalTable(
+        return _ScrollableCargoTable(
           table: DataTable(
             columns: const [
               DataColumn(label: Text('CARGO ID')),
@@ -730,22 +731,25 @@ class _CargoPageState extends State<CargoPage> {
                     ),
                   ),
                   DataCell(
-                    Wrap(
-                      spacing: 2,
-                      children: [
-                        IconButton(
-                          tooltip: 'View details and history',
-                          onPressed: () => _showCargoDetails(cargo),
-                          icon: const Icon(Icons.visibility_outlined),
-                        ),
-                        IconButton(
-                          tooltip: 'Edit cargo record',
-                          onPressed: widget.onUpdateCargo == null
-                              ? null
-                              : () => _openCargoForm(cargo),
-                          icon: const Icon(Icons.edit_outlined),
-                        ),
-                      ],
+                    SizedBox(
+                      width: 96,
+                      child: Row(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          IconButton(
+                            tooltip: 'View details and history',
+                            onPressed: () => _showCargoDetails(cargo),
+                            icon: const Icon(Icons.visibility_outlined),
+                          ),
+                          IconButton(
+                            tooltip: 'Edit cargo record',
+                            onPressed: widget.onUpdateCargo == null
+                                ? null
+                                : () => _openCargoForm(cargo),
+                            icon: const Icon(Icons.edit_outlined),
+                          ),
+                        ],
+                      ),
                     ),
                   ),
                 ],
@@ -765,7 +769,7 @@ class _CargoPageState extends State<CargoPage> {
               container.size.label.toLowerCase().contains(query) ||
               cargoNames.contains(query);
         });
-        return HorizontalTable(
+        return _ScrollableCargoTable(
           table: DataTable(
             columns: const [
               DataColumn(label: Text('CONTAINER ID')),
@@ -820,7 +824,7 @@ class _CargoPageState extends State<CargoPage> {
               movement.vesselName.toLowerCase().contains(query) ||
               movement.type.label.toLowerCase().contains(query),
         );
-        return HorizontalTable(
+        return _ScrollableCargoTable(
           table: DataTable(
             columns: const [
               DataColumn(label: Text('MOVEMENT ID')),
@@ -875,6 +879,15 @@ class _CargoPageState extends State<CargoPage> {
         );
     }
   }
+}
+
+class _ScrollableCargoTable extends StatelessWidget {
+  const _ScrollableCargoTable({required this.table});
+
+  final DataTable table;
+
+  @override
+  Widget build(BuildContext context) => HarbourPaginatedTable(table: table);
 }
 
 class _ViewChip extends StatelessWidget {

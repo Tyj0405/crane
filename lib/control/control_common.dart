@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import '../widgets/harbour_paginated_table.dart';
+
 class ControlStatusChip extends StatelessWidget {
   const ControlStatusChip({
     super.key,
@@ -170,8 +172,7 @@ class ControlTableWrapper extends StatelessWidget {
   final DataTable table;
 
   @override
-  Widget build(BuildContext context) =>
-      SingleChildScrollView(scrollDirection: Axis.horizontal, child: table);
+  Widget build(BuildContext context) => HarbourPaginatedTable(table: table);
 }
 
 class SchemaGapNotice extends StatelessWidget {

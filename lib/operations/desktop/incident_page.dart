@@ -79,164 +79,179 @@ class _IncidentPageState extends State<IncidentPage> {
       children: [
         Padding(
           padding: const EdgeInsets.all(24),
-          child: LayoutBuilder(
-            builder: (context, constraints) => Wrap(
-              spacing: 10,
-              runSpacing: 10,
-              crossAxisAlignment: WrapCrossAlignment.center,
-              children: [
-                SizedBox(
-                  width: constraints.maxWidth < 700
-                      ? constraints.maxWidth
-                      : 360,
-                  child: TextField(
-                    onChanged: (value) => setState(() => _query = value),
-                    decoration: const InputDecoration(
-                      hintText: 'Search incident, location or reporter',
-                      prefixIcon: Icon(Icons.search_rounded),
-                    ),
-                  ),
-                ),
-                SizedBox(
-                  width: 190,
-                  child: DropdownButtonFormField<IncidentStatus?>(
-                    initialValue: _status,
-                    isExpanded: true,
-                    decoration: const InputDecoration(
-                      prefixIcon: Icon(Icons.filter_list),
-                    ),
-                    items: [
-                      const DropdownMenuItem<IncidentStatus?>(
-                        value: null,
-                        child: Text('All statuses'),
-                      ),
-                      ...IncidentStatus.values.map(
-                        (status) => DropdownMenuItem(
-                          value: status,
-                          child: Text(status.label),
+          child: Center(
+            child: SizedBox(
+              width: 1280,
+              child: LayoutBuilder(
+                builder: (context, constraints) => Wrap(
+                  alignment: WrapAlignment.center,
+                  spacing: 10,
+                  runSpacing: 10,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    SizedBox(
+                      width: constraints.maxWidth < 700
+                          ? constraints.maxWidth
+                          : 360,
+                      child: TextField(
+                        onChanged: (value) => setState(() => _query = value),
+                        decoration: const InputDecoration(
+                          hintText: 'Search incident, location or reporter',
+                          prefixIcon: Icon(Icons.search_rounded),
                         ),
                       ),
-                    ],
-                    onChanged: (value) => setState(() => _status = value),
-                  ),
-                ),
-                FilledButton.icon(
-                  onPressed: _create,
-                  icon: const Icon(Icons.add_rounded),
-                  label: const Text('Report incident'),
-                  style: FilledButton.styleFrom(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 18,
-                      vertical: 16,
                     ),
-                  ),
+                    SizedBox(
+                      width: 190,
+                      child: DropdownButtonFormField<IncidentStatus?>(
+                        initialValue: _status,
+                        isExpanded: true,
+                        decoration: const InputDecoration(
+                          prefixIcon: Icon(Icons.filter_list),
+                        ),
+                        items: [
+                          const DropdownMenuItem<IncidentStatus?>(
+                            value: null,
+                            child: Text('All statuses'),
+                          ),
+                          ...IncidentStatus.values.map(
+                            (status) => DropdownMenuItem(
+                              value: status,
+                              child: Text(status.label),
+                            ),
+                          ),
+                        ],
+                        onChanged: (value) => setState(() => _status = value),
+                      ),
+                    ),
+                    FilledButton.icon(
+                      onPressed: _create,
+                      icon: const Icon(Icons.add_rounded),
+                      label: const Text('Report incident'),
+                      style: FilledButton.styleFrom(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 18,
+                          vertical: 16,
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
-              ],
+              ),
             ),
           ),
         ),
         Expanded(
           child: Padding(
             padding: const EdgeInsets.fromLTRB(24, 0, 24, 24),
-            child: Card(
-              child: Column(
-                children: [
-                  TableSummary(
-                    count: items.length,
-                    label: 'incident records',
-                    note: 'Current status = newest incident_logs.created_at',
-                  ),
-                  Expanded(
-                    child: items.isEmpty
-                        ? const EmptyState(
-                            icon: Icons.search_off,
-                            title: 'No incidents found',
-                            message: 'Try another search or status filter.',
-                          )
-                        : SingleChildScrollView(
-                            child: HorizontalTable(
-                              table: DataTable(
-                                showCheckboxColumn: false,
-                                dataRowMinHeight: 58,
-                                dataRowMaxHeight: 68,
-                                columns: const [
-                                  DataColumn(label: Text('INCIDENT ID')),
-                                  DataColumn(label: Text('DESCRIPTION')),
-                                  DataColumn(label: Text('LOCATION')),
-                                  DataColumn(label: Text('REPORTED BY')),
-                                  DataColumn(label: Text('CREATED AT')),
-                                  DataColumn(label: Text('CURRENT STATUS')),
-                                  DataColumn(label: Text('EVIDENCE')),
-                                  DataColumn(label: Text('ACTION')),
-                                ],
-                                rows: items
-                                    .map(
-                                      (incident) => DataRow(
-                                        onSelectChanged: (_) =>
-                                            _details(incident),
-                                        cells: [
-                                          DataCell(
-                                            Text(
-                                              'INC-${incident.id}',
-                                              style: const TextStyle(
-                                                color: Color(0xFF0B6E75),
-                                                fontWeight: FontWeight.w800,
+            child: Center(
+              child: SizedBox(
+                width: 1280,
+                child: Card(
+                  child: Column(
+                    children: [
+                      TableSummary(
+                        count: items.length,
+                        label: 'incident records',
+                        note:
+                            'Current status = newest incident_logs.created_at',
+                      ),
+                      Expanded(
+                        child: items.isEmpty
+                            ? const EmptyState(
+                                icon: Icons.search_off,
+                                title: 'No incidents found',
+                                message: 'Try another search or status filter.',
+                              )
+                            : SingleChildScrollView(
+                                child: HorizontalTable(
+                                  table: DataTable(
+                                    showCheckboxColumn: false,
+                                    dataRowMinHeight: 58,
+                                    dataRowMaxHeight: 68,
+                                    columns: const [
+                                      DataColumn(label: Text('INCIDENT ID')),
+                                      DataColumn(label: Text('DESCRIPTION')),
+                                      DataColumn(label: Text('LOCATION')),
+                                      DataColumn(label: Text('REPORTED BY')),
+                                      DataColumn(label: Text('CREATED AT')),
+                                      DataColumn(label: Text('CURRENT STATUS')),
+                                      DataColumn(label: Text('EVIDENCE')),
+                                      DataColumn(label: Text('ACTION')),
+                                    ],
+                                    rows: items
+                                        .map(
+                                          (incident) => DataRow(
+                                            onSelectChanged: (_) =>
+                                                _details(incident),
+                                            cells: [
+                                              DataCell(
+                                                Text(
+                                                  'INC-${incident.id}',
+                                                  style: const TextStyle(
+                                                    color: Color(0xFF0B6E75),
+                                                    fontWeight: FontWeight.w800,
+                                                  ),
+                                                ),
                                               ),
-                                            ),
-                                          ),
-                                          DataCell(
-                                            SizedBox(
-                                              width: 230,
-                                              child: Text(
-                                                incident.description,
-                                                maxLines: 2,
-                                                overflow: TextOverflow.ellipsis,
+                                              DataCell(
+                                                SizedBox(
+                                                  width: 230,
+                                                  child: Text(
+                                                    incident.description,
+                                                    maxLines: 2,
+                                                    overflow:
+                                                        TextOverflow.ellipsis,
+                                                  ),
+                                                ),
                                               ),
-                                            ),
-                                          ),
-                                          DataCell(Text(incident.location)),
-                                          DataCell(
-                                            Text(incident.createdByName),
-                                          ),
-                                          DataCell(
-                                            Text(
-                                              formatDateTime(
-                                                incident.createdAt,
+                                              DataCell(Text(incident.location)),
+                                              DataCell(
+                                                Text(incident.createdByName),
                                               ),
-                                            ),
-                                          ),
-                                          DataCell(
-                                            StatusChip(
-                                              label:
-                                                  incident.currentStatus.label,
-                                              color:
-                                                  incident.currentStatus.color,
-                                            ),
-                                          ),
-                                          DataCell(
-                                            Text(
-                                              '${incident.logs.expand((log) => log.images).length} image(s)',
-                                            ),
-                                          ),
-                                          DataCell(
-                                            IconButton(
-                                              tooltip: 'Append status log',
-                                              onPressed: () =>
-                                                  _appendLog(incident),
-                                              icon: const Icon(
-                                                Icons.edit_note_rounded,
+                                              DataCell(
+                                                Text(
+                                                  formatDateTime(
+                                                    incident.createdAt,
+                                                  ),
+                                                ),
                                               ),
-                                            ),
+                                              DataCell(
+                                                StatusChip(
+                                                  label: incident
+                                                      .currentStatus
+                                                      .label,
+                                                  color: incident
+                                                      .currentStatus
+                                                      .color,
+                                                ),
+                                              ),
+                                              DataCell(
+                                                Text(
+                                                  '${incident.logs.expand((log) => log.images).length} image(s)',
+                                                ),
+                                              ),
+                                              DataCell(
+                                                IconButton(
+                                                  tooltip: 'Append status log',
+                                                  onPressed: () =>
+                                                      _appendLog(incident),
+                                                  icon: const Icon(
+                                                    Icons.edit_note_rounded,
+                                                  ),
+                                                ),
+                                              ),
+                                            ],
                                           ),
-                                        ],
-                                      ),
-                                    )
-                                    .toList(),
+                                        )
+                                        .toList(),
+                                  ),
+                                ),
                               ),
-                            ),
-                          ),
+                      ),
+                    ],
                   ),
-                ],
+                ),
               ),
             ),
           ),
