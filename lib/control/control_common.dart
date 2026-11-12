@@ -170,8 +170,15 @@ class ControlTableWrapper extends StatelessWidget {
   final DataTable table;
 
   @override
-  Widget build(BuildContext context) =>
-      SingleChildScrollView(scrollDirection: Axis.horizontal, child: table);
+  Widget build(BuildContext context) => LayoutBuilder(
+    builder: (context, constraints) => SingleChildScrollView(
+      scrollDirection: Axis.horizontal,
+      child: ConstrainedBox(
+        constraints: BoxConstraints(minWidth: constraints.maxWidth),
+        child: table,
+      ),
+    ),
+  );
 }
 
 class SchemaGapNotice extends StatelessWidget {

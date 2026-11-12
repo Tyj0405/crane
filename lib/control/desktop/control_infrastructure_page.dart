@@ -31,144 +31,147 @@ class _ControlInfrastructurePageState extends State<ControlInfrastructurePage> {
 
     return SingleChildScrollView(
       padding: const EdgeInsets.all(24),
-      child: Column(
-        children: [
-          Row(
+      child: Center(
+        child: SizedBox(
+          width: 1280,
+          child: Column(
             children: [
-              Expanded(
-                child: Wrap(
-                  spacing: 7,
-                  runSpacing: 7,
-                  children: types
-                      .map(
-                        (type) => ChoiceChip(
-                          label: Text(type),
-                          selected: _filter == type,
-                          onSelected: (_) => setState(() => _filter = type),
-                        ),
-                      )
-                      .toList(),
-                ),
-              ),
-              SegmentedButton<bool>(
-                segments: const [
-                  ButtonSegment(
-                    value: false,
-                    icon: Icon(Icons.table_rows_outlined),
-                    label: Text('Records'),
+              Row(
+                children: [
+                  Expanded(
+                    child: Wrap(
+                      spacing: 7,
+                      runSpacing: 7,
+                      children: types
+                          .map(
+                            (type) => ChoiceChip(
+                              label: Text(type),
+                              selected: _filter == type,
+                              onSelected: (_) => setState(() => _filter = type),
+                            ),
+                          )
+                          .toList(),
+                    ),
                   ),
-                  ButtonSegment(
-                    value: true,
-                    icon: Icon(Icons.map_outlined),
-                    label: Text('Map'),
+                  SegmentedButton<bool>(
+                    segments: const [
+                      ButtonSegment(
+                        value: false,
+                        icon: Icon(Icons.table_rows_outlined),
+                        label: Text('Records'),
+                      ),
+                      ButtonSegment(
+                        value: true,
+                        icon: Icon(Icons.map_outlined),
+                        label: Text('Map'),
+                      ),
+                    ],
+                    selected: {_showMap},
+                    onSelectionChanged: (value) =>
+                        setState(() => _showMap = value.first),
                   ),
                 ],
-                selected: {_showMap},
-                onSelectionChanged: (value) =>
-                    setState(() => _showMap = value.first),
               ),
+              const SizedBox(height: 16),
+              const SchemaGapNotice(
+                message: 'Infrastructure records follow the supplied port, terminal, wharf, berth, anchorage, channel and storage schemas. Map positions remain schematic and manually maintained.',
+              ),
+              const SizedBox(height: 16),
+              if (_showMap)
+                _InfrastructureMap(
+                  infrastructures: records,
+                  vessels: widget.vessels,
+                )
+              else
+                ControlSectionCard(
+                  title: 'Port infrastructure records',
+                  subtitle: 'Ports, terminals, wharfs, berths, channels and storage areas',
+                  action: FilledButton.icon(
+                    onPressed: () => _recordDialog(context),
+                    icon: const Icon(Icons.add_location_alt_outlined, size: 17),
+                    label: const Text('Create infrastructure'),
+                  ),
+                  child: ControlTableWrapper(
+                    table: DataTable(
+                      columns: const [
+                        DataColumn(label: Text('TYPE')),
+                        DataColumn(label: Text('NAME')),
+                        DataColumn(label: Text('IDENTIFICATION')),
+                        DataColumn(label: Text('PARENT / LOCATION')),
+                        DataColumn(label: Text('USAGE')),
+                        DataColumn(label: Text('CAPACITY')),
+                        DataColumn(label: Text('ACTIONS')),
+                      ],
+                      rows: records
+                          .map(
+                            (record) => DataRow(
+                              cells: [
+                                DataCell(
+                                  ControlStatusChip(
+                                    label: record.type,
+                                    color: const Color(0xFF397BC5),
+                                  ),
+                                ),
+                                DataCell(
+                                  Text(
+                                    record.name,
+                                    style: const TextStyle(
+                                      fontWeight: FontWeight.w700,
+                                    ),
+                                  ),
+                                ),
+                                DataCell(Text(record.identification)),
+                                DataCell(Text(record.locationLabel)),
+                                DataCell(
+                                  SizedBox(
+                                    width: 120,
+                                    child: LinearProgressIndicator(
+                                      value: record.usageRatio,
+                                      minHeight: 7,
+                                      borderRadius: BorderRadius.circular(8),
+                                    ),
+                                  ),
+                                ),
+                                DataCell(
+                                  Text(
+                                    '${record.currentUsage} / ${record.usageLimit}',
+                                  ),
+                                ),
+                                DataCell(
+                                  Row(
+                                    children: [
+                                      IconButton(
+                                        tooltip: 'Edit record',
+                                        onPressed: () => _recordDialog(context),
+                                        icon: const Icon(Icons.edit_outlined),
+                                      ),
+                                      IconButton(
+                                        tooltip: 'Set usage limit',
+                                        onPressed: () =>
+                                            _usageDialog(context, record),
+                                        icon: const Icon(Icons.speed_outlined),
+                                      ),
+                                      IconButton(
+                                        tooltip: 'Remove record',
+                                        onPressed: () => showMockAction(
+                                          context,
+                                          'Infrastructure removal confirmation opened.',
+                                        ),
+                                        icon: const Icon(Icons.delete_outline),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ],
+                            ),
+                          )
+                          .toList(),
+                    ),
+                  ),
+                ),
             ],
           ),
-          const SizedBox(height: 16),
-          const SchemaGapNotice(
-            message:
-                'Infrastructure records follow the supplied port, terminal, wharf, berth, anchorage, channel and storage schemas. Map positions remain schematic and manually maintained.',
-          ),
-          const SizedBox(height: 16),
-          if (_showMap)
-            _InfrastructureMap(
-              infrastructures: records,
-              vessels: widget.vessels,
-            )
-          else
-            ControlSectionCard(
-              title: 'Port infrastructure records',
-              subtitle:
-                  'Ports, terminals, wharfs, berths, channels and storage areas',
-              action: FilledButton.icon(
-                onPressed: () => _recordDialog(context),
-                icon: const Icon(Icons.add_location_alt_outlined, size: 17),
-                label: const Text('Create infrastructure'),
-              ),
-              child: ControlTableWrapper(
-                table: DataTable(
-                  columns: const [
-                    DataColumn(label: Text('TYPE')),
-                    DataColumn(label: Text('NAME')),
-                    DataColumn(label: Text('IDENTIFICATION')),
-                    DataColumn(label: Text('PARENT / LOCATION')),
-                    DataColumn(label: Text('USAGE')),
-                    DataColumn(label: Text('CAPACITY')),
-                    DataColumn(label: Text('ACTIONS')),
-                  ],
-                  rows: records
-                      .map(
-                        (record) => DataRow(
-                          cells: [
-                            DataCell(
-                              ControlStatusChip(
-                                label: record.type,
-                                color: const Color(0xFF397BC5),
-                              ),
-                            ),
-                            DataCell(
-                              Text(
-                                record.name,
-                                style: const TextStyle(
-                                  fontWeight: FontWeight.w700,
-                                ),
-                              ),
-                            ),
-                            DataCell(Text(record.identification)),
-                            DataCell(Text(record.locationLabel)),
-                            DataCell(
-                              SizedBox(
-                                width: 120,
-                                child: LinearProgressIndicator(
-                                  value: record.usageRatio,
-                                  minHeight: 7,
-                                  borderRadius: BorderRadius.circular(8),
-                                ),
-                              ),
-                            ),
-                            DataCell(
-                              Text(
-                                '${record.currentUsage} / ${record.usageLimit}',
-                              ),
-                            ),
-                            DataCell(
-                              Row(
-                                children: [
-                                  IconButton(
-                                    tooltip: 'Edit record',
-                                    onPressed: () => _recordDialog(context),
-                                    icon: const Icon(Icons.edit_outlined),
-                                  ),
-                                  IconButton(
-                                    tooltip: 'Set usage limit',
-                                    onPressed: () =>
-                                        _usageDialog(context, record),
-                                    icon: const Icon(Icons.speed_outlined),
-                                  ),
-                                  IconButton(
-                                    tooltip: 'Remove record',
-                                    onPressed: () => showMockAction(
-                                      context,
-                                      'Infrastructure removal confirmation opened.',
-                                    ),
-                                    icon: const Icon(Icons.delete_outline),
-                                  ),
-                                ],
-                              ),
-                            ),
-                          ],
-                        ),
-                      )
-                      .toList(),
-                ),
-              ),
-            ),
-        ],
+        ),
       ),
     );
   }
@@ -260,8 +263,7 @@ class _InfrastructureMap extends StatelessWidget {
   @override
   Widget build(BuildContext context) => ControlSectionCard(
     title: 'Schematic port map',
-    subtitle:
-        'Manual record visualization only; Project I explicitly excludes GPS/AIS tracking.',
+    subtitle: 'Manual record visualization only; Project I explicitly excludes GPS/AIS tracking.',
     child: Container(
       height: 520,
       decoration: BoxDecoration(

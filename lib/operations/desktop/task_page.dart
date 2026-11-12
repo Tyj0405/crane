@@ -79,176 +79,197 @@ class _TaskPageState extends State<TaskPage> {
       children: [
         Padding(
           padding: const EdgeInsets.all(24),
-          child: LayoutBuilder(
-            builder: (context, constraints) => Wrap(
-              spacing: 10,
-              runSpacing: 10,
-              crossAxisAlignment: WrapCrossAlignment.center,
-              children: [
-                SizedBox(
-                  width: constraints.maxWidth < 700
-                      ? constraints.maxWidth
-                      : 360,
-                  child: TextField(
-                    onChanged: (value) => setState(() => _query = value),
-                    decoration: const InputDecoration(
-                      hintText: 'Search task, description or assignee',
-                      prefixIcon: Icon(Icons.search_rounded),
-                    ),
-                  ),
-                ),
-                SizedBox(
-                  width: 190,
-                  child: DropdownButtonFormField<TaskStatus?>(
-                    initialValue: _status,
-                    isExpanded: true,
-                    decoration: const InputDecoration(
-                      prefixIcon: Icon(Icons.filter_list),
-                    ),
-                    items: [
-                      const DropdownMenuItem<TaskStatus?>(
-                        value: null,
-                        child: Text('All statuses'),
-                      ),
-                      ...TaskStatus.values.map(
-                        (status) => DropdownMenuItem(
-                          value: status,
-                          child: Text(status.label),
+          child: Center(
+            child: SizedBox(
+              width: 1280,
+              child: LayoutBuilder(
+                builder: (context, constraints) => Wrap(
+                  alignment: WrapAlignment.center,
+                  spacing: 10,
+                  runSpacing: 10,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    SizedBox(
+                      width: constraints.maxWidth < 700
+                          ? constraints.maxWidth
+                          : 360,
+                      child: TextField(
+                        onChanged: (value) => setState(() => _query = value),
+                        decoration: const InputDecoration(
+                          hintText: 'Search task, description or assignee',
+                          prefixIcon: Icon(Icons.search_rounded),
                         ),
                       ),
-                    ],
-                    onChanged: (value) => setState(() => _status = value),
-                  ),
-                ),
-                FilledButton.icon(
-                  onPressed: _create,
-                  icon: const Icon(Icons.add_task_rounded),
-                  label: const Text('Create task'),
-                  style: FilledButton.styleFrom(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 18,
-                      vertical: 16,
                     ),
-                  ),
+                    SizedBox(
+                      width: 190,
+                      child: DropdownButtonFormField<TaskStatus?>(
+                        initialValue: _status,
+                        isExpanded: true,
+                        decoration: const InputDecoration(
+                          prefixIcon: Icon(Icons.filter_list),
+                        ),
+                        items: [
+                          const DropdownMenuItem<TaskStatus?>(
+                            value: null,
+                            child: Text('All statuses'),
+                          ),
+                          ...TaskStatus.values.map(
+                            (status) => DropdownMenuItem(
+                              value: status,
+                              child: Text(status.label),
+                            ),
+                          ),
+                        ],
+                        onChanged: (value) => setState(() => _status = value),
+                      ),
+                    ),
+                    FilledButton.icon(
+                      onPressed: _create,
+                      icon: const Icon(Icons.add_task_rounded),
+                      label: const Text('Create task'),
+                      style: FilledButton.styleFrom(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 18,
+                          vertical: 16,
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
-              ],
+              ),
             ),
           ),
         ),
         Expanded(
           child: Padding(
             padding: const EdgeInsets.fromLTRB(24, 0, 24, 24),
-            child: Card(
-              child: Column(
-                children: [
-                  TableSummary(
-                    count: items.length,
-                    label: 'task records',
-                    note: 'Current status = newest task_logs.created_at',
-                  ),
-                  Expanded(
-                    child: items.isEmpty
-                        ? const EmptyState(
-                            icon: Icons.assignment_late_outlined,
-                            title: 'No tasks found',
-                            message: 'Try another search or status filter.',
-                          )
-                        : SingleChildScrollView(
-                            child: HorizontalTable(
-                              table: DataTable(
-                                showCheckboxColumn: false,
-                                dataRowMinHeight: 58,
-                                dataRowMaxHeight: 68,
-                                columns: const [
-                                  DataColumn(label: Text('TASK ID')),
-                                  DataColumn(label: Text('TASK')),
-                                  DataColumn(label: Text('ASSIGNEE')),
-                                  DataColumn(label: Text('START')),
-                                  DataColumn(label: Text('DUE')),
-                                  DataColumn(label: Text('CURRENT STATUS')),
-                                  DataColumn(label: Text('ACTION')),
-                                ],
-                                rows: items
-                                    .map(
-                                      (task) => DataRow(
-                                        onSelectChanged: (_) => _details(task),
-                                        cells: [
-                                          DataCell(
-                                            Text(
-                                              'TSK-${task.id}',
-                                              style: const TextStyle(
-                                                color: Color(0xFF0B6E75),
-                                                fontWeight: FontWeight.w800,
-                                              ),
-                                            ),
-                                          ),
-                                          DataCell(
-                                            SizedBox(
-                                              width: 240,
-                                              child: Column(
-                                                mainAxisAlignment:
-                                                    MainAxisAlignment.center,
-                                                crossAxisAlignment:
-                                                    CrossAxisAlignment.start,
-                                                children: [
-                                                  Text(
-                                                    task.name,
-                                                    style: const TextStyle(
-                                                      fontWeight:
-                                                          FontWeight.w700,
-                                                    ),
+            child: Center(
+              child: SizedBox(
+                width: 1280,
+                child: Card(
+                  child: Column(
+                    children: [
+                      TableSummary(
+                        count: items.length,
+                        label: 'task records',
+                        note: 'Current status = newest task_logs.created_at',
+                      ),
+                      Expanded(
+                        child: items.isEmpty
+                            ? const EmptyState(
+                                icon: Icons.assignment_late_outlined,
+                                title: 'No tasks found',
+                                message: 'Try another search or status filter.',
+                              )
+                            : SingleChildScrollView(
+                                child: HorizontalTable(
+                                  table: DataTable(
+                                    showCheckboxColumn: false,
+                                    dataRowMinHeight: 58,
+                                    dataRowMaxHeight: 68,
+                                    columns: const [
+                                      DataColumn(label: Text('TASK ID')),
+                                      DataColumn(label: Text('TASK')),
+                                      DataColumn(label: Text('ASSIGNEE')),
+                                      DataColumn(label: Text('START')),
+                                      DataColumn(label: Text('DUE')),
+                                      DataColumn(label: Text('CURRENT STATUS')),
+                                      DataColumn(label: Text('ACTION')),
+                                    ],
+                                    rows: items
+                                        .map(
+                                          (task) => DataRow(
+                                            onSelectChanged: (_) =>
+                                                _details(task),
+                                            cells: [
+                                              DataCell(
+                                                Text(
+                                                  'TSK-${task.id}',
+                                                  style: const TextStyle(
+                                                    color: Color(0xFF0B6E75),
+                                                    fontWeight: FontWeight.w800,
                                                   ),
-                                                  Text(
-                                                    task.description,
-                                                    maxLines: 1,
-                                                    overflow:
-                                                        TextOverflow.ellipsis,
-                                                    style: const TextStyle(
-                                                      fontSize: 11,
-                                                      color: Color(0xFF7C8995),
-                                                    ),
+                                                ),
+                                              ),
+                                              DataCell(
+                                                SizedBox(
+                                                  width: 240,
+                                                  child: Column(
+                                                    mainAxisAlignment:
+                                                        MainAxisAlignment
+                                                            .center,
+                                                    crossAxisAlignment:
+                                                        CrossAxisAlignment
+                                                            .start,
+                                                    children: [
+                                                      Text(
+                                                        task.name,
+                                                        style: const TextStyle(
+                                                          fontWeight:
+                                                              FontWeight.w700,
+                                                        ),
+                                                      ),
+                                                      Text(
+                                                        task.description,
+                                                        maxLines: 1,
+                                                        overflow: TextOverflow
+                                                            .ellipsis,
+                                                        style: const TextStyle(
+                                                          fontSize: 11,
+                                                          color: Color(
+                                                            0xFF7C8995,
+                                                          ),
+                                                        ),
+                                                      ),
+                                                    ],
                                                   ),
-                                                ],
+                                                ),
                                               ),
-                                            ),
-                                          ),
-                                          DataCell(Text(task.assigneeName)),
-                                          DataCell(
-                                            Text(
-                                              task.startAt == null
-                                                  ? '—'
-                                                  : formatDateTime(
-                                                      task.startAt!,
-                                                    ),
-                                            ),
-                                          ),
-                                          DataCell(
-                                            Text(formatDateTime(task.endAt)),
-                                          ),
-                                          DataCell(
-                                            StatusChip(
-                                              label: task.currentStatus.label,
-                                              color: task.currentStatus.color,
-                                            ),
-                                          ),
-                                          DataCell(
-                                            IconButton(
-                                              tooltip: 'Append status log',
-                                              onPressed: () => _appendLog(task),
-                                              icon: const Icon(
-                                                Icons.edit_note_rounded,
+                                              DataCell(Text(task.assigneeName)),
+                                              DataCell(
+                                                Text(
+                                                  task.startAt == null
+                                                      ? '—'
+                                                      : formatDateTime(
+                                                          task.startAt!,
+                                                        ),
+                                                ),
                                               ),
-                                            ),
+                                              DataCell(
+                                                Text(
+                                                  formatDateTime(task.endAt),
+                                                ),
+                                              ),
+                                              DataCell(
+                                                StatusChip(
+                                                  label:
+                                                      task.currentStatus.label,
+                                                  color:
+                                                      task.currentStatus.color,
+                                                ),
+                                              ),
+                                              DataCell(
+                                                IconButton(
+                                                  tooltip: 'Append status log',
+                                                  onPressed: () =>
+                                                      _appendLog(task),
+                                                  icon: const Icon(
+                                                    Icons.edit_note_rounded,
+                                                  ),
+                                                ),
+                                              ),
+                                            ],
                                           ),
-                                        ],
-                                      ),
-                                    )
-                                    .toList(),
+                                        )
+                                        .toList(),
+                                  ),
+                                ),
                               ),
-                            ),
-                          ),
+                      ),
+                    ],
                   ),
-                ],
+                ),
               ),
             ),
           ),

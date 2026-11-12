@@ -25,8 +25,7 @@ class ControlVesselsPage extends StatelessWidget {
       child: Column(
         children: [
           const SchemaGapNotice(
-            message:
-                'The report requires port entry requests, but the supplied SQL has no port_entry_requests table. Entry requests below are mock workflow records and must not be treated as backend-backed data.',
+            message: 'The report requires port entry requests, but the supplied SQL has no port_entry_requests table. Entry requests below are mock workflow records and must not be treated as backend-backed data.',
           ),
           const SizedBox(height: 14),
           Expanded(
@@ -80,8 +79,17 @@ class ControlRegisteredVesselsPage extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Padding(
     padding: const EdgeInsets.all(24),
-    child: Card(
-      child: _RegisteredVessels(vessels: vessels, onChanged: onVesselChanged),
+    child: Center(
+      child: SizedBox(
+        width: 1280,
+        child: Card(
+          clipBehavior: Clip.antiAlias,
+          child: _RegisteredVessels(
+            vessels: vessels,
+            onChanged: onVesselChanged,
+          ),
+        ),
+      ),
     ),
   );
 }
@@ -102,8 +110,7 @@ class ControlEntryRequestsPage extends StatelessWidget {
     child: Column(
       children: [
         const SchemaGapNotice(
-          message:
-              'Port entry requests are required by Project I, but the supplied SQL has no port_entry_requests table. These are mock workflow records until that entity is added.',
+          message: 'Port entry requests are required by Project I, but the supplied SQL has no port_entry_requests table. These are mock workflow records until that entity is added.',
         ),
         const SizedBox(height: 14),
         Expanded(
@@ -154,7 +161,9 @@ class _RegisteredVessels extends StatelessWidget {
             label: const Text('Register vessel'),
           ),
         ),
-        const SizedBox(height: 10),
+        const SizedBox(height: 12),
+        const Divider(height: 1),
+        const SizedBox(height: 12),
         ControlTableWrapper(
           table: DataTable(
             columns: const [
