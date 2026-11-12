@@ -32,6 +32,7 @@ class MobileOperationsShell extends StatefulWidget {
     required this.onAddTaskLog,
     required this.onCreateMovement,
     this.onSwitchWorkspace,
+    this.onLogout,
   });
 
   final List<Incident> incidents;
@@ -44,6 +45,7 @@ class MobileOperationsShell extends StatefulWidget {
   final void Function(PortTask, TaskLog) onAddTaskLog;
   final ValueChanged<CargoMovement> onCreateMovement;
   final VoidCallback? onSwitchWorkspace;
+  final VoidCallback? onLogout;
 
   @override
   State<MobileOperationsShell> createState() => _MobileOperationsShellState();
@@ -134,6 +136,13 @@ class _MobileOperationsShellState extends State<MobileOperationsShell> {
               tooltip: 'Open Control & Safety',
               onPressed: widget.onSwitchWorkspace,
               icon: const Icon(Icons.swap_horiz_rounded),
+            ),
+          if (widget.onLogout != null)
+            IconButton(
+              key: const ValueKey('mobile-logout-button'),
+              tooltip: 'Log out',
+              onPressed: widget.onLogout,
+              icon: const Icon(Icons.logout_rounded),
             ),
           const CircleAvatar(
             radius: 17,

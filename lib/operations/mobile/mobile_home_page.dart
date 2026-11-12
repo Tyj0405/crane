@@ -36,6 +36,11 @@ class MobileHomePage extends StatelessWidget {
     final openIncidents = myIncidents
         .where((item) => item.currentStatus != IncidentStatus.resolved)
         .length;
+    final activities = _buildMobileActivities(
+      myIncidents,
+      myTasks,
+      movements,
+    ).take(5).toList();
 
     return SingleChildScrollView(
       padding: const EdgeInsets.all(16),
@@ -263,6 +268,61 @@ class MobileHomePage extends StatelessWidget {
                     }).toList(),
                   ),
           ),
+          const SizedBox(height: 14),
+          MobileSectionCard(
+            title: 'Daily activity feed',
+            subtitle: 'Your latest cargo, task and incident updates',
+            child: activities.isEmpty
+                ? const Text('No operational activities available.')
+                : Column(
+                    children: activities.map((activity) {
+                      return Padding(
+                        padding: const EdgeInsets.only(bottom: 12),
+                        child: Row(
+                          children: [
+                            Container(
+                              width: 36,
+                              height: 36,
+                              decoration: BoxDecoration(
+                                color: activity.color.withValues(alpha: 0.11),
+                                borderRadius: BorderRadius.circular(10),
+                              ),
+                              child: Icon(
+                                activity.icon,
+                                color: activity.color,
+                                size: 18,
+                              ),
+                            ),
+                            const SizedBox(width: 10),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    activity.title,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: const TextStyle(
+                                      fontSize: 11,
+                                      fontWeight: FontWeight.w700,
+                                    ),
+                                  ),
+                                  Text(
+                                    '${activity.reference} · ${formatDateTime(activity.time)}',
+                                    style: const TextStyle(
+                                      color: Color(0xFF87939E),
+                                      fontSize: 8,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ],
+                        ),
+                      );
+                    }).toList(),
+                  ),
+          ),
         ],
       ),
     );
@@ -342,4 +402,59 @@ class _QuickAction extends StatelessWidget {
       ),
     ),
   );
+}
+
+class _MobileActivity {
+  const _MobileActivity({
+    required this.time,
+    required this.title,
+    required this.reference,
+    required this.icon,
+    required this.color,
+  });
+
+  final DateTime time;
+  final String title;
+  final String reference;
+  final IconData icon;
+  final Color color;
+}
+
+List<_MobileActivity> _buildMobileActivities(
+  List<Incident> incidents,
+  List<PortTask> tasks,
+  List<CargoMovement> movements,
+) {
+  final activities = <_MobileActivity>[
+    ...incidents.map(
+      (incident) => _MobileActivity(
+        time: incident.createdAt,
+        title: 'Incident reported at ${incident.location}',
+        reference: 'INC-${incident.id}',
+        icon: Icons.health_and_safety_outlined,
+        color: incident.currentStatus.color,
+      ),
+    ),
+    ...tasks.map(
+      (task) => _MobileActivity(
+        time: task.createdAt,
+        title: 'Task created: ${task.name}',
+        reference: 'TSK-${task.id}',
+        icon: Icons.task_alt_outlined,
+        color: task.currentStatus.color,
+      ),
+    ),
+    ...movements.map(
+      (movement) => _MobileActivity(
+        time: movement.createdAt,
+        title: '${movement.type.label} for ${movement.vesselName}',
+        reference:
+            '${movement.type == CargoMovementType.onloading ? 'ONL' : 'UNL'}-${movement.id}',
+        icon: Icons.local_shipping_outlined,
+        color: movement.type.color,
+      ),
+    ),
+  ];
+  activities.sort((a, b) => b.time.compareTo(a.time));
+  return activities;
 }

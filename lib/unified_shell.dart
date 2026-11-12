@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import 'auth/auth_flow.dart';
 import 'control/control_mock_data.dart';
 import 'control/control_models.dart';
 import 'control/desktop/control_access_page.dart';
@@ -7,7 +8,10 @@ import 'control/desktop/control_infrastructure_page.dart';
 import 'control/desktop/control_organization_page.dart';
 import 'control/desktop/control_vessels_page.dart';
 import 'operations/desktop/cargo_page.dart';
+import 'operations/desktop/dashboard_page.dart';
 import 'operations/desktop/incident_page.dart';
+import 'operations/desktop/notifications_page.dart';
+import 'operations/desktop/reports_page.dart';
 import 'operations/desktop/task_page.dart';
 import 'operations/mobile/mobile_shell.dart';
 import 'operations/mock_data.dart';
@@ -17,6 +21,9 @@ import 'system_map_page.dart';
 
 enum HarbourSection {
   dashboard,
+  dashboardSettings,
+  reports,
+  notifications,
   map,
   port,
   terminals,
@@ -43,6 +50,9 @@ enum HarbourSection {
 extension HarbourSectionUi on HarbourSection {
   String get label => switch (this) {
     HarbourSection.dashboard => 'Dashboard',
+    HarbourSection.dashboardSettings => 'Dashboard customization',
+    HarbourSection.reports => 'Operational Reports',
+    HarbourSection.notifications => 'Notifications',
     HarbourSection.map => 'Map',
     HarbourSection.port => 'Port',
     HarbourSection.terminals => 'Terminals',
@@ -69,6 +79,10 @@ extension HarbourSectionUi on HarbourSection {
   String get subtitle => switch (this) {
     HarbourSection.dashboard =>
       'Unified overview of port, operations, entries and administration',
+    HarbourSection.dashboardSettings =>
+      'Choose and preview the operational dashboard layout',
+    HarbourSection.reports => 'Generate and review daily operational reports',
+    HarbourSection.notifications => 'Review operational notifications',
     HarbourSection.map =>
       'Schematic infrastructure and manually updated vessel positions',
     HarbourSection.port =>
@@ -102,6 +116,9 @@ extension HarbourSectionUi on HarbourSection {
 
   IconData get icon => switch (this) {
     HarbourSection.dashboard => Icons.grid_view_rounded,
+    HarbourSection.dashboardSettings => Icons.dashboard_customize_outlined,
+    HarbourSection.reports => Icons.assessment_outlined,
+    HarbourSection.notifications => Icons.notifications_none_rounded,
     HarbourSection.map => Icons.map_outlined,
     HarbourSection.port => Icons.anchor_outlined,
     HarbourSection.terminals => Icons.account_tree_outlined,
@@ -135,6 +152,7 @@ class UnifiedHarbourShell extends StatefulWidget {
 
 class _UnifiedHarbourShellState extends State<UnifiedHarbourShell> {
   HarbourSection _section = HarbourSection.dashboard;
+  int _selectedDashboardId = MockData.userDashboardPreference.dashboardId;
   late List<Incident> _incidents;
   late List<PortTask> _tasks;
   late List<Cargo> _cargos;
@@ -238,11 +256,41 @@ class _UnifiedHarbourShellState extends State<UnifiedHarbourShell> {
           .where((record) => types.contains(record.type))
           .toList();
 
+  Future<void> _confirmLogout(
+    BuildContext context,
+    VoidCallback logout,
+  ) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        icon: const Icon(Icons.logout_rounded, color: Color(0xFF0B6E75)),
+        title: const Text('Log out of Harbour?'),
+        content: const Text(
+          'You will return to the sign-in page. Your server, tenant and email will remain filled in.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton.icon(
+            key: const ValueKey('confirm-logout-button'),
+            onPressed: () => Navigator.of(dialogContext).pop(true),
+            icon: const Icon(Icons.logout_rounded, size: 18),
+            label: const Text('Log out'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed == true && mounted) logout();
+  }
+
   Widget _page() => switch (_section) {
     HarbourSection.dashboard => SystemDashboardPage(
       incidents: _incidents,
       tasks: _tasks,
       cargos: _cargos,
+      movements: _movements,
       companies: ControlMockData.companies,
       users: ControlMockData.users,
       infrastructures: ControlMockData.infrastructures,
@@ -253,7 +301,41 @@ class _UnifiedHarbourShellState extends State<UnifiedHarbourShell> {
       onOpenRequests: () => _select(HarbourSection.requests),
       onOpenVessels: () => _select(HarbourSection.vessels),
       onOpenCargo: () => _select(HarbourSection.cargo),
+      onOpenNotifications: () => _select(HarbourSection.notifications),
+      onOpenReports: () => _select(HarbourSection.reports),
+      onCustomizeDashboard: () => _select(HarbourSection.dashboardSettings),
     ),
+    HarbourSection.dashboardSettings => DashboardPage(
+      incidents: _incidents,
+      tasks: _tasks,
+      cargos: _cargos,
+      movements: _movements,
+      dashboards: MockData.dashboards,
+      components: MockData.dashboardComponents,
+      layouts: MockData.dashboardLayouts,
+      portDefaultPreference: MockData.portDefaultDashboardPreference,
+      userPreference: UserDashboardPreference(
+        userId: MockData.userDashboardPreference.userId,
+        dashboardId: _selectedDashboardId,
+      ),
+      onDashboardChanged: (value) =>
+          setState(() => _selectedDashboardId = value),
+      onNavigate: (value) => _select(switch (value.name) {
+        'incidents' => HarbourSection.incidents,
+        'tasks' => HarbourSection.tasks,
+        'cargo' => HarbourSection.cargo,
+        'reports' => HarbourSection.reports,
+        'notifications' => HarbourSection.notifications,
+        _ => HarbourSection.dashboard,
+      }),
+    ),
+    HarbourSection.reports => ReportsPage(
+      incidents: _incidents,
+      tasks: _tasks,
+      cargos: _cargos,
+      movements: _movements,
+    ),
+    HarbourSection.notifications => const NotificationsPage(),
     HarbourSection.map => SystemMapPage(
       infrastructures: ControlMockData.infrastructures,
       vessels: _vessels,
@@ -432,6 +514,10 @@ class _UnifiedHarbourShellState extends State<UnifiedHarbourShell> {
   @override
   Widget build(BuildContext context) => LayoutBuilder(
     builder: (context, constraints) {
+      final authScope = HarbourAuthScope.maybeOf(context);
+      final onLogout = authScope == null
+          ? null
+          : () => _confirmLogout(context, authScope.logout);
       if (constraints.maxWidth < 800) {
         return MobileOperationsShell(
           incidents: _incidents,
@@ -443,13 +529,18 @@ class _UnifiedHarbourShellState extends State<UnifiedHarbourShell> {
           onAddIncidentLog: _addIncidentLog,
           onAddTaskLog: _addTaskLog,
           onCreateMovement: _recordCargoMovement,
+          onLogout: onLogout,
         );
       }
 
       return Scaffold(
         body: Row(
           children: [
-            _HarbourNavigation(selected: _section, onSelected: _select),
+            _HarbourNavigation(
+              selected: _section,
+              onSelected: _select,
+              onLogout: onLogout,
+            ),
             Expanded(
               child: Column(
                 children: [
@@ -624,10 +715,15 @@ class _NavigationOverviewPage extends StatelessWidget {
 }
 
 class _HarbourNavigation extends StatefulWidget {
-  const _HarbourNavigation({required this.selected, required this.onSelected});
+  const _HarbourNavigation({
+    required this.selected,
+    required this.onSelected,
+    this.onLogout,
+  });
 
   final HarbourSection selected;
   final ValueChanged<HarbourSection> onSelected;
+  final VoidCallback? onLogout;
 
   @override
   State<_HarbourNavigation> createState() => _HarbourNavigationState();
@@ -767,7 +863,7 @@ class _HarbourNavigationState extends State<_HarbourNavigation> {
               ),
             ),
           ),
-          const _SignedInUser(),
+          _SignedInUser(onLogout: widget.onLogout),
         ],
       ),
     ),
@@ -1063,7 +1159,9 @@ class _NavigationItem extends StatelessWidget {
 }
 
 class _SignedInUser extends StatelessWidget {
-  const _SignedInUser();
+  const _SignedInUser({this.onLogout});
+
+  final VoidCallback? onLogout;
 
   @override
   Widget build(BuildContext context) => Container(
@@ -1073,9 +1171,9 @@ class _SignedInUser extends StatelessWidget {
       color: const Color(0xFF102C42),
       borderRadius: BorderRadius.circular(13),
     ),
-    child: const Row(
+    child: Row(
       children: [
-        CircleAvatar(
+        const CircleAvatar(
           radius: 18,
           backgroundColor: Color(0xFFDBEEF0),
           child: Text(
@@ -1087,8 +1185,8 @@ class _SignedInUser extends StatelessWidget {
             ),
           ),
         ),
-        SizedBox(width: 10),
-        Expanded(
+        const SizedBox(width: 10),
+        const Expanded(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
@@ -1104,6 +1202,18 @@ class _SignedInUser extends StatelessWidget {
             ],
           ),
         ),
+        if (onLogout != null)
+          IconButton(
+            key: const ValueKey('desktop-logout-button'),
+            tooltip: 'Log out',
+            onPressed: onLogout,
+            visualDensity: VisualDensity.compact,
+            style: IconButton.styleFrom(
+              foregroundColor: const Color(0xFFB8C8D3),
+              hoverColor: const Color(0xFF183E54),
+            ),
+            icon: const Icon(Icons.logout_rounded, size: 19),
+          ),
       ],
     ),
   );

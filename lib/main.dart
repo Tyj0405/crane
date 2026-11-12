@@ -1,11 +1,14 @@
 import 'package:flutter/material.dart';
 
+import 'auth/auth_flow.dart';
 import 'unified_shell.dart';
 
-void main() => runApp(const CraneApp());
+void main() => runApp(const CraneApp(requireAuthentication: true));
 
 class CraneApp extends StatelessWidget {
-  const CraneApp({super.key});
+  const CraneApp({this.requireAuthentication = false, super.key});
+
+  final bool requireAuthentication;
 
   @override
   Widget build(BuildContext context) => MaterialApp(
@@ -49,6 +52,8 @@ class CraneApp extends StatelessWidget {
         dividerThickness: 0.7,
       ),
     ),
-    home: const UnifiedHarbourShell(),
+    home: requireAuthentication
+        ? const HarbourAuthGate(child: UnifiedHarbourShell())
+        : const UnifiedHarbourShell(),
   );
 }

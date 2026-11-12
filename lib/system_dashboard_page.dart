@@ -9,6 +9,7 @@ class SystemDashboardPage extends StatelessWidget {
     required this.incidents,
     required this.tasks,
     required this.cargos,
+    required this.movements,
     required this.companies,
     required this.users,
     required this.infrastructures,
@@ -19,11 +20,16 @@ class SystemDashboardPage extends StatelessWidget {
     required this.onOpenRequests,
     required this.onOpenVessels,
     required this.onOpenCargo,
+    required this.onOpenNotifications,
+    required this.onOpenReports,
+    required this.onCustomizeDashboard,
+    this.unreadNotificationCount,
   });
 
   final List<Incident> incidents;
   final List<PortTask> tasks;
   final List<Cargo> cargos;
+  final List<CargoMovement> movements;
   final List<CompanyRecord> companies;
   final List<UserAccountRecord> users;
   final List<InfrastructureRecord> infrastructures;
@@ -34,6 +40,10 @@ class SystemDashboardPage extends StatelessWidget {
   final VoidCallback onOpenRequests;
   final VoidCallback onOpenVessels;
   final VoidCallback onOpenCargo;
+  final VoidCallback onOpenNotifications;
+  final VoidCallback onOpenReports;
+  final VoidCallback onCustomizeDashboard;
+  final int? unreadNotificationCount;
 
   @override
   Widget build(BuildContext context) {
@@ -65,9 +75,9 @@ class SystemDashboardPage extends StatelessWidget {
             ),
             borderRadius: BorderRadius.circular(18),
           ),
-          child: const Row(
+          child: Row(
             children: [
-              Expanded(
+              const Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
@@ -92,7 +102,32 @@ class SystemDashboardPage extends StatelessWidget {
                   ],
                 ),
               ),
-              Icon(Icons.anchor_rounded, color: Color(0xFF8EE0DD), size: 54),
+              const SizedBox(width: 16),
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                alignment: WrapAlignment.end,
+                children: [
+                  OutlinedButton.icon(
+                    onPressed: onCustomizeDashboard,
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: Colors.white,
+                      side: const BorderSide(color: Color(0xFF8EE0DD)),
+                    ),
+                    icon: const Icon(Icons.dashboard_customize_outlined),
+                    label: const Text('Customize'),
+                  ),
+                  OutlinedButton.icon(
+                    onPressed: onOpenReports,
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: Colors.white,
+                      side: const BorderSide(color: Color(0xFF8EE0DD)),
+                    ),
+                    icon: const Icon(Icons.assessment_outlined),
+                    label: const Text('Reports'),
+                  ),
+                ],
+              ),
             ],
           ),
         ),
@@ -154,6 +189,17 @@ class SystemDashboardPage extends StatelessWidget {
                   icon: Icons.inventory_2_outlined,
                   color: const Color(0xFF7B6A9D),
                   onTap: onOpenCargo,
+                ),
+                _DashboardMetric(
+                  width: width,
+                  label: 'Unread notifications',
+                  value: unreadNotificationCount?.toString() ?? '—',
+                  helper: unreadNotificationCount == null
+                      ? 'Backend integration pending'
+                      : 'Operational notices',
+                  icon: Icons.notifications_active_outlined,
+                  color: const Color(0xFF8757A7),
+                  onTap: onOpenNotifications,
                 ),
                 _DashboardMetric(
                   width: width,
@@ -265,9 +311,236 @@ class SystemDashboardPage extends StatelessWidget {
             );
           },
         ),
+        const SizedBox(height: 18),
+        LayoutBuilder(
+          builder: (context, constraints) {
+            final incidentSummary = _IncidentStatusSummary(
+              incidents: incidents,
+              onOpenIncidents: onOpenIncidents,
+            );
+            final activityFeed = _DailyActivityFeed(
+              incidents: incidents,
+              tasks: tasks,
+              movements: movements,
+              onOpenReports: onOpenReports,
+            );
+            if (constraints.maxWidth < 900) {
+              return Column(
+                children: [
+                  incidentSummary,
+                  const SizedBox(height: 14),
+                  activityFeed,
+                ],
+              );
+            }
+            return Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Expanded(flex: 2, child: incidentSummary),
+                const SizedBox(width: 14),
+                Expanded(flex: 3, child: activityFeed),
+              ],
+            );
+          },
+        ),
       ],
     );
   }
+}
+
+class _IncidentStatusSummary extends StatelessWidget {
+  const _IncidentStatusSummary({
+    required this.incidents,
+    required this.onOpenIncidents,
+  });
+
+  final List<Incident> incidents;
+  final VoidCallback onOpenIncidents;
+
+  @override
+  Widget build(BuildContext context) => _DashboardSection(
+    title: 'Incident status summary',
+    subtitle: 'Current status from the newest incident log',
+    actionLabel: 'View incidents',
+    onAction: onOpenIncidents,
+    child: Column(
+      children: IncidentStatus.values.map((status) {
+        final count = incidents
+            .where((incident) => incident.currentStatus == status)
+            .length;
+        final proportion = incidents.isEmpty ? 0.0 : count / incidents.length;
+        return Padding(
+          padding: const EdgeInsets.only(bottom: 13),
+          child: Column(
+            children: [
+              Row(
+                children: [
+                  Container(
+                    width: 9,
+                    height: 9,
+                    decoration: BoxDecoration(
+                      color: status.color,
+                      shape: BoxShape.circle,
+                    ),
+                  ),
+                  const SizedBox(width: 9),
+                  Expanded(child: Text(status.label)),
+                  Text(
+                    '$count',
+                    style: const TextStyle(fontWeight: FontWeight.w700),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 6),
+              ClipRRect(
+                borderRadius: BorderRadius.circular(8),
+                child: LinearProgressIndicator(
+                  value: proportion,
+                  minHeight: 5,
+                  color: status.color,
+                  backgroundColor: const Color(0xFFE9EEF2),
+                ),
+              ),
+            ],
+          ),
+        );
+      }).toList(),
+    ),
+  );
+}
+
+class _DailyActivityFeed extends StatelessWidget {
+  const _DailyActivityFeed({
+    required this.incidents,
+    required this.tasks,
+    required this.movements,
+    required this.onOpenReports,
+  });
+
+  final List<Incident> incidents;
+  final List<PortTask> tasks;
+  final List<CargoMovement> movements;
+  final VoidCallback onOpenReports;
+
+  @override
+  Widget build(BuildContext context) {
+    final activities = _buildDashboardActivities(
+      incidents,
+      tasks,
+      movements,
+    ).take(6).toList();
+    return _DashboardSection(
+      title: 'Daily activity feed',
+      subtitle: 'Recent cargo, task and incident activities',
+      actionLabel: 'View reports',
+      onAction: onOpenReports,
+      child: activities.isEmpty
+          ? const Text('No operational activities available.')
+          : Column(
+              children: activities.map((activity) {
+                return Padding(
+                  padding: const EdgeInsets.only(bottom: 12),
+                  child: Row(
+                    children: [
+                      Container(
+                        width: 36,
+                        height: 36,
+                        decoration: BoxDecoration(
+                          color: activity.color.withValues(alpha: 0.11),
+                          borderRadius: BorderRadius.circular(10),
+                        ),
+                        child: Icon(
+                          activity.icon,
+                          color: activity.color,
+                          size: 18,
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              activity.title,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                fontSize: 11,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                            Text(
+                              '${activity.reference} · ${formatDateTime(activity.time)}',
+                              style: const TextStyle(
+                                color: Color(0xFF7B8995),
+                                fontSize: 9,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                );
+              }).toList(),
+            ),
+    );
+  }
+}
+
+class _DashboardActivity {
+  const _DashboardActivity({
+    required this.time,
+    required this.title,
+    required this.reference,
+    required this.icon,
+    required this.color,
+  });
+
+  final DateTime time;
+  final String title;
+  final String reference;
+  final IconData icon;
+  final Color color;
+}
+
+List<_DashboardActivity> _buildDashboardActivities(
+  List<Incident> incidents,
+  List<PortTask> tasks,
+  List<CargoMovement> movements,
+) {
+  final activities = <_DashboardActivity>[
+    ...incidents.map(
+      (incident) => _DashboardActivity(
+        time: incident.createdAt,
+        title: 'Incident reported at ${incident.location}',
+        reference: 'INC-${incident.id}',
+        icon: Icons.health_and_safety_outlined,
+        color: incident.currentStatus.color,
+      ),
+    ),
+    ...tasks.map(
+      (task) => _DashboardActivity(
+        time: task.createdAt,
+        title: 'Task created: ${task.name}',
+        reference: 'TSK-${task.id}',
+        icon: Icons.task_alt_outlined,
+        color: task.currentStatus.color,
+      ),
+    ),
+    ...movements.map(
+      (movement) => _DashboardActivity(
+        time: movement.createdAt,
+        title: '${movement.type.label} for ${movement.vesselName}',
+        reference:
+            '${movement.type == CargoMovementType.onloading ? 'ONL' : 'UNL'}-${movement.id}',
+        icon: Icons.local_shipping_outlined,
+        color: movement.type.color,
+      ),
+    ),
+  ];
+  activities.sort((a, b) => b.time.compareTo(a.time));
+  return activities;
 }
 
 class _DashboardMetric extends StatelessWidget {
