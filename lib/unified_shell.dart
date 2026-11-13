@@ -271,10 +271,7 @@ class _UnifiedHarbourShellState extends State<UnifiedHarbourShell> {
           .where((record) => types.contains(record.type))
           .toList();
 
-  Future<void> _confirmLogout(
-    BuildContext context,
-    VoidCallback logout,
-  ) async {
+  Future<void> _confirmLogout(BuildContext context, VoidCallback logout) async {
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (dialogContext) => AlertDialog(
@@ -357,7 +354,8 @@ class _UnifiedHarbourShellState extends State<UnifiedHarbourShell> {
     ),
     HarbourSection.port => _NavigationOverviewPage(
       title: 'Port management',
-      description: 'Open a port infrastructure area to review its registered records and current usage.',
+      description:
+          'Open a port infrastructure area to review its registered records and current usage.',
       links: [
         _OverviewLink(
           section: HarbourSection.terminals,
@@ -429,7 +427,8 @@ class _UnifiedHarbourShellState extends State<UnifiedHarbourShell> {
     ),
     HarbourSection.activities => _NavigationOverviewPage(
       title: 'Operational activities',
-      description: 'Review incident handling and daily task activity from one starting page.',
+      description:
+          'Review incident handling and daily task activity from one starting page.',
       links: [
         _OverviewLink(
           section: HarbourSection.incidents,
@@ -443,6 +442,10 @@ class _UnifiedHarbourShellState extends State<UnifiedHarbourShell> {
         ),
       ],
       onSelected: _select,
+      content: _ActivitiesTaskCalendar(
+        tasks: _tasks,
+        onOpenTasks: () => _select(HarbourSection.tasks),
+      ),
     ),
     HarbourSection.incidents => IncidentPage(
       incidents: _incidents,
@@ -457,7 +460,8 @@ class _UnifiedHarbourShellState extends State<UnifiedHarbourShell> {
     ),
     HarbourSection.arrivals => _NavigationOverviewPage(
       title: 'Arrivals and shipping',
-      description: 'Open shipping labels or port entry requests to review arrival-related records.',
+      description:
+          'Open shipping labels or port entry requests to review arrival-related records.',
       links: [
         _OverviewLink(
           section: HarbourSection.shippingLabels,
@@ -589,18 +593,130 @@ class _OverviewLink {
   final String helper;
 }
 
+class _ActivitiesTaskCalendar extends StatefulWidget {
+  const _ActivitiesTaskCalendar({
+    required this.tasks,
+    required this.onOpenTasks,
+  });
+
+  final List<PortTask> tasks;
+  final VoidCallback onOpenTasks;
+
+  @override
+  State<_ActivitiesTaskCalendar> createState() =>
+      _ActivitiesTaskCalendarState();
+}
+
+class _ActivitiesTaskCalendarState extends State<_ActivitiesTaskCalendar> {
+  late DateTime _visibleMonth;
+
+  @override
+  void initState() {
+    super.initState();
+    final now = DateTime.now();
+    _visibleMonth = DateTime(now.year, now.month);
+  }
+
+  void _showToday() {
+    final now = DateTime.now();
+    setState(() => _visibleMonth = DateTime(now.year, now.month));
+  }
+
+  @override
+  Widget build(BuildContext context) => Card(
+    key: const ValueKey('activities-task-calendar'),
+    clipBehavior: Clip.antiAlias,
+    child: Column(
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(20, 18, 16, 14),
+          child: Row(
+            children: [
+              Container(
+                width: 42,
+                height: 42,
+                decoration: BoxDecoration(
+                  color: const Color(0xFFE2F3F1),
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: const Icon(
+                  Icons.calendar_month_outlined,
+                  color: Color(0xFF0B737A),
+                ),
+              ),
+              const SizedBox(width: 13),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Text(
+                      'Task calendar',
+                      style: TextStyle(
+                        fontSize: 16,
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                    const SizedBox(height: 3),
+                    Text(
+                      '${widget.tasks.length} operational tasks · select a task to open the full task workspace',
+                      style: const TextStyle(
+                        color: Color(0xFF74848F),
+                        fontSize: 11,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 12),
+              OutlinedButton.icon(
+                onPressed: widget.onOpenTasks,
+                icon: const Icon(Icons.open_in_new_rounded, size: 17),
+                label: const Text('Open tasks'),
+              ),
+            ],
+          ),
+        ),
+        const Divider(height: 1),
+        SizedBox(
+          height: 680,
+          child: TaskCalendarView(
+            month: _visibleMonth,
+            tasks: widget.tasks,
+            onTaskSelected: (_) => widget.onOpenTasks(),
+            onPreviousMonth: () => setState(
+              () => _visibleMonth = DateTime(
+                _visibleMonth.year,
+                _visibleMonth.month - 1,
+              ),
+            ),
+            onNextMonth: () => setState(
+              () => _visibleMonth = DateTime(
+                _visibleMonth.year,
+                _visibleMonth.month + 1,
+              ),
+            ),
+            onToday: _showToday,
+          ),
+        ),
+      ],
+    ),
+  );
+}
+
 class _NavigationOverviewPage extends StatelessWidget {
   const _NavigationOverviewPage({
     required this.title,
     required this.description,
     required this.links,
     required this.onSelected,
+    this.content,
   });
 
   final String title;
   final String description;
   final List<_OverviewLink> links;
   final ValueChanged<HarbourSection> onSelected;
+  final Widget? content;
 
   @override
   Widget build(BuildContext context) => SingleChildScrollView(
@@ -725,6 +841,7 @@ class _NavigationOverviewPage extends StatelessWidget {
             );
           },
         ),
+        if (content != null) ...[const SizedBox(height: 18), content!],
       ],
     ),
   );

@@ -5,11 +5,8 @@ import 'common.dart';
 import 'task_calendar_export.dart';
 import 'task_ics.dart';
 
-typedef TaskAssignmentCallback = void Function(
-  Set<int> taskIds,
-  int assignedUserId,
-  String assigneeName,
-);
+typedef TaskAssignmentCallback =
+    void Function(Set<int> taskIds, int assignedUserId, String assigneeName);
 
 enum _TaskViewMode { table, calendar }
 
@@ -302,7 +299,7 @@ class _TaskPageState extends State<TaskPage> {
                                 message: 'Try another search or status filter.',
                               )
                             : _viewMode == _TaskViewMode.calendar
-                            ? _TaskCalendar(
+                            ? TaskCalendarView(
                                 month: _visibleMonth,
                                 tasks: items,
                                 onTaskSelected: _details,
@@ -474,8 +471,9 @@ class _TaskPageState extends State<TaskPage> {
   }
 }
 
-class _TaskCalendar extends StatelessWidget {
-  const _TaskCalendar({
+class TaskCalendarView extends StatelessWidget {
+  const TaskCalendarView({
+    super.key,
     required this.month,
     required this.tasks,
     required this.onTaskSelected,
