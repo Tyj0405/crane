@@ -202,6 +202,21 @@ class _UnifiedHarbourShellState extends State<UnifiedHarbourShell> {
     });
   }
 
+  void _assignTasks(Set<int> taskIds, int assignedUserId, String assigneeName) {
+    setState(() {
+      _tasks = _tasks
+          .map(
+            (task) => taskIds.contains(task.id)
+                ? task.copyWith(
+                    userId: assignedUserId,
+                    assigneeName: assigneeName,
+                  )
+                : task,
+          )
+          .toList();
+    });
+  }
+
   void _createCargo(Cargo value) {
     setState(() => _cargos = [value, ..._cargos]);
   }
@@ -438,6 +453,7 @@ class _UnifiedHarbourShellState extends State<UnifiedHarbourShell> {
       tasks: _tasks,
       onCreate: _addTask,
       onAddLog: _addTaskLog,
+      onAssign: _assignTasks,
     ),
     HarbourSection.arrivals => _NavigationOverviewPage(
       title: 'Arrivals and shipping',

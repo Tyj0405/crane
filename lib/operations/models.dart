@@ -187,21 +187,22 @@ class PortTask {
 
   TaskStatus get currentStatus => currentLog.status;
 
-  PortTask copyWith({List<TaskLog>? logs}) => PortTask(
-    id: id,
-    userId: userId,
-    assigneeName: assigneeName,
-    portId: portId,
-    portName: portName,
-    name: name,
-    description: description,
-    startAt: startAt,
-    endAt: endAt,
-    createdBy: createdBy,
-    createdByName: createdByName,
-    createdAt: createdAt,
-    logs: logs ?? this.logs,
-  );
+  PortTask copyWith({int? userId, String? assigneeName, List<TaskLog>? logs}) =>
+      PortTask(
+        id: id,
+        userId: userId ?? this.userId,
+        assigneeName: assigneeName ?? this.assigneeName,
+        portId: portId,
+        portName: portName,
+        name: name,
+        description: description,
+        startAt: startAt,
+        endAt: endAt,
+        createdBy: createdBy,
+        createdByName: createdByName,
+        createdAt: createdAt,
+        logs: logs ?? this.logs,
+      );
 }
 
 class Cargo {
