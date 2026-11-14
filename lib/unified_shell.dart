@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 
@@ -168,7 +169,7 @@ class _UnifiedHarbourShellState extends State<UnifiedHarbourShell> {
   late List<PortEntryRequestRecord> _entryRequests;
   HarbourGateway? _api;
   bool _incidentLoading = false;
-  bool _incidentRequestInFlight = false;
+  Future<void>? _incidentRequest;
   String? _incidentError;
   Timer? _incidentPollTimer;
 
@@ -236,10 +237,85 @@ class _UnifiedHarbourShellState extends State<UnifiedHarbourShell> {
     });
   }
 
+  void _editIncident(IncidentEdit value) {
+    final api = _api;
+    if (api != null) {
+      unawaited(_updateIncident(api, value));
+      return;
+    }
+
+    final index = _incidents.indexWhere(
+      (incident) => incident.id == value.incidentId,
+    );
+    if (index < 0) return;
+    final current = _incidents[index];
+    final locationId = value.specificLocationId;
+    setState(() {
+      _incidents = [..._incidents]
+        ..[index] = Incident(
+          id: current.id,
+          description: value.description,
+          berthId: value.locationType == IncidentLocationType.berth
+              ? locationId
+              : null,
+          berthName: value.locationType == IncidentLocationType.berth
+              ? 'Berth #$locationId'
+              : null,
+          wharfId: value.locationType == IncidentLocationType.wharf
+              ? locationId
+              : null,
+          wharfName: value.locationType == IncidentLocationType.wharf
+              ? 'Wharf #$locationId'
+              : null,
+          terminalId: value.locationType == IncidentLocationType.terminal
+              ? locationId
+              : null,
+          terminalName: value.locationType == IncidentLocationType.terminal
+              ? 'Terminal #$locationId'
+              : null,
+          portId: value.portId,
+          portName: value.portId == current.portId
+              ? current.portName
+              : 'Port #${value.portId}',
+          createdBy: current.createdBy,
+          createdByName: current.createdByName,
+          createdAt: current.createdAt,
+          logs: current.logs,
+          latestStatus: current.latestStatus,
+          serverEvidenceCount: current.serverEvidenceCount,
+          pendingImages: current.pendingImages,
+        );
+    });
+  }
+
   Future<void> _loadIncidents({bool silent = false}) async {
     final api = _api;
-    if (api == null || !mounted || _incidentRequestInFlight) return;
-    _incidentRequestInFlight = true;
+    if (api == null || !mounted) return;
+
+    final activeRequest = _incidentRequest;
+    if (activeRequest != null) {
+      await activeRequest;
+      if (!silent && mounted && identical(api, _api)) {
+        await _loadIncidents();
+      }
+      return;
+    }
+
+    final request = _fetchIncidents(api, silent: silent);
+    _incidentRequest = request;
+    try {
+      await request;
+    } finally {
+      if (identical(_incidentRequest, request)) {
+        _incidentRequest = null;
+      }
+    }
+  }
+
+  Future<void> _fetchIncidents(
+    HarbourGateway api, {
+    required bool silent,
+  }) async {
     if (!silent) {
       setState(() {
         _incidentLoading = true;
@@ -263,9 +339,17 @@ class _UnifiedHarbourShellState extends State<UnifiedHarbourShell> {
         _incidentError = message;
       });
       _showMessage(message, error: true);
-    } finally {
-      _incidentRequestInFlight = false;
     }
+  }
+
+  Future<Uint8List> _viewIncidentFile(int fileId) {
+    final api = _api;
+    if (api == null) {
+      return Future.error(
+        const HarbourApiException('File preview requires a server connection.'),
+      );
+    }
+    return api.incidents.viewFile(fileId);
   }
 
   Future<void> _createIncident(HarbourGateway api, Incident value) async {
@@ -273,6 +357,18 @@ class _UnifiedHarbourShellState extends State<UnifiedHarbourShell> {
       final id = await api.incidents.createIncident(value);
       await _loadIncidents();
       if (mounted) _showMessage('Incident INC-$id was created.');
+    } catch (error) {
+      if (mounted) {
+        _showMessage(HarbourApiException.from(error).message, error: true);
+      }
+    }
+  }
+
+  Future<void> _updateIncident(HarbourGateway api, IncidentEdit value) async {
+    try {
+      await api.incidents.updateIncident(value);
+      await _loadIncidents();
+      if (mounted) _showMessage('INC-${value.incidentId} was updated.');
     } catch (error) {
       if (mounted) {
         _showMessage(HarbourApiException.from(error).message, error: true);
@@ -568,7 +664,9 @@ class _UnifiedHarbourShellState extends State<UnifiedHarbourShell> {
       errorMessage: _incidentError,
       onRefresh: _loadIncidents,
       onCreate: _addIncident,
+      onEdit: _editIncident,
       onAddLog: _addIncidentLog,
+      onViewFile: _viewIncidentFile,
     ),
     HarbourSection.tasks => TaskPage(
       tasks: _tasks,

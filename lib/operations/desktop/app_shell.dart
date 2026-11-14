@@ -87,6 +87,51 @@ class _OperationsShellState extends State<OperationsShell> {
     });
   }
 
+  void _editIncident(IncidentEdit value) {
+    final index = _incidents.indexWhere(
+      (incident) => incident.id == value.incidentId,
+    );
+    if (index < 0) return;
+    final current = _incidents[index];
+    final locationId = value.specificLocationId;
+    setState(() {
+      _incidents = [..._incidents]
+        ..[index] = Incident(
+          id: current.id,
+          description: value.description,
+          berthId: value.locationType == IncidentLocationType.berth
+              ? locationId
+              : null,
+          berthName: value.locationType == IncidentLocationType.berth
+              ? 'Berth #$locationId'
+              : null,
+          wharfId: value.locationType == IncidentLocationType.wharf
+              ? locationId
+              : null,
+          wharfName: value.locationType == IncidentLocationType.wharf
+              ? 'Wharf #$locationId'
+              : null,
+          terminalId: value.locationType == IncidentLocationType.terminal
+              ? locationId
+              : null,
+          terminalName: value.locationType == IncidentLocationType.terminal
+              ? 'Terminal #$locationId'
+              : null,
+          portId: value.portId,
+          portName: value.portId == current.portId
+              ? current.portName
+              : 'Port #${value.portId}',
+          createdBy: current.createdBy,
+          createdByName: current.createdByName,
+          createdAt: current.createdAt,
+          logs: current.logs,
+          latestStatus: current.latestStatus,
+          serverEvidenceCount: current.serverEvidenceCount,
+          pendingImages: current.pendingImages,
+        );
+    });
+  }
+
   void _addTask(PortTask value) => setState(() => _tasks = [value, ..._tasks]);
 
   void _addTaskLog(PortTask task, TaskLog log) {
@@ -137,7 +182,10 @@ class _OperationsShellState extends State<OperationsShell> {
     AppSection.incidents => IncidentPage(
       incidents: _incidents,
       onCreate: _addIncident,
+      onEdit: _editIncident,
       onAddLog: _addIncidentLog,
+      onViewFile: (_) async =>
+          throw StateError('File preview is unavailable in local mock mode.'),
     ),
     AppSection.tasks => TaskPage(
       tasks: _tasks,

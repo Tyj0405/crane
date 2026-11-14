@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import 'package:flutter/material.dart';
 
 import '../models.dart';
@@ -8,7 +10,9 @@ class IncidentPage extends StatefulWidget {
     super.key,
     required this.incidents,
     required this.onCreate,
+    required this.onEdit,
     required this.onAddLog,
+    required this.onViewFile,
     this.loading = false,
     this.errorMessage,
     this.onRefresh,
@@ -16,7 +20,9 @@ class IncidentPage extends StatefulWidget {
 
   final List<Incident> incidents;
   final ValueChanged<Incident> onCreate;
+  final ValueChanged<IncidentEdit> onEdit;
   final void Function(Incident, IncidentLog) onAddLog;
+  final Future<Uint8List> Function(int fileId) onViewFile;
   final bool loading;
   final String? errorMessage;
   final Future<void> Function()? onRefresh;
@@ -67,14 +73,27 @@ class _IncidentPageState extends State<IncidentPage> {
     if (value != null) widget.onAddLog(incident, value);
   }
 
+  Future<void> _edit(Incident incident) async {
+    final value = await showDialog<IncidentEdit>(
+      context: context,
+      builder: (_) => _IncidentEditForm(incident: incident),
+    );
+    if (value != null) widget.onEdit(value);
+  }
+
   void _details(Incident incident) => showDialog<void>(
     context: context,
     builder: (_) => _IncidentDetails(
       incident: incident,
-      onUpdate: () {
+      onEdit: () {
+        Navigator.pop(context);
+        _edit(incident);
+      },
+      onAppendLog: () {
         Navigator.pop(context);
         _appendLog(incident);
       },
+      onViewFile: widget.onViewFile,
     ),
   );
 
@@ -258,13 +277,28 @@ class _IncidentPageState extends State<IncidentPage> {
                                                 ),
                                               ),
                                               DataCell(
-                                                IconButton(
-                                                  tooltip: 'Append status log',
-                                                  onPressed: () =>
-                                                      _appendLog(incident),
-                                                  icon: const Icon(
-                                                    Icons.edit_note_rounded,
-                                                  ),
+                                                Row(
+                                                  mainAxisSize:
+                                                      MainAxisSize.min,
+                                                  children: [
+                                                    IconButton(
+                                                      tooltip: 'Edit incident',
+                                                      onPressed: () =>
+                                                          _edit(incident),
+                                                      icon: const Icon(
+                                                        Icons.edit_outlined,
+                                                      ),
+                                                    ),
+                                                    IconButton(
+                                                      tooltip:
+                                                          'Append status log',
+                                                      onPressed: () =>
+                                                          _appendLog(incident),
+                                                      icon: const Icon(
+                                                        Icons.edit_note_rounded,
+                                                      ),
+                                                    ),
+                                                  ],
                                                 ),
                                               ),
                                             ],
@@ -414,6 +448,134 @@ class _IncidentFormState extends State<_IncidentForm> {
   );
 }
 
+class _IncidentEditForm extends StatefulWidget {
+  const _IncidentEditForm({required this.incident});
+
+  final Incident incident;
+
+  @override
+  State<_IncidentEditForm> createState() => _IncidentEditFormState();
+}
+
+class _IncidentEditFormState extends State<_IncidentEditForm> {
+  final _form = GlobalKey<FormState>();
+  late final TextEditingController _description;
+  late final TextEditingController _portId;
+  late final TextEditingController _specificLocationId;
+  late IncidentLocationType _locationType;
+
+  @override
+  void initState() {
+    super.initState();
+    final incident = widget.incident;
+    _description = TextEditingController(text: incident.description);
+    _portId = TextEditingController(text: incident.portId.toString());
+    if (incident.berthId case final int id) {
+      _locationType = IncidentLocationType.berth;
+      _specificLocationId = TextEditingController(text: id.toString());
+    } else if (incident.wharfId case final int id) {
+      _locationType = IncidentLocationType.wharf;
+      _specificLocationId = TextEditingController(text: id.toString());
+    } else if (incident.terminalId case final int id) {
+      _locationType = IncidentLocationType.terminal;
+      _specificLocationId = TextEditingController(text: id.toString());
+    } else {
+      _locationType = IncidentLocationType.portOnly;
+      _specificLocationId = TextEditingController();
+    }
+  }
+
+  @override
+  void dispose() {
+    _description.dispose();
+    _portId.dispose();
+    _specificLocationId.dispose();
+    super.dispose();
+  }
+
+  void _save() {
+    if (!_form.currentState!.validate()) return;
+    Navigator.pop(
+      context,
+      IncidentEdit(
+        incidentId: widget.incident.id,
+        description: _description.text.trim(),
+        portId: int.parse(_portId.text),
+        locationType: _locationType,
+        specificLocationId: _locationType == IncidentLocationType.portOnly
+            ? null
+            : int.parse(_specificLocationId.text),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+    title: Text('Edit incident · INC-${widget.incident.id}'),
+    content: SizedBox(
+      width: 480,
+      child: Form(
+        key: _form,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            TextFormField(
+              controller: _description,
+              maxLines: 4,
+              decoration: const InputDecoration(labelText: 'Description'),
+              validator: (value) => value == null || value.trim().isEmpty
+                  ? 'Description is required.'
+                  : null,
+            ),
+            const SizedBox(height: 14),
+            TextFormField(
+              controller: _portId,
+              keyboardType: TextInputType.number,
+              decoration: const InputDecoration(labelText: 'Port ID'),
+              validator: _positiveId,
+            ),
+            const SizedBox(height: 14),
+            DropdownButtonFormField<IncidentLocationType>(
+              initialValue: _locationType,
+              decoration: const InputDecoration(labelText: 'Location type'),
+              items: IncidentLocationType.values
+                  .map(
+                    (type) =>
+                        DropdownMenuItem(value: type, child: Text(type.label)),
+                  )
+                  .toList(),
+              onChanged: (value) => setState(() => _locationType = value!),
+            ),
+            if (_locationType != IncidentLocationType.portOnly) ...[
+              const SizedBox(height: 14),
+              TextFormField(
+                controller: _specificLocationId,
+                keyboardType: TextInputType.number,
+                decoration: InputDecoration(
+                  labelText: '${_locationType.label} ID',
+                ),
+                validator: _positiveId,
+              ),
+            ],
+            const SizedBox(height: 12),
+            const Text(
+              'Choose Port only to clear the current berth, wharf or terminal. The server will verify that the selected location belongs to the Port.',
+              style: TextStyle(color: Color(0xFF758391), fontSize: 11),
+            ),
+          ],
+        ),
+      ),
+    ),
+    actions: [
+      TextButton(
+        onPressed: () => Navigator.pop(context),
+        child: const Text('Cancel'),
+      ),
+      FilledButton(onPressed: _save, child: const Text('Save changes')),
+    ],
+  );
+}
+
 class _IncidentLogForm extends StatefulWidget {
   const _IncidentLogForm({required this.incident, required this.nextId});
   final Incident incident;
@@ -502,13 +664,175 @@ class _IncidentLogFormState extends State<_IncidentLogForm> {
   );
 }
 
-class _IncidentDetails extends StatelessWidget {
-  const _IncidentDetails({required this.incident, required this.onUpdate});
+class _IncidentDetails extends StatefulWidget {
+  const _IncidentDetails({
+    required this.incident,
+    required this.onEdit,
+    required this.onAppendLog,
+    required this.onViewFile,
+  });
   final Incident incident;
-  final VoidCallback onUpdate;
+  final VoidCallback onEdit;
+  final VoidCallback onAppendLog;
+  final Future<Uint8List> Function(int fileId) onViewFile;
+
+  @override
+  State<_IncidentDetails> createState() => _IncidentDetailsState();
+}
+
+class _IncidentDetailsState extends State<_IncidentDetails> {
+  final Map<int, Uint8List> _fileContent = {};
+  int? _expandedFileId;
+  int? _loadingFileId;
+  int? _errorFileId;
+  String? _fileError;
+
+  Future<void> _toggleImage(RecordImage image) async {
+    final fileId = image.file.id;
+    if (_expandedFileId == fileId) {
+      setState(() => _expandedFileId = null);
+      return;
+    }
+
+    setState(() {
+      _expandedFileId = fileId;
+      _errorFileId = null;
+      _fileError = null;
+    });
+    if (_fileContent.containsKey(fileId)) return;
+
+    setState(() => _loadingFileId = fileId);
+    try {
+      final bytes = await widget.onViewFile(fileId);
+      if (!mounted) return;
+      _fileContent[fileId] = bytes;
+      if (_expandedFileId == fileId) {
+        setState(() => _loadingFileId = null);
+      }
+    } catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _loadingFileId = null;
+        _errorFileId = fileId;
+        _fileError = error.toString();
+      });
+    }
+  }
+
+  Widget _attachments(IncidentLog log) {
+    RecordImage? expandedImage;
+    for (final image in log.images) {
+      if (image.file.id == _expandedFileId) {
+        expandedImage = image;
+        break;
+      }
+    }
+
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(20, 0, 0, 12),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: log.images.map((image) {
+              final selected = image.file.id == _expandedFileId;
+              return Tooltip(
+                message: selected
+                    ? 'Hide attached image'
+                    : 'View attached image',
+                child: ActionChip(
+                  avatar: Icon(
+                    selected ? Icons.expand_less_rounded : Icons.image_outlined,
+                    size: 17,
+                  ),
+                  label: ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 500),
+                    child: Text(
+                      'File #${image.file.id} · ${image.file.filename} · ${image.file.sizeKb} KB',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                  onPressed: () => _toggleImage(image),
+                ),
+              );
+            }).toList(),
+          ),
+          if (expandedImage != null) ...[
+            const SizedBox(height: 10),
+            _imagePreview(expandedImage),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _imagePreview(RecordImage image) {
+    final fileId = image.file.id;
+    if (_loadingFileId == fileId && !_fileContent.containsKey(fileId)) {
+      return const SizedBox(
+        height: 110,
+        child: Center(child: CircularProgressIndicator()),
+      );
+    }
+    if (_errorFileId == fileId) {
+      return Container(
+        width: double.infinity,
+        padding: const EdgeInsets.all(14),
+        decoration: BoxDecoration(
+          color: const Color(0xFFFFF1F0),
+          borderRadius: BorderRadius.circular(10),
+        ),
+        child: Text(
+          _fileError ?? 'Unable to load File #$fileId.',
+          style: const TextStyle(color: Color(0xFFB42318)),
+        ),
+      );
+    }
+
+    final bytes = _fileContent[fileId];
+    if (bytes == null) return const SizedBox.shrink();
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(10),
+      decoration: BoxDecoration(
+        color: const Color(0xFFF5F8FA),
+        border: Border.all(color: const Color(0xFFD7E0E5)),
+        borderRadius: BorderRadius.circular(10),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            'File reference #$fileId',
+            style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w700),
+          ),
+          const SizedBox(height: 8),
+          ClipRRect(
+            borderRadius: BorderRadius.circular(7),
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxHeight: 380),
+              child: Image.memory(
+                bytes,
+                width: double.infinity,
+                fit: BoxFit.contain,
+                errorBuilder: (_, _, _) => const SizedBox(
+                  height: 100,
+                  child: Center(child: Text('Unable to decode this image.')),
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
+    final incident = widget.incident;
     final logs = [...incident.logs]
       ..sort((a, b) => b.createdAt.compareTo(a.createdAt));
     return AlertDialog(
@@ -550,27 +874,7 @@ class _IncidentDetails extends StatelessWidget {
                       remarks: log.remarks,
                       time: formatDateTime(log.createdAt),
                     ),
-                    if (log.images.isNotEmpty)
-                      Padding(
-                        padding: const EdgeInsets.fromLTRB(20, 0, 0, 12),
-                        child: Wrap(
-                          spacing: 8,
-                          runSpacing: 8,
-                          children: log.images
-                              .map(
-                                (image) => Chip(
-                                  avatar: const Icon(
-                                    Icons.image_outlined,
-                                    size: 17,
-                                  ),
-                                  label: Text(
-                                    '${image.file.filename} · ${image.file.sizeKb} KB',
-                                  ),
-                                ),
-                              )
-                              .toList(),
-                        ),
-                      ),
+                    if (log.images.isNotEmpty) _attachments(log),
                   ],
                 ),
               ),
@@ -583,8 +887,13 @@ class _IncidentDetails extends StatelessWidget {
           onPressed: () => Navigator.pop(context),
           child: const Text('Close'),
         ),
+        OutlinedButton.icon(
+          onPressed: widget.onEdit,
+          icon: const Icon(Icons.edit_outlined),
+          label: const Text('Edit incident'),
+        ),
         FilledButton.icon(
-          onPressed: onUpdate,
+          onPressed: widget.onAppendLog,
           icon: const Icon(Icons.add_comment_outlined),
           label: const Text('Append log'),
         ),
