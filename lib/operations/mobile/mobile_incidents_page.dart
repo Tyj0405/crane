@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:image_picker/image_picker.dart';
 
 import '../models.dart';
 import 'mobile_common.dart';
@@ -191,7 +192,20 @@ class _ReportIncidentSheetState extends State<_ReportIncidentSheet> {
   final _description = TextEditingController();
   final _portId = TextEditingController(text: '1');
   final _specificLocationId = TextEditingController();
+  final List<IncidentEvidenceUpload> _evidence = [];
   String _locationType = 'Port only';
+
+  Future<void> _addEvidence(ImageSource source) async {
+    try {
+      final image = await _pickIncidentEvidence(source);
+      if (image != null && mounted) setState(() => _evidence.add(image));
+    } catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text('Unable to add photo: $error')));
+    }
+  }
 
   @override
   void dispose() {
@@ -226,6 +240,7 @@ class _ReportIncidentSheetState extends State<_ReportIncidentSheet> {
         createdBy: 0,
         createdByName: 'Current user',
         createdAt: now,
+        pendingImages: List.unmodifiable(_evidence),
         logs: [
           IncidentLog(
             id: 9000 + widget.nextId,
@@ -304,9 +319,16 @@ class _ReportIncidentSheetState extends State<_ReportIncidentSheet> {
                   : null,
             ),
             const SizedBox(height: 12),
+            _IncidentEvidenceEditor(
+              images: _evidence,
+              onTakePhoto: () => _addEvidence(ImageSource.camera),
+              onChoosePhoto: () => _addEvidence(ImageSource.gallery),
+              onRemove: (index) => setState(() => _evidence.removeAt(index)),
+            ),
+            const SizedBox(height: 10),
             const MobileMockNotice(
               message:
-                  'A submitted incident starts in Open status. Evidence upload stays disabled until the Files API can provide a real file ID.',
+                  'A submitted incident starts in Open status. Photos are optional supporting evidence.',
             ),
             const SizedBox(height: 15),
             SizedBox(
@@ -474,7 +496,20 @@ class _IncidentStatusSheetState extends State<_IncidentStatusSheet> {
   final _form = GlobalKey<FormState>();
   final _description = TextEditingController();
   final _remarks = TextEditingController();
+  final List<IncidentEvidenceUpload> _evidence = [];
   late IncidentStatus _status = widget.incident.currentStatus;
+
+  Future<void> _addEvidence(ImageSource source) async {
+    try {
+      final image = await _pickIncidentEvidence(source);
+      if (image != null && mounted) setState(() => _evidence.add(image));
+    } catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text('Unable to add photo: $error')));
+    }
+  }
 
   @override
   void dispose() {
@@ -493,6 +528,7 @@ class _IncidentStatusSheetState extends State<_IncidentStatusSheet> {
         description: _description.text.trim(),
         remarks: _remarks.text.trim().isEmpty ? null : _remarks.text.trim(),
         createdAt: DateTime.now(),
+        pendingImages: List.unmodifiable(_evidence),
       ),
     );
   }
@@ -553,9 +589,11 @@ class _IncidentStatusSheetState extends State<_IncidentStatusSheet> {
               ),
             ),
             const SizedBox(height: 12),
-            const Text(
-              'Evidence upload is disabled until the Files API is connected.',
-              style: TextStyle(color: Color(0xFF6F7F8B), fontSize: 10),
+            _IncidentEvidenceEditor(
+              images: _evidence,
+              onTakePhoto: () => _addEvidence(ImageSource.camera),
+              onChoosePhoto: () => _addEvidence(ImageSource.gallery),
+              onRemove: (index) => setState(() => _evidence.removeAt(index)),
             ),
             const SizedBox(height: 15),
             SizedBox(
@@ -570,6 +608,120 @@ class _IncidentStatusSheetState extends State<_IncidentStatusSheet> {
         ),
       ),
     ),
+  );
+}
+
+final ImagePicker _incidentImagePicker = ImagePicker();
+
+Future<IncidentEvidenceUpload?> _pickIncidentEvidence(
+  ImageSource source,
+) async {
+  final file = await _incidentImagePicker.pickImage(
+    source: source,
+    imageQuality: 85,
+    maxWidth: 2048,
+  );
+  if (file == null) return null;
+  return IncidentEvidenceUpload(
+    filename: file.name,
+    mimetype: file.mimeType ?? _imageMimeType(file.name),
+    bytes: await file.readAsBytes(),
+  );
+}
+
+String _imageMimeType(String filename) {
+  final lower = filename.toLowerCase();
+  if (lower.endsWith('.png')) return 'image/png';
+  if (lower.endsWith('.webp')) return 'image/webp';
+  if (lower.endsWith('.heic') || lower.endsWith('.heif')) return 'image/heic';
+  return 'image/jpeg';
+}
+
+class _IncidentEvidenceEditor extends StatelessWidget {
+  const _IncidentEvidenceEditor({
+    required this.images,
+    required this.onTakePhoto,
+    required this.onChoosePhoto,
+    required this.onRemove,
+  });
+
+  final List<IncidentEvidenceUpload> images;
+  final VoidCallback onTakePhoto;
+  final VoidCallback onChoosePhoto;
+  final ValueChanged<int> onRemove;
+
+  @override
+  Widget build(BuildContext context) => Column(
+    crossAxisAlignment: CrossAxisAlignment.start,
+    children: [
+      const Text(
+        'Supporting evidence (optional)',
+        style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700),
+      ),
+      const SizedBox(height: 8),
+      Wrap(
+        spacing: 8,
+        runSpacing: 8,
+        children: [
+          OutlinedButton.icon(
+            onPressed: onTakePhoto,
+            icon: const Icon(Icons.camera_alt_outlined),
+            label: const Text('Take photo'),
+          ),
+          OutlinedButton.icon(
+            onPressed: onChoosePhoto,
+            icon: const Icon(Icons.photo_library_outlined),
+            label: const Text('Choose photo'),
+          ),
+        ],
+      ),
+      if (images.isNotEmpty) ...[
+        const SizedBox(height: 10),
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          children: List.generate(images.length, (index) {
+            final image = images[index];
+            return Stack(
+              clipBehavior: Clip.none,
+              children: [
+                ClipRRect(
+                  borderRadius: BorderRadius.circular(10),
+                  child: Image.memory(
+                    image.bytes,
+                    width: 76,
+                    height: 76,
+                    fit: BoxFit.cover,
+                    errorBuilder: (_, _, _) => Container(
+                      width: 76,
+                      height: 76,
+                      color: const Color(0xFFE8EEF1),
+                      alignment: Alignment.center,
+                      child: const Icon(Icons.broken_image_outlined),
+                    ),
+                  ),
+                ),
+                Positioned(
+                  right: -7,
+                  top: -7,
+                  child: IconButton.filled(
+                    visualDensity: VisualDensity.compact,
+                    constraints: const BoxConstraints.tightFor(
+                      width: 28,
+                      height: 28,
+                    ),
+                    padding: EdgeInsets.zero,
+                    onPressed: () => onRemove(index),
+                    icon: const Icon(Icons.close_rounded, size: 16),
+                    tooltip: 'Remove photo',
+                  ),
+                ),
+              ],
+            );
+          }),
+        ),
+      ],
+    ],
   );
 }
 
