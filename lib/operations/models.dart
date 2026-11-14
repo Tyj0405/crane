@@ -73,15 +73,23 @@ class Incident {
     required this.createdByName,
     required this.createdAt,
     required this.logs,
+    this.berthId,
     this.berthName,
+    this.wharfId,
     this.wharfName,
+    this.terminalId,
     this.terminalName,
+    this.latestStatus,
+    this.serverEvidenceCount,
   });
 
   final int id;
   final String description;
+  final int? berthId;
   final String? berthName;
+  final int? wharfId;
   final String? wharfName;
+  final int? terminalId;
   final String? terminalName;
   final int portId;
   final String portName;
@@ -89,21 +97,40 @@ class Incident {
   final String createdByName;
   final DateTime createdAt;
   final List<IncidentLog> logs;
+  final IncidentStatus? latestStatus;
+  final int? serverEvidenceCount;
 
   // incidents has no status column; the newest incident_logs row is current.
-  IncidentLog get currentLog => logs.reduce(
-    (latest, candidate) =>
-        candidate.createdAt.isAfter(latest.createdAt) ? candidate : latest,
-  );
+  IncidentLog get currentLog => logs.isEmpty
+      ? IncidentLog(
+          id: 0,
+          status: latestStatus ?? IncidentStatus.open,
+          description: 'No incident log is available.',
+          createdAt: createdAt,
+        )
+      : logs.reduce(
+          (latest, candidate) => candidate.createdAt.isAfter(latest.createdAt)
+              ? candidate
+              : latest,
+        );
 
-  IncidentStatus get currentStatus => currentLog.status;
+  IncidentStatus get currentStatus => latestStatus ?? currentLog.status;
+  int get evidenceCount =>
+      serverEvidenceCount ?? logs.expand((log) => log.images).length;
   String get location => berthName ?? wharfName ?? terminalName ?? portName;
 
-  Incident copyWith({List<IncidentLog>? logs}) => Incident(
+  Incident copyWith({
+    List<IncidentLog>? logs,
+    IncidentStatus? latestStatus,
+    int? serverEvidenceCount,
+  }) => Incident(
     id: id,
     description: description,
+    berthId: berthId,
     berthName: berthName,
+    wharfId: wharfId,
     wharfName: wharfName,
+    terminalId: terminalId,
     terminalName: terminalName,
     portId: portId,
     portName: portName,
@@ -111,6 +138,8 @@ class Incident {
     createdByName: createdByName,
     createdAt: createdAt,
     logs: logs ?? this.logs,
+    latestStatus: latestStatus ?? this.latestStatus,
+    serverEvidenceCount: serverEvidenceCount ?? this.serverEvidenceCount,
   );
 }
 
@@ -187,21 +216,22 @@ class PortTask {
 
   TaskStatus get currentStatus => currentLog.status;
 
-  PortTask copyWith({List<TaskLog>? logs}) => PortTask(
-    id: id,
-    userId: userId,
-    assigneeName: assigneeName,
-    portId: portId,
-    portName: portName,
-    name: name,
-    description: description,
-    startAt: startAt,
-    endAt: endAt,
-    createdBy: createdBy,
-    createdByName: createdByName,
-    createdAt: createdAt,
-    logs: logs ?? this.logs,
-  );
+  PortTask copyWith({int? userId, String? assigneeName, List<TaskLog>? logs}) =>
+      PortTask(
+        id: id,
+        userId: userId ?? this.userId,
+        assigneeName: assigneeName ?? this.assigneeName,
+        portId: portId,
+        portName: portName,
+        name: name,
+        description: description,
+        startAt: startAt,
+        endAt: endAt,
+        createdBy: createdBy,
+        createdByName: createdByName,
+        createdAt: createdAt,
+        logs: logs ?? this.logs,
+      );
 }
 
 class Cargo {

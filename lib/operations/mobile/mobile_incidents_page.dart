@@ -23,9 +23,8 @@ class MobileIncidentsPage extends StatefulWidget {
 
 class _MobileIncidentsPageState extends State<MobileIncidentsPage> {
   List<Incident> get _incidents {
-    final result = widget.incidents
-        .where((item) => item.createdBy == widget.staffId)
-        .toList();
+    // Visibility is enforced by the backend using the authenticated user.
+    final result = [...widget.incidents];
     return result..sort((a, b) => b.createdAt.compareTo(a.createdAt));
   }
 
@@ -44,9 +43,7 @@ class _MobileIncidentsPageState extends State<MobileIncidentsPage> {
     widget.onCreate(incident);
     if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(
-        content: Text('Incident submitted locally in Open status.'),
-      ),
+      const SnackBar(content: Text('Incident submission sent to Harbour.')),
     );
   }
 
@@ -192,30 +189,42 @@ class _ReportIncidentSheet extends StatefulWidget {
 class _ReportIncidentSheetState extends State<_ReportIncidentSheet> {
   final _form = GlobalKey<FormState>();
   final _description = TextEditingController();
-  String _location = 'Berth A1';
-  bool _includeEvidence = false;
+  final _portId = TextEditingController(text: '1');
+  final _specificLocationId = TextEditingController();
+  String _locationType = 'Port only';
 
   @override
   void dispose() {
     _description.dispose();
+    _portId.dispose();
+    _specificLocationId.dispose();
     super.dispose();
   }
 
   void _submit() {
     if (!_form.currentState!.validate()) return;
     final now = DateTime.now();
+    final portId = int.parse(_portId.text);
+    final specificId = _locationType == 'Port only'
+        ? null
+        : int.parse(_specificLocationId.text);
     Navigator.pop(
       context,
       Incident(
         id: widget.nextId,
         description: _description.text.trim(),
-        berthName: _location.startsWith('Berth') ? _location : null,
-        wharfName: _location.startsWith('Wharf') ? _location : null,
-        terminalName: _location.startsWith('Terminal') ? _location : null,
-        portId: 1,
-        portName: 'Port Klang',
-        createdBy: 201,
-        createdByName: 'Nur Aisyah',
+        berthId: _locationType == 'Berth' ? specificId : null,
+        berthName: _locationType == 'Berth' ? 'Berth #$specificId' : null,
+        wharfId: _locationType == 'Wharf' ? specificId : null,
+        wharfName: _locationType == 'Wharf' ? 'Wharf #$specificId' : null,
+        terminalId: _locationType == 'Terminal' ? specificId : null,
+        terminalName: _locationType == 'Terminal'
+            ? 'Terminal #$specificId'
+            : null,
+        portId: portId,
+        portName: 'Port #$portId',
+        createdBy: 0,
+        createdByName: 'Current user',
         createdAt: now,
         logs: [
           IncidentLog(
@@ -223,22 +232,6 @@ class _ReportIncidentSheetState extends State<_ReportIncidentSheet> {
             status: IncidentStatus.open,
             description: 'Incident submitted by port staff.',
             createdAt: now,
-            images: _includeEvidence
-                ? [
-                    RecordImage(
-                      file: SchemaFile(
-                        id: 40000 + widget.nextId,
-                        filename: 'mobile_incident_${widget.nextId}.jpg',
-                        url:
-                            'mock://files/mobile_incident_${widget.nextId}.jpg',
-                        sizeKb: 580,
-                        mimetype: 'image/jpeg',
-                        uploaderId: 201,
-                      ),
-                      remarks: 'Mock field photo.',
-                    ),
-                  ]
-                : const [],
           ),
         ],
       ),
@@ -269,27 +262,35 @@ class _ReportIncidentSheetState extends State<_ReportIncidentSheet> {
               style: TextStyle(color: Color(0xFF6F7F8B), fontSize: 11),
             ),
             const SizedBox(height: 14),
-            const MobileMockNotice(
-              message: 'The supplied incidents table has no incident_type or related_cargo field, so this schema-aligned form stores description and port location only.',
+            TextFormField(
+              controller: _portId,
+              keyboardType: TextInputType.number,
+              decoration: const InputDecoration(labelText: 'Port ID'),
+              validator: _positiveId,
             ),
-            const SizedBox(height: 13),
+            const SizedBox(height: 12),
             DropdownButtonFormField<String>(
-              initialValue: _location,
-              decoration: const InputDecoration(labelText: 'Port / location'),
+              initialValue: _locationType,
+              decoration: const InputDecoration(
+                labelText: 'Specific location (optional)',
+              ),
               items: const [
-                DropdownMenuItem(value: 'Berth A1', child: Text('Berth A1')),
-                DropdownMenuItem(value: 'Berth B2', child: Text('Berth B2')),
-                DropdownMenuItem(
-                  value: 'Wharf North',
-                  child: Text('Wharf North'),
-                ),
-                DropdownMenuItem(
-                  value: 'Terminal 1',
-                  child: Text('Terminal 1'),
-                ),
+                DropdownMenuItem(value: 'Port only', child: Text('Port only')),
+                DropdownMenuItem(value: 'Berth', child: Text('Berth')),
+                DropdownMenuItem(value: 'Wharf', child: Text('Wharf')),
+                DropdownMenuItem(value: 'Terminal', child: Text('Terminal')),
               ],
-              onChanged: (value) => setState(() => _location = value!),
+              onChanged: (value) => setState(() => _locationType = value!),
             ),
+            if (_locationType != 'Port only') ...[
+              const SizedBox(height: 12),
+              TextFormField(
+                controller: _specificLocationId,
+                keyboardType: TextInputType.number,
+                decoration: InputDecoration(labelText: '$_locationType ID'),
+                validator: _positiveId,
+              ),
+            ],
             const SizedBox(height: 12),
             TextFormField(
               controller: _description,
@@ -303,14 +304,9 @@ class _ReportIncidentSheetState extends State<_ReportIncidentSheet> {
                   : null,
             ),
             const SizedBox(height: 12),
-            MobileEvidencePlaceholder(
-              selected: _includeEvidence,
-              onChanged: (value) => setState(() => _includeEvidence = value),
-              tableLabel: 'incident_log_images',
-            ),
-            const SizedBox(height: 12),
             const MobileMockNotice(
-              message: 'A submitted incident starts in Open status. The selected photo is mock data until the files API is connected.',
+              message:
+                  'A submitted incident starts in Open status. Evidence upload stays disabled until the Files API can provide a real file ID.',
             ),
             const SizedBox(height: 15),
             SizedBox(
@@ -479,7 +475,6 @@ class _IncidentStatusSheetState extends State<_IncidentStatusSheet> {
   final _description = TextEditingController();
   final _remarks = TextEditingController();
   late IncidentStatus _status = widget.incident.currentStatus;
-  bool _includeEvidence = false;
 
   @override
   void dispose() {
@@ -498,22 +493,6 @@ class _IncidentStatusSheetState extends State<_IncidentStatusSheet> {
         description: _description.text.trim(),
         remarks: _remarks.text.trim().isEmpty ? null : _remarks.text.trim(),
         createdAt: DateTime.now(),
-        images: _includeEvidence
-            ? [
-                RecordImage(
-                  file: SchemaFile(
-                    id: 50000 + widget.nextId,
-                    filename: 'mobile_incident_log_${widget.nextId}.jpg',
-                    url:
-                        'mock://files/mobile_incident_log_${widget.nextId}.jpg',
-                    sizeKb: 610,
-                    mimetype: 'image/jpeg',
-                    uploaderId: 201,
-                  ),
-                  remarks: 'Mock incident status evidence.',
-                ),
-              ]
-            : const [],
       ),
     );
   }
@@ -574,10 +553,9 @@ class _IncidentStatusSheetState extends State<_IncidentStatusSheet> {
               ),
             ),
             const SizedBox(height: 12),
-            MobileEvidencePlaceholder(
-              selected: _includeEvidence,
-              onChanged: (value) => setState(() => _includeEvidence = value),
-              tableLabel: 'incident_log_images',
+            const Text(
+              'Evidence upload is disabled until the Files API is connected.',
+              style: TextStyle(color: Color(0xFF6F7F8B), fontSize: 10),
             ),
             const SizedBox(height: 15),
             SizedBox(
@@ -593,4 +571,9 @@ class _IncidentStatusSheetState extends State<_IncidentStatusSheet> {
       ),
     ),
   );
+}
+
+String? _positiveId(String? value) {
+  final id = int.tryParse(value ?? '');
+  return id == null || id <= 0 ? 'Enter a positive numeric ID.' : null;
 }

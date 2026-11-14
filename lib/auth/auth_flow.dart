@@ -1,5 +1,9 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+
+import '../api/harbour_api.dart';
 
 const _navy = Color(0xFF082A3A);
 const _navyDeep = Color(0xFF051E2B);
@@ -15,11 +19,13 @@ enum _TwoFactorMethod { email, authenticator }
 class HarbourAuthScope extends InheritedWidget {
   const HarbourAuthScope({
     required this.logout,
+    required this.api,
     required super.child,
     super.key,
   });
 
   final VoidCallback logout;
+  final HarbourGateway api;
 
   static HarbourAuthScope? maybeOf(BuildContext context) =>
       context.dependOnInheritedWidgetOfExactType<HarbourAuthScope>();
@@ -28,14 +34,11 @@ class HarbourAuthScope extends InheritedWidget {
   bool updateShouldNotify(HarbourAuthScope oldWidget) => false;
 }
 
-/// UI-only authentication flow.
-///
-/// It mirrors LoginRequest, SendEmailCodeRequest and EmailCodeLogin from the
-/// Auth proto, but intentionally does not claim to be connected to a backend.
 class HarbourAuthGate extends StatefulWidget {
-  const HarbourAuthGate({required this.child, super.key});
+  const HarbourAuthGate({required this.child, this.gatewayFactory, super.key});
 
   final Widget child;
+  final HarbourGatewayFactory? gatewayFactory;
 
   @override
   State<HarbourAuthGate> createState() => _HarbourAuthGateState();
@@ -55,6 +58,8 @@ class _HarbourAuthGateState extends State<HarbourAuthGate> {
   bool _obscurePassword = true;
   bool _busy = false;
   bool _authenticated = false;
+  String? _errorMessage;
+  HarbourGateway? _api;
 
   @override
   void dispose() {
@@ -84,28 +89,75 @@ class _HarbourAuthGateState extends State<HarbourAuthGate> {
     }
     if (!(_credentialsKey.currentState?.validate() ?? false)) return;
 
-    setState(() => _busy = true);
-    await Future<void>.delayed(const Duration(milliseconds: 450));
-    if (!mounted) return;
     setState(() {
-      _busy = false;
-      _step = _AuthStep.emailCode;
-      _twoFactorMethod = _TwoFactorMethod.email;
-      _codeController.clear();
+      _busy = true;
+      _errorMessage = null;
     });
+    try {
+      final factory = widget.gatewayFactory ?? HarbourApi.new;
+      final api = factory(_serverAddress!);
+      final result = await api.login(
+        tenantId: _tenantController.text.trim(),
+        username: _emailController.text.trim(),
+        password: _passwordController.text,
+      );
+      if (!mounted) return;
+      _api = api;
+      if (result.requiresTwoFactor) {
+        await api.sendEmailCode(_emailController.text.trim());
+        if (!mounted) return;
+        setState(() {
+          _busy = false;
+          _step = _AuthStep.emailCode;
+          _twoFactorMethod = _TwoFactorMethod.email;
+          _codeController.clear();
+        });
+      } else {
+        setState(() {
+          _busy = false;
+          _authenticated = true;
+        });
+      }
+    } catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _busy = false;
+        _errorMessage = HarbourApiException.from(error).message;
+      });
+    }
   }
 
   Future<void> _verifyCode() async {
     FocusScope.of(context).unfocus();
     if (!(_codeKey.currentState?.validate() ?? false)) return;
 
-    setState(() => _busy = true);
-    await Future<void>.delayed(const Duration(milliseconds: 400));
-    if (!mounted) return;
+    final api = _api;
+    if (api == null) return;
     setState(() {
-      _busy = false;
-      _authenticated = true;
+      _busy = true;
+      _errorMessage = null;
     });
+    try {
+      if (_twoFactorMethod == _TwoFactorMethod.email) {
+        await api.submitEmailCode(
+          email: _emailController.text.trim(),
+          code: _codeController.text,
+        );
+      } else {
+        await api.submitAuthenticatorCode(_codeController.text);
+      }
+      if (!mounted) return;
+      setState(() {
+        _busy = false;
+        _authenticated = true;
+      });
+    } catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _busy = false;
+        _errorMessage = HarbourApiException.from(error).message;
+      });
+    }
   }
 
   void _backToCredentials() {
@@ -113,16 +165,37 @@ class _HarbourAuthGateState extends State<HarbourAuthGate> {
     setState(() {
       _step = _AuthStep.credentials;
       _codeController.clear();
+      _errorMessage = null;
     });
   }
 
-  void _resendCode() {
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text('A new code was sent to ${_emailController.text}.')),
-    );
+  Future<void> _resendCode() async {
+    final api = _api;
+    if (api == null || _busy) return;
+    setState(() {
+      _busy = true;
+      _errorMessage = null;
+    });
+    try {
+      await api.sendEmailCode(_emailController.text.trim());
+      if (!mounted) return;
+      setState(() => _busy = false);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('A new code was sent to ${_emailController.text}.'),
+        ),
+      );
+    } catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _busy = false;
+        _errorMessage = HarbourApiException.from(error).message;
+      });
+    }
   }
 
   void _logout() {
+    final api = _api;
     _passwordController.clear();
     _codeController.clear();
     setState(() {
@@ -130,7 +203,10 @@ class _HarbourAuthGateState extends State<HarbourAuthGate> {
       _busy = false;
       _step = _AuthStep.credentials;
       _twoFactorMethod = _TwoFactorMethod.email;
+      _errorMessage = null;
+      _api = null;
     });
+    if (api != null) unawaited(api.logout());
   }
 
   Future<void> _selectTwoFactorMethod() async {
@@ -140,21 +216,24 @@ class _HarbourAuthGateState extends State<HarbourAuthGate> {
       isScrollControlled: true,
       backgroundColor: Colors.transparent,
       constraints: const BoxConstraints(maxWidth: 640),
-      builder: (context) => _TwoFactorMethodSheet(
-        selectedMethod: _twoFactorMethod,
-      ),
+      builder: (context) =>
+          _TwoFactorMethodSheet(selectedMethod: _twoFactorMethod),
     );
     if (selected == null || !mounted) return;
     setState(() {
       _twoFactorMethod = selected;
       _codeController.clear();
+      _errorMessage = null;
     });
+    if (selected == _TwoFactorMethod.email) {
+      await _resendCode();
+    }
   }
 
   @override
   Widget build(BuildContext context) {
     if (_authenticated) {
-      return HarbourAuthScope(logout: _logout, child: widget.child);
+      return HarbourAuthScope(logout: _logout, api: _api!, child: widget.child);
     }
 
     return Scaffold(
@@ -183,12 +262,8 @@ class _HarbourAuthGateState extends State<HarbourAuthGate> {
                     child: ConstrainedBox(
                       constraints: const BoxConstraints(maxWidth: 1120),
                       child: desktop
-                          ? _DesktopAuthCard(
-                              form: _formContent(desktop: true),
-                            )
-                          : _MobileAuthCard(
-                              form: _formContent(desktop: false),
-                            ),
+                          ? _DesktopAuthCard(form: _formContent(desktop: true))
+                          : _MobileAuthCard(form: _formContent(desktop: false)),
                     ),
                   ),
                 ),
@@ -200,38 +275,76 @@ class _HarbourAuthGateState extends State<HarbourAuthGate> {
     );
   }
 
-  Widget _formContent({required bool desktop}) => AnimatedSwitcher(
-    duration: const Duration(milliseconds: 220),
-    child: _step == _AuthStep.credentials
-        ? _CredentialsForm(
-            key: const ValueKey('credentials-step'),
-            formKey: _credentialsKey,
-            tenantController: _tenantController,
-            emailController: _emailController,
-            passwordController: _passwordController,
-            serverAddress: _serverAddress,
-            obscurePassword: _obscurePassword,
-            busy: _busy,
-            onChooseServer: _chooseServer,
-            onTogglePassword: () => setState(
-              () => _obscurePassword = !_obscurePassword,
-            ),
-            onSubmit: _submitCredentials,
-          )
-        : _TwoFactorForm(
-            key: const ValueKey('two-factor-step'),
-            formKey: _codeKey,
-            codeController: _codeController,
-            method: _twoFactorMethod,
-            email: _emailController.text.trim(),
-            tenant: _tenantController.text.trim(),
-            server: _serverAddress!,
-            busy: _busy,
-            onBack: _backToCredentials,
-            onResend: _resendCode,
-            onSelectMethod: _selectTwoFactorMethod,
-            onVerify: _verifyCode,
+  Widget _formContent({required bool desktop}) => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    mainAxisSize: MainAxisSize.min,
+    children: [
+      if (_errorMessage case final String message) ...[
+        _AuthError(message: message),
+        const SizedBox(height: 16),
+      ],
+      AnimatedSwitcher(
+        duration: const Duration(milliseconds: 220),
+        child: _step == _AuthStep.credentials
+            ? _CredentialsForm(
+                key: const ValueKey('credentials-step'),
+                formKey: _credentialsKey,
+                tenantController: _tenantController,
+                emailController: _emailController,
+                passwordController: _passwordController,
+                serverAddress: _serverAddress,
+                obscurePassword: _obscurePassword,
+                busy: _busy,
+                onChooseServer: _chooseServer,
+                onTogglePassword: () =>
+                    setState(() => _obscurePassword = !_obscurePassword),
+                onSubmit: _submitCredentials,
+              )
+            : _TwoFactorForm(
+                key: const ValueKey('two-factor-step'),
+                formKey: _codeKey,
+                codeController: _codeController,
+                method: _twoFactorMethod,
+                email: _emailController.text.trim(),
+                tenant: _tenantController.text.trim(),
+                server: _serverAddress!,
+                busy: _busy,
+                onBack: _backToCredentials,
+                onResend: () => unawaited(_resendCode()),
+                onSelectMethod: _selectTwoFactorMethod,
+                onVerify: _verifyCode,
+              ),
+      ),
+    ],
+  );
+}
+
+class _AuthError extends StatelessWidget {
+  const _AuthError({required this.message});
+
+  final String message;
+
+  @override
+  Widget build(BuildContext context) => Container(
+    padding: const EdgeInsets.all(13),
+    decoration: BoxDecoration(
+      color: const Color(0xFFFFF1F0),
+      borderRadius: BorderRadius.circular(12),
+      border: Border.all(color: const Color(0xFFFFC9C5)),
+    ),
+    child: Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const Icon(Icons.error_outline_rounded, color: Color(0xFFB42318)),
+        const SizedBox(width: 9),
+        Expanded(
+          child: Text(
+            message,
+            style: const TextStyle(color: Color(0xFF8F1D18), fontSize: 12),
           ),
+        ),
+      ],
+    ),
   );
 }
 
@@ -376,7 +489,11 @@ class _BrandPanel extends StatelessWidget {
               const Spacer(),
               const Row(
                 children: [
-                  Icon(Icons.lock_outline_rounded, size: 16, color: _tealBright),
+                  Icon(
+                    Icons.lock_outline_rounded,
+                    size: 16,
+                    color: _tealBright,
+                  ),
                   SizedBox(width: 8),
                   Text(
                     'Password + email verification',
@@ -514,10 +631,7 @@ class _CredentialsForm extends StatelessWidget {
             style: TextStyle(color: _muted, fontSize: 14),
           ),
           const SizedBox(height: 28),
-          _ServerTile(
-            serverAddress: serverAddress,
-            onTap: onChooseServer,
-          ),
+          _ServerTile(serverAddress: serverAddress, onTap: onChooseServer),
           const SizedBox(height: 24),
           TextFormField(
             key: const ValueKey('tenant-field'),
@@ -563,21 +677,24 @@ class _CredentialsForm extends StatelessWidget {
             textInputAction: TextInputAction.done,
             autofillHints: const [AutofillHints.password],
             onFieldSubmitted: (_) => onSubmit(),
-            decoration: _fieldDecoration(
-              label: 'Password',
-              hint: 'Enter your password',
-              icon: Icons.lock_outline_rounded,
-            ).copyWith(
-              suffixIcon: IconButton(
-                tooltip: obscurePassword ? 'Show password' : 'Hide password',
-                onPressed: busy ? null : onTogglePassword,
-                icon: Icon(
-                  obscurePassword
-                      ? Icons.visibility_outlined
-                      : Icons.visibility_off_outlined,
+            decoration:
+                _fieldDecoration(
+                  label: 'Password',
+                  hint: 'Enter your password',
+                  icon: Icons.lock_outline_rounded,
+                ).copyWith(
+                  suffixIcon: IconButton(
+                    tooltip: obscurePassword
+                        ? 'Show password'
+                        : 'Hide password',
+                    onPressed: busy ? null : onTogglePassword,
+                    icon: Icon(
+                      obscurePassword
+                          ? Icons.visibility_outlined
+                          : Icons.visibility_off_outlined,
+                    ),
+                  ),
                 ),
-              ),
-            ),
             validator: _required('Enter your password.'),
           ),
           const SizedBox(height: 24),
@@ -704,155 +821,158 @@ class _TwoFactorForm extends StatelessWidget {
     return Form(
       key: formKey,
       child: Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Align(
-          alignment: Alignment.centerLeft,
-          child: IconButton.filledTonal(
-            key: const ValueKey('back-to-login'),
-            tooltip: 'Back to sign in',
-            onPressed: busy ? null : onBack,
-            icon: const Icon(Icons.arrow_back_rounded),
-          ),
-        ),
-        const SizedBox(height: 18),
-        Container(
-          width: 74,
-          height: 74,
-          alignment: Alignment.center,
-          decoration: BoxDecoration(
-            color: const Color(0xFFE4F4F3),
-            borderRadius: BorderRadius.circular(22),
-          ),
-          child: Icon(
-            isEmail
-                ? Icons.mark_email_unread_outlined
-                : Icons.phonelink_lock_outlined,
-            size: 35,
-            color: _teal,
-          ),
-        ),
-        const SizedBox(height: 24),
-        Text(
-          isEmail ? 'Verify your email' : 'Authenticator verification',
-          style: const TextStyle(
-            color: _ink,
-            fontSize: 30,
-            fontWeight: FontWeight.w900,
-            letterSpacing: -0.6,
-          ),
-        ),
-        const SizedBox(height: 10),
-        Text(
-          isEmail
-              ? 'Enter the 6-digit code sent to $email.'
-              : 'Enter the 6-digit code generated by your authenticator app.',
-          style: const TextStyle(color: _muted, height: 1.45),
-        ),
-        const SizedBox(height: 22),
-        Container(
-          padding: const EdgeInsets.all(13),
-          decoration: BoxDecoration(
-            color: const Color(0xFFF6F8FA),
-            borderRadius: BorderRadius.circular(13),
-            border: Border.all(color: const Color(0xFFE1E7EC)),
-          ),
-          child: Row(
-            children: [
-              const Icon(Icons.apartment_outlined, size: 18, color: _teal),
-              const SizedBox(width: 9),
-              Expanded(
-                child: Text(
-                  '$tenant  •  $server',
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                    color: _ink,
-                    fontSize: 12,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-              ),
-            ],
-          ),
-        ),
-        const SizedBox(height: 22),
-        TextFormField(
-          key: const ValueKey('verification-code-field'),
-          controller: codeController,
-          enabled: !busy,
-          autofocus: true,
-          keyboardType: TextInputType.number,
-          textInputAction: TextInputAction.done,
-          maxLength: 6,
-          inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-          onFieldSubmitted: (_) => onVerify(),
-          style: const TextStyle(
-            color: _ink,
-            fontSize: 23,
-            fontWeight: FontWeight.w800,
-            letterSpacing: 8,
-          ),
-          textAlign: TextAlign.center,
-          decoration: const InputDecoration(
-            labelText: 'Verification code',
-            hintText: '000000',
-            counterText: '',
-          ),
-          validator: (value) {
-            if ((value ?? '').length != 6) {
-              return 'Enter the complete 6-digit code.';
-            }
-            return null;
-          },
-        ),
-        if (isEmail) ...[
-          const SizedBox(height: 12),
-          Wrap(
-            crossAxisAlignment: WrapCrossAlignment.center,
-            children: [
-              const Text('Didn’t receive it?', style: TextStyle(color: _muted)),
-              TextButton(
-                key: const ValueKey('resend-code'),
-                onPressed: busy ? null : onResend,
-                child: const Text('Resend code'),
-              ),
-            ],
-          ),
-        ] else
-          const SizedBox(height: 24),
-        const SizedBox(height: 18),
-        FilledButton(
-          key: const ValueKey('verify-code-button'),
-          onPressed: busy ? null : onVerify,
-          style: _primaryButtonStyle(),
-          child: busy
-              ? const _ButtonProgress()
-              : const Text('Verify and continue'),
-        ),
-        const SizedBox(height: 18),
-        const _OrDivider(),
-        const SizedBox(height: 18),
-        OutlinedButton.icon(
-          key: const ValueKey('select-two-factor-method'),
-          onPressed: busy ? null : onSelectMethod,
-          style: OutlinedButton.styleFrom(
-            minimumSize: const Size.fromHeight(50),
-            foregroundColor: _ink,
-            side: const BorderSide(color: Color(0xFFD1DCE2)),
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(13),
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Align(
+            alignment: Alignment.centerLeft,
+            child: IconButton.filledTonal(
+              key: const ValueKey('back-to-login'),
+              tooltip: 'Back to sign in',
+              onPressed: busy ? null : onBack,
+              icon: const Icon(Icons.arrow_back_rounded),
             ),
           ),
-          icon: const Icon(Icons.swap_horiz_rounded, color: _teal),
-          label: const Text(
-            'Select another method',
-            style: TextStyle(fontWeight: FontWeight.w700),
+          const SizedBox(height: 18),
+          Container(
+            width: 74,
+            height: 74,
+            alignment: Alignment.center,
+            decoration: BoxDecoration(
+              color: const Color(0xFFE4F4F3),
+              borderRadius: BorderRadius.circular(22),
+            ),
+            child: Icon(
+              isEmail
+                  ? Icons.mark_email_unread_outlined
+                  : Icons.phonelink_lock_outlined,
+              size: 35,
+              color: _teal,
+            ),
           ),
-        ),
-        const SizedBox(height: 18),
-        const _PrototypeNotice(),
-      ],
-    ),
+          const SizedBox(height: 24),
+          Text(
+            isEmail ? 'Verify your email' : 'Authenticator verification',
+            style: const TextStyle(
+              color: _ink,
+              fontSize: 30,
+              fontWeight: FontWeight.w900,
+              letterSpacing: -0.6,
+            ),
+          ),
+          const SizedBox(height: 10),
+          Text(
+            isEmail
+                ? 'Enter the 6-digit code sent to $email.'
+                : 'Enter the 6-digit code generated by your authenticator app.',
+            style: const TextStyle(color: _muted, height: 1.45),
+          ),
+          const SizedBox(height: 22),
+          Container(
+            padding: const EdgeInsets.all(13),
+            decoration: BoxDecoration(
+              color: const Color(0xFFF6F8FA),
+              borderRadius: BorderRadius.circular(13),
+              border: Border.all(color: const Color(0xFFE1E7EC)),
+            ),
+            child: Row(
+              children: [
+                const Icon(Icons.apartment_outlined, size: 18, color: _teal),
+                const SizedBox(width: 9),
+                Expanded(
+                  child: Text(
+                    '$tenant  •  $server',
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      color: _ink,
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 22),
+          TextFormField(
+            key: const ValueKey('verification-code-field'),
+            controller: codeController,
+            enabled: !busy,
+            autofocus: true,
+            keyboardType: TextInputType.number,
+            textInputAction: TextInputAction.done,
+            maxLength: 6,
+            inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+            onFieldSubmitted: (_) => onVerify(),
+            style: const TextStyle(
+              color: _ink,
+              fontSize: 23,
+              fontWeight: FontWeight.w800,
+              letterSpacing: 8,
+            ),
+            textAlign: TextAlign.center,
+            decoration: const InputDecoration(
+              labelText: 'Verification code',
+              hintText: '000000',
+              counterText: '',
+            ),
+            validator: (value) {
+              if ((value ?? '').length != 6) {
+                return 'Enter the complete 6-digit code.';
+              }
+              return null;
+            },
+          ),
+          if (isEmail) ...[
+            const SizedBox(height: 12),
+            Wrap(
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                const Text(
+                  'Didn’t receive it?',
+                  style: TextStyle(color: _muted),
+                ),
+                TextButton(
+                  key: const ValueKey('resend-code'),
+                  onPressed: busy ? null : onResend,
+                  child: const Text('Resend code'),
+                ),
+              ],
+            ),
+          ] else
+            const SizedBox(height: 24),
+          const SizedBox(height: 18),
+          FilledButton(
+            key: const ValueKey('verify-code-button'),
+            onPressed: busy ? null : onVerify,
+            style: _primaryButtonStyle(),
+            child: busy
+                ? const _ButtonProgress()
+                : const Text('Verify and continue'),
+          ),
+          const SizedBox(height: 18),
+          const _OrDivider(),
+          const SizedBox(height: 18),
+          OutlinedButton.icon(
+            key: const ValueKey('select-two-factor-method'),
+            onPressed: busy ? null : onSelectMethod,
+            style: OutlinedButton.styleFrom(
+              minimumSize: const Size.fromHeight(50),
+              foregroundColor: _ink,
+              side: const BorderSide(color: Color(0xFFD1DCE2)),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(13),
+              ),
+            ),
+            icon: const Icon(Icons.swap_horiz_rounded, color: _teal),
+            label: const Text(
+              'Select another method',
+              style: TextStyle(fontWeight: FontWeight.w700),
+            ),
+          ),
+          const SizedBox(height: 18),
+          const _PrototypeNotice(),
+        ],
+      ),
     );
   }
 }
@@ -936,7 +1056,8 @@ class _TwoFactorMethodSheet extends StatelessWidget {
             key: const ValueKey('method-authenticator'),
             icon: Icons.phonelink_lock_outlined,
             title: 'Authenticator app',
-            description: 'Enter a 6-digit code generated by your authenticator app.',
+            description:
+                'Enter a 6-digit code generated by your authenticator app.',
             selected: selectedMethod == _TwoFactorMethod.authenticator,
             onTap: () =>
                 Navigator.of(context).pop(_TwoFactorMethod.authenticator),
@@ -1023,7 +1144,9 @@ class _TwoFactorMethodOption extends StatelessWidget {
             ),
             const SizedBox(width: 10),
             Icon(
-              selected ? Icons.check_circle_rounded : Icons.chevron_right_rounded,
+              selected
+                  ? Icons.check_circle_rounded
+                  : Icons.chevron_right_rounded,
               color: selected ? _teal : _muted,
             ),
           ],
@@ -1044,7 +1167,7 @@ class _PrototypeNotice extends StatelessWidget {
       SizedBox(width: 7),
       Expanded(
         child: Text(
-          'UI prototype using mock validation. Backend authentication is not connected yet.',
+          'Credentials and verification codes are sent securely to the selected Harbour server.',
           style: TextStyle(color: _muted, fontSize: 11, height: 1.35),
         ),
       ),

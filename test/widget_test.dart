@@ -35,9 +35,12 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('nav-group-activities')));
     await tester.pumpAndSettle();
     expect(find.text('Operational activities'), findsOneWidget);
-    await tester.tap(
-      find.byKey(const ValueKey('nav-group-toggle-activities')),
+    expect(
+      find.byKey(const ValueKey('activities-task-calendar')),
+      findsOneWidget,
     );
+    expect(find.text('Task calendar'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('nav-group-toggle-activities')));
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('nav-incidents')));
     await tester.pumpAndSettle();

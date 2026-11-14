@@ -2,6 +2,26 @@ import 'package:flutter/material.dart';
 
 import '../models.dart';
 import 'common.dart';
+import 'task_calendar_export.dart';
+import 'task_ics.dart';
+
+typedef TaskAssignmentCallback =
+    void Function(Set<int> taskIds, int assignedUserId, String assigneeName);
+
+enum _TaskViewMode { table, calendar }
+
+class _TaskAssigneeOption {
+  const _TaskAssigneeOption(this.id, this.name);
+
+  final int id;
+  final String name;
+}
+
+const _taskAssignees = [
+  _TaskAssigneeOption(201, 'Nur Aisyah'),
+  _TaskAssigneeOption(202, 'Daniel Lee'),
+  _TaskAssigneeOption(203, 'Siti Rahman'),
+];
 
 class TaskPage extends StatefulWidget {
   const TaskPage({
@@ -9,11 +29,13 @@ class TaskPage extends StatefulWidget {
     required this.tasks,
     required this.onCreate,
     required this.onAddLog,
+    required this.onAssign,
   });
 
   final List<PortTask> tasks;
   final ValueChanged<PortTask> onCreate;
   final void Function(PortTask, TaskLog) onAddLog;
+  final TaskAssignmentCallback onAssign;
 
   @override
   State<TaskPage> createState() => _TaskPageState();
@@ -22,6 +44,16 @@ class TaskPage extends StatefulWidget {
 class _TaskPageState extends State<TaskPage> {
   String _query = '';
   TaskStatus? _status;
+  _TaskViewMode _viewMode = _TaskViewMode.table;
+  DateTime _visibleMonth = DateTime(DateTime.now().year, DateTime.now().month);
+  final Set<int> _selectedTaskIds = {};
+
+  @override
+  void didUpdateWidget(covariant TaskPage oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    final availableIds = widget.tasks.map((task) => task.id).toSet();
+    _selectedTaskIds.removeWhere((id) => !availableIds.contains(id));
+  }
 
   List<PortTask> get _filtered {
     final query = _query.toLowerCase().trim();
@@ -32,6 +64,7 @@ class _TaskPageState extends State<TaskPage> {
           task.name.toLowerCase().contains(query) ||
           task.description.toLowerCase().contains(query) ||
           task.assigneeName.toLowerCase().contains(query) ||
+          task.portName.toLowerCase().contains(query) ||
           task.id.toString().contains(query);
       return statusMatch && queryMatch;
     }).toList();
@@ -61,6 +94,60 @@ class _TaskPageState extends State<TaskPage> {
     if (log != null) widget.onAddLog(task, log);
   }
 
+  Future<void> _assignTasks(Iterable<PortTask> tasks) async {
+    final selected = tasks.toList();
+    if (selected.isEmpty) return;
+
+    final choice = await showDialog<_TaskAssigneeOption>(
+      context: context,
+      builder: (_) => _TaskAssignmentDialog(tasks: selected),
+    );
+    if (choice == null) return;
+
+    widget.onAssign(
+      selected.map((task) => task.id).toSet(),
+      choice.id,
+      choice.name,
+    );
+    setState(() => _selectedTaskIds.clear());
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          '${selected.length} task${selected.length == 1 ? '' : 's'} assigned to ${choice.name}.',
+        ),
+      ),
+    );
+  }
+
+  Future<void> _exportCalendar(List<PortTask> tasks) async {
+    if (tasks.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('There are no tasks to export.')),
+      );
+      return;
+    }
+
+    final now = DateTime.now();
+    final filename =
+        'harbour_tasks_${now.year}${now.month.toString().padLeft(2, '0')}${now.day.toString().padLeft(2, '0')}.ics';
+    try {
+      final savedTo = await saveTaskCalendarFile(
+        filename: filename,
+        contents: buildTaskCalendar(tasks),
+      );
+      if (!mounted) return;
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text('Calendar exported to $savedTo')));
+    } on Object catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text('Calendar export failed: $error')));
+    }
+  }
+
   void _details(PortTask task) => showDialog<void>(
     context: context,
     builder: (_) => _TaskDetails(
@@ -69,12 +156,30 @@ class _TaskPageState extends State<TaskPage> {
         Navigator.pop(context);
         _appendLog(task);
       },
+      onAssign: () {
+        Navigator.pop(context);
+        _assignTasks([task]);
+      },
     ),
   );
+
+  void _toggleTask(int taskId, bool selected) {
+    setState(() {
+      if (selected) {
+        _selectedTaskIds.add(taskId);
+      } else {
+        _selectedTaskIds.remove(taskId);
+      }
+    });
+  }
 
   @override
   Widget build(BuildContext context) {
     final items = _filtered;
+    final selectedTasks = widget.tasks
+        .where((task) => _selectedTaskIds.contains(task.id))
+        .toList();
+
     return Column(
       children: [
         Padding(
@@ -92,17 +197,17 @@ class _TaskPageState extends State<TaskPage> {
                     SizedBox(
                       width: constraints.maxWidth < 700
                           ? constraints.maxWidth
-                          : 360,
+                          : 330,
                       child: TextField(
                         onChanged: (value) => setState(() => _query = value),
                         decoration: const InputDecoration(
-                          hintText: 'Search task, description or assignee',
+                          hintText: 'Search task, location or assignee',
                           prefixIcon: Icon(Icons.search_rounded),
                         ),
                       ),
                     ),
                     SizedBox(
-                      width: 190,
+                      width: 180,
                       child: DropdownButtonFormField<TaskStatus?>(
                         initialValue: _status,
                         isExpanded: true,
@@ -124,16 +229,43 @@ class _TaskPageState extends State<TaskPage> {
                         onChanged: (value) => setState(() => _status = value),
                       ),
                     ),
+                    SegmentedButton<_TaskViewMode>(
+                      segments: const [
+                        ButtonSegment(
+                          value: _TaskViewMode.table,
+                          icon: Icon(Icons.table_rows_outlined),
+                          label: Text('Table'),
+                        ),
+                        ButtonSegment(
+                          value: _TaskViewMode.calendar,
+                          icon: Icon(Icons.calendar_month_outlined),
+                          label: Text('Calendar'),
+                        ),
+                      ],
+                      selected: {_viewMode},
+                      onSelectionChanged: (value) =>
+                          setState(() => _viewMode = value.first),
+                    ),
+                    OutlinedButton.icon(
+                      onPressed: selectedTasks.isEmpty
+                          ? null
+                          : () => _assignTasks(selectedTasks),
+                      icon: const Icon(Icons.person_add_alt_1_outlined),
+                      label: Text(
+                        selectedTasks.isEmpty
+                            ? 'Assign selected'
+                            : 'Assign selected (${selectedTasks.length})',
+                      ),
+                    ),
+                    OutlinedButton.icon(
+                      onPressed: () => _exportCalendar(items),
+                      icon: const Icon(Icons.file_download_outlined),
+                      label: const Text('Export ICS'),
+                    ),
                     FilledButton.icon(
                       onPressed: _create,
                       icon: const Icon(Icons.add_task_rounded),
                       label: const Text('Create task'),
-                      style: FilledButton.styleFrom(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 18,
-                          vertical: 16,
-                        ),
-                      ),
                     ),
                   ],
                 ),
@@ -152,8 +284,12 @@ class _TaskPageState extends State<TaskPage> {
                     children: [
                       TableSummary(
                         count: items.length,
-                        label: 'task records',
-                        note: 'Current status = newest task_logs.created_at',
+                        label: _viewMode == _TaskViewMode.table
+                            ? 'task records'
+                            : 'tasks in calendar',
+                        note: selectedTasks.isEmpty
+                            ? 'Current status = newest task_logs.created_at'
+                            : '${selectedTasks.length} selected for assignment',
                       ),
                       Expanded(
                         child: items.isEmpty
@@ -162,10 +298,37 @@ class _TaskPageState extends State<TaskPage> {
                                 title: 'No tasks found',
                                 message: 'Try another search or status filter.',
                               )
+                            : _viewMode == _TaskViewMode.calendar
+                            ? TaskCalendarView(
+                                month: _visibleMonth,
+                                tasks: items,
+                                onTaskSelected: _details,
+                                onPreviousMonth: () => setState(
+                                  () => _visibleMonth = DateTime(
+                                    _visibleMonth.year,
+                                    _visibleMonth.month - 1,
+                                  ),
+                                ),
+                                onNextMonth: () => setState(
+                                  () => _visibleMonth = DateTime(
+                                    _visibleMonth.year,
+                                    _visibleMonth.month + 1,
+                                  ),
+                                ),
+                                onToday: () {
+                                  final now = DateTime.now();
+                                  setState(
+                                    () => _visibleMonth = DateTime(
+                                      now.year,
+                                      now.month,
+                                    ),
+                                  );
+                                },
+                              )
                             : SingleChildScrollView(
                                 child: HorizontalTable(
                                   table: DataTable(
-                                    showCheckboxColumn: false,
+                                    showCheckboxColumn: true,
                                     dataRowMinHeight: 58,
                                     dataRowMaxHeight: 68,
                                     columns: const [
@@ -175,13 +338,19 @@ class _TaskPageState extends State<TaskPage> {
                                       DataColumn(label: Text('START')),
                                       DataColumn(label: Text('DUE')),
                                       DataColumn(label: Text('CURRENT STATUS')),
-                                      DataColumn(label: Text('ACTION')),
+                                      DataColumn(label: Text('ACTIONS')),
                                     ],
                                     rows: items
                                         .map(
                                           (task) => DataRow(
-                                            onSelectChanged: (_) =>
-                                                _details(task),
+                                            selected: _selectedTaskIds.contains(
+                                              task.id,
+                                            ),
+                                            onSelectChanged: (selected) =>
+                                                _toggleTask(
+                                                  task.id,
+                                                  selected ?? false,
+                                                ),
                                             cells: [
                                               DataCell(
                                                 Text(
@@ -194,7 +363,7 @@ class _TaskPageState extends State<TaskPage> {
                                               ),
                                               DataCell(
                                                 SizedBox(
-                                                  width: 240,
+                                                  width: 220,
                                                   child: Column(
                                                     mainAxisAlignment:
                                                         MainAxisAlignment
@@ -250,13 +419,36 @@ class _TaskPageState extends State<TaskPage> {
                                                 ),
                                               ),
                                               DataCell(
-                                                IconButton(
-                                                  tooltip: 'Append status log',
-                                                  onPressed: () =>
-                                                      _appendLog(task),
-                                                  icon: const Icon(
-                                                    Icons.edit_note_rounded,
-                                                  ),
+                                                Wrap(
+                                                  spacing: 2,
+                                                  children: [
+                                                    IconButton(
+                                                      tooltip: 'View details',
+                                                      onPressed: () =>
+                                                          _details(task),
+                                                      icon: const Icon(
+                                                        Icons
+                                                            .visibility_outlined,
+                                                      ),
+                                                    ),
+                                                    IconButton(
+                                                      tooltip: 'Reassign task',
+                                                      onPressed: () =>
+                                                          _assignTasks([task]),
+                                                      icon: const Icon(
+                                                        Icons.person_add_alt,
+                                                      ),
+                                                    ),
+                                                    IconButton(
+                                                      tooltip:
+                                                          'Append status log',
+                                                      onPressed: () =>
+                                                          _appendLog(task),
+                                                      icon: const Icon(
+                                                        Icons.edit_note_rounded,
+                                                      ),
+                                                    ),
+                                                  ],
                                                 ),
                                               ),
                                             ],
@@ -279,6 +471,318 @@ class _TaskPageState extends State<TaskPage> {
   }
 }
 
+class TaskCalendarView extends StatelessWidget {
+  const TaskCalendarView({
+    super.key,
+    required this.month,
+    required this.tasks,
+    required this.onTaskSelected,
+    required this.onPreviousMonth,
+    required this.onNextMonth,
+    required this.onToday,
+  });
+
+  final DateTime month;
+  final List<PortTask> tasks;
+  final ValueChanged<PortTask> onTaskSelected;
+  final VoidCallback onPreviousMonth;
+  final VoidCallback onNextMonth;
+  final VoidCallback onToday;
+
+  static const _monthNames = [
+    'January',
+    'February',
+    'March',
+    'April',
+    'May',
+    'June',
+    'July',
+    'August',
+    'September',
+    'October',
+    'November',
+    'December',
+  ];
+
+  @override
+  Widget build(BuildContext context) {
+    final firstDay = DateTime(month.year, month.month);
+    final gridStart = firstDay.subtract(
+      Duration(days: firstDay.weekday - DateTime.monday),
+    );
+    final today = DateTime.now();
+
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(18, 10, 18, 18),
+      child: Column(
+        children: [
+          Row(
+            children: [
+              IconButton(
+                tooltip: 'Previous month',
+                onPressed: onPreviousMonth,
+                icon: const Icon(Icons.chevron_left_rounded),
+              ),
+              SizedBox(
+                width: 190,
+                child: Text(
+                  '${_monthNames[month.month - 1]} ${month.year}',
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(
+                    fontSize: 17,
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
+              ),
+              IconButton(
+                tooltip: 'Next month',
+                onPressed: onNextMonth,
+                icon: const Icon(Icons.chevron_right_rounded),
+              ),
+              const Spacer(),
+              OutlinedButton.icon(
+                onPressed: onToday,
+                icon: const Icon(Icons.today_outlined, size: 18),
+                label: const Text('Today'),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          const Row(
+            children: [
+              _WeekdayLabel('MON'),
+              _WeekdayLabel('TUE'),
+              _WeekdayLabel('WED'),
+              _WeekdayLabel('THU'),
+              _WeekdayLabel('FRI'),
+              _WeekdayLabel('SAT'),
+              _WeekdayLabel('SUN'),
+            ],
+          ),
+          const SizedBox(height: 6),
+          Expanded(
+            child: LayoutBuilder(
+              builder: (context, constraints) {
+                final cellWidth = constraints.maxWidth / 7;
+                final cellHeight = constraints.maxHeight / 6;
+                final aspectRatio = (cellWidth / cellHeight)
+                    .clamp(0.7, 3.0)
+                    .toDouble();
+                return GridView.builder(
+                  physics: const NeverScrollableScrollPhysics(),
+                  gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                    crossAxisCount: 7,
+                    childAspectRatio: aspectRatio,
+                  ),
+                  itemCount: 42,
+                  itemBuilder: (context, index) {
+                    final day = gridStart.add(Duration(days: index));
+                    final dayTasks = tasks
+                        .where((task) => _sameDay(task.endAt, day))
+                        .toList();
+                    return _TaskCalendarDay(
+                      day: day,
+                      tasks: dayTasks,
+                      inCurrentMonth: day.month == month.month,
+                      isToday: _sameDay(day, today),
+                      onTaskSelected: onTaskSelected,
+                    );
+                  },
+                );
+              },
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _WeekdayLabel extends StatelessWidget {
+  const _WeekdayLabel(this.label);
+
+  final String label;
+
+  @override
+  Widget build(BuildContext context) => Expanded(
+    child: Text(
+      label,
+      textAlign: TextAlign.center,
+      style: const TextStyle(
+        color: Color(0xFF718091),
+        fontSize: 10,
+        fontWeight: FontWeight.w800,
+      ),
+    ),
+  );
+}
+
+class _TaskCalendarDay extends StatelessWidget {
+  const _TaskCalendarDay({
+    required this.day,
+    required this.tasks,
+    required this.inCurrentMonth,
+    required this.isToday,
+    required this.onTaskSelected,
+  });
+
+  final DateTime day;
+  final List<PortTask> tasks;
+  final bool inCurrentMonth;
+  final bool isToday;
+  final ValueChanged<PortTask> onTaskSelected;
+
+  @override
+  Widget build(BuildContext context) => Container(
+    margin: const EdgeInsets.all(2),
+    padding: const EdgeInsets.all(6),
+    decoration: BoxDecoration(
+      color: inCurrentMonth ? Colors.white : const Color(0xFFF7F9FB),
+      borderRadius: BorderRadius.circular(9),
+      border: Border.all(
+        color: isToday ? const Color(0xFF0B8D83) : const Color(0xFFE2E8EF),
+        width: isToday ? 1.5 : 1,
+      ),
+    ),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          '${day.day}',
+          style: TextStyle(
+            color: inCurrentMonth
+                ? const Color(0xFF263747)
+                : const Color(0xFFA7B1BC),
+            fontSize: 11,
+            fontWeight: isToday ? FontWeight.w900 : FontWeight.w600,
+          ),
+        ),
+        const SizedBox(height: 4),
+        ...tasks
+            .take(2)
+            .map(
+              (task) => Padding(
+                padding: const EdgeInsets.only(bottom: 3),
+                child: Material(
+                  color: task.currentStatus.color.withAlpha(28),
+                  borderRadius: BorderRadius.circular(5),
+                  child: InkWell(
+                    onTap: () => onTaskSelected(task),
+                    borderRadius: BorderRadius.circular(5),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 5,
+                        vertical: 3,
+                      ),
+                      child: Row(
+                        children: [
+                          Container(
+                            width: 5,
+                            height: 5,
+                            decoration: BoxDecoration(
+                              color: task.currentStatus.color,
+                              shape: BoxShape.circle,
+                            ),
+                          ),
+                          const SizedBox(width: 4),
+                          Expanded(
+                            child: Text(
+                              task.name,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                color: Color(0xFF344554),
+                                fontSize: 9,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+        if (tasks.length > 2)
+          Text(
+            '+${tasks.length - 2} more',
+            style: const TextStyle(
+              color: Color(0xFF687887),
+              fontSize: 9,
+              fontWeight: FontWeight.w700,
+            ),
+          ),
+      ],
+    ),
+  );
+}
+
+class _TaskAssignmentDialog extends StatefulWidget {
+  const _TaskAssignmentDialog({required this.tasks});
+
+  final List<PortTask> tasks;
+
+  @override
+  State<_TaskAssignmentDialog> createState() => _TaskAssignmentDialogState();
+}
+
+class _TaskAssignmentDialogState extends State<_TaskAssignmentDialog> {
+  late _TaskAssigneeOption _assignee = widget.tasks.length == 1
+      ? _taskAssignees.firstWhere(
+          (option) => option.id == widget.tasks.first.userId,
+          orElse: () => _taskAssignees.first,
+        )
+      : _taskAssignees.first;
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+    title: Text(
+      widget.tasks.length == 1
+          ? 'Reassign task'
+          : 'Assign ${widget.tasks.length} tasks',
+    ),
+    content: SizedBox(
+      width: 480,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const MockOnlyNotice(),
+          const SizedBox(height: 16),
+          Text(
+            widget.tasks.map((task) => 'TSK-${task.id}').join(', '),
+            style: const TextStyle(color: Color(0xFF667685), fontSize: 12),
+          ),
+          const SizedBox(height: 12),
+          DropdownButtonFormField<_TaskAssigneeOption>(
+            initialValue: _assignee,
+            decoration: const InputDecoration(labelText: 'Assign to staff'),
+            items: _taskAssignees
+                .map(
+                  (option) =>
+                      DropdownMenuItem(value: option, child: Text(option.name)),
+                )
+                .toList(),
+            onChanged: (value) => setState(() => _assignee = value!),
+          ),
+        ],
+      ),
+    ),
+    actions: [
+      TextButton(
+        onPressed: () => Navigator.pop(context),
+        child: const Text('Cancel'),
+      ),
+      FilledButton.icon(
+        onPressed: () => Navigator.pop(context, _assignee),
+        icon: const Icon(Icons.assignment_ind_outlined),
+        label: const Text('Save assignment'),
+      ),
+    ],
+  );
+}
+
 class _TaskForm extends StatefulWidget {
   const _TaskForm({required this.nextId});
   final int nextId;
@@ -291,7 +795,7 @@ class _TaskFormState extends State<_TaskForm> {
   final _form = GlobalKey<FormState>();
   final _name = TextEditingController();
   final _description = TextEditingController();
-  String _assignee = 'Nur Aisyah';
+  _TaskAssigneeOption _assignee = _taskAssignees.first;
 
   @override
   void dispose() {
@@ -303,13 +807,12 @@ class _TaskFormState extends State<_TaskForm> {
   void _save() {
     if (!_form.currentState!.validate()) return;
     final now = DateTime.now();
-    const ids = {'Nur Aisyah': 201, 'Daniel Lee': 202, 'Siti Rahman': 203};
     Navigator.pop(
       context,
       PortTask(
         id: widget.nextId,
-        userId: ids[_assignee]!,
-        assigneeName: _assignee,
+        userId: _assignee.id,
+        assigneeName: _assignee.name,
         portId: 1,
         portName: 'Port Klang',
         name: _name.text.trim(),
@@ -361,23 +864,17 @@ class _TaskFormState extends State<_TaskForm> {
                   : null,
             ),
             const SizedBox(height: 14),
-            DropdownButtonFormField<String>(
+            DropdownButtonFormField<_TaskAssigneeOption>(
               initialValue: _assignee,
               decoration: const InputDecoration(labelText: 'Assigned user'),
-              items: const [
-                DropdownMenuItem(
-                  value: 'Nur Aisyah',
-                  child: Text('Nur Aisyah'),
-                ),
-                DropdownMenuItem(
-                  value: 'Daniel Lee',
-                  child: Text('Daniel Lee'),
-                ),
-                DropdownMenuItem(
-                  value: 'Siti Rahman',
-                  child: Text('Siti Rahman'),
-                ),
-              ],
+              items: _taskAssignees
+                  .map(
+                    (option) => DropdownMenuItem(
+                      value: option,
+                      child: Text(option.name),
+                    ),
+                  )
+                  .toList(),
               onChanged: (value) => setState(() => _assignee = value!),
             ),
           ],
@@ -480,9 +977,15 @@ class _TaskLogFormState extends State<_TaskLogForm> {
 }
 
 class _TaskDetails extends StatelessWidget {
-  const _TaskDetails({required this.task, required this.onUpdate});
+  const _TaskDetails({
+    required this.task,
+    required this.onUpdate,
+    required this.onAssign,
+  });
+
   final PortTask task;
   final VoidCallback onUpdate;
+  final VoidCallback onAssign;
 
   @override
   Widget build(BuildContext context) {
@@ -534,6 +1037,11 @@ class _TaskDetails extends StatelessWidget {
           onPressed: () => Navigator.pop(context),
           child: const Text('Close'),
         ),
+        OutlinedButton.icon(
+          onPressed: onAssign,
+          icon: const Icon(Icons.person_add_alt),
+          label: const Text('Reassign'),
+        ),
         FilledButton.icon(
           onPressed: onUpdate,
           icon: const Icon(Icons.add_comment_outlined),
@@ -543,3 +1051,8 @@ class _TaskDetails extends StatelessWidget {
     );
   }
 }
+
+bool _sameDay(DateTime first, DateTime second) =>
+    first.year == second.year &&
+    first.month == second.month &&
+    first.day == second.day;

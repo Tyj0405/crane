@@ -9,11 +9,17 @@ class IncidentPage extends StatefulWidget {
     required this.incidents,
     required this.onCreate,
     required this.onAddLog,
+    this.loading = false,
+    this.errorMessage,
+    this.onRefresh,
   });
 
   final List<Incident> incidents;
   final ValueChanged<Incident> onCreate;
   final void Function(Incident, IncidentLog) onAddLog;
+  final bool loading;
+  final String? errorMessage;
+  final Future<void> Function()? onRefresh;
 
   @override
   State<IncidentPage> createState() => _IncidentPageState();
@@ -77,6 +83,26 @@ class _IncidentPageState extends State<IncidentPage> {
     final items = _filtered;
     return Column(
       children: [
+        if (widget.loading) const LinearProgressIndicator(minHeight: 3),
+        if (widget.errorMessage case final String message)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(24, 16, 24, 0),
+            child: Center(
+              child: SizedBox(
+                width: 1280,
+                child: MaterialBanner(
+                  content: Text(message),
+                  leading: const Icon(Icons.cloud_off_outlined),
+                  actions: [
+                    TextButton(
+                      onPressed: widget.loading ? null : widget.onRefresh,
+                      child: const Text('Retry'),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
         Padding(
           padding: const EdgeInsets.all(24),
           child: Center(
@@ -228,7 +254,7 @@ class _IncidentPageState extends State<IncidentPage> {
                                               ),
                                               DataCell(
                                                 Text(
-                                                  '${incident.logs.expand((log) => log.images).length} image(s)',
+                                                  '${incident.evidenceCount} image(s)',
                                                 ),
                                               ),
                                               DataCell(
@@ -272,54 +298,49 @@ class _IncidentForm extends StatefulWidget {
 class _IncidentFormState extends State<_IncidentForm> {
   final _form = GlobalKey<FormState>();
   final _description = TextEditingController();
-  String _location = 'Berth A1';
-  bool _includeEvidence = false;
+  final _portId = TextEditingController(text: '1');
+  final _specificLocationId = TextEditingController();
+  String _locationType = 'Port only';
 
   @override
   void dispose() {
     _description.dispose();
+    _portId.dispose();
+    _specificLocationId.dispose();
     super.dispose();
   }
 
   void _save() {
     if (!_form.currentState!.validate()) return;
     final now = DateTime.now();
+    final portId = int.parse(_portId.text);
+    final specificId = _locationType == 'Port only'
+        ? null
+        : int.parse(_specificLocationId.text);
     Navigator.pop(
       context,
       Incident(
         id: widget.nextId,
         description: _description.text.trim(),
-        berthName: _location.startsWith('Berth') ? _location : null,
-        wharfName: _location.startsWith('Wharf') ? _location : null,
-        terminalName: _location.startsWith('Terminal') ? _location : null,
-        portId: 1,
-        portName: 'Port Klang',
-        createdBy: 101,
-        createdByName: 'Port Administrator',
+        berthId: _locationType == 'Berth' ? specificId : null,
+        berthName: _locationType == 'Berth' ? 'Berth #$specificId' : null,
+        wharfId: _locationType == 'Wharf' ? specificId : null,
+        wharfName: _locationType == 'Wharf' ? 'Wharf #$specificId' : null,
+        terminalId: _locationType == 'Terminal' ? specificId : null,
+        terminalName: _locationType == 'Terminal'
+            ? 'Terminal #$specificId'
+            : null,
+        portId: portId,
+        portName: 'Port #$portId',
+        createdBy: 0,
+        createdByName: 'Current user',
         createdAt: now,
         logs: [
           IncidentLog(
             id: 9000 + widget.nextId,
             status: IncidentStatus.open,
             description: 'Incident reported',
-            remarks: 'Created from local UI prototype.',
             createdAt: now,
-            images: _includeEvidence
-                ? [
-                    RecordImage(
-                      file: SchemaFile(
-                        id: 20000 + widget.nextId,
-                        filename: 'incident_${widget.nextId}_evidence.jpg',
-                        url:
-                            'mock://files/incident_${widget.nextId}_evidence.jpg',
-                        sizeKb: 640,
-                        mimetype: 'image/jpeg',
-                        uploaderId: 101,
-                      ),
-                      remarks: 'Mock evidence selected in the UI.',
-                    ),
-                  ]
-                : const [],
           ),
         ],
       ),
@@ -336,8 +357,6 @@ class _IncidentFormState extends State<_IncidentForm> {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            const MockOnlyNotice(),
-            const SizedBox(height: 16),
             TextFormField(
               controller: _description,
               maxLines: 4,
@@ -347,34 +366,39 @@ class _IncidentFormState extends State<_IncidentForm> {
                   : null,
             ),
             const SizedBox(height: 14),
-            DropdownButtonFormField<String>(
-              initialValue: _location,
-              decoration: const InputDecoration(labelText: 'Port location'),
-              items: const [
-                DropdownMenuItem(value: 'Berth A1', child: Text('Berth A1')),
-                DropdownMenuItem(value: 'Berth B2', child: Text('Berth B2')),
-                DropdownMenuItem(
-                  value: 'Wharf North',
-                  child: Text('Wharf North'),
-                ),
-                DropdownMenuItem(
-                  value: 'Terminal 1',
-                  child: Text('Terminal 1'),
-                ),
-              ],
-              onChanged: (value) => setState(() => _location = value!),
+            TextFormField(
+              controller: _portId,
+              keyboardType: TextInputType.number,
+              decoration: const InputDecoration(labelText: 'Port ID'),
+              validator: _positiveId,
             ),
-            const SizedBox(height: 10),
-            CheckboxListTile(
-              contentPadding: EdgeInsets.zero,
-              value: _includeEvidence,
-              onChanged: (value) =>
-                  setState(() => _includeEvidence = value ?? false),
-              title: const Text('Attach mock photo evidence'),
-              subtitle: const Text(
-                'Represents files + incident_log_images. No real upload is made.',
+            const SizedBox(height: 14),
+            DropdownButtonFormField<String>(
+              initialValue: _locationType,
+              decoration: const InputDecoration(
+                labelText: 'Specific location (optional)',
               ),
-              controlAffinity: ListTileControlAffinity.leading,
+              items: const [
+                DropdownMenuItem(value: 'Port only', child: Text('Port only')),
+                DropdownMenuItem(value: 'Berth', child: Text('Berth')),
+                DropdownMenuItem(value: 'Wharf', child: Text('Wharf')),
+                DropdownMenuItem(value: 'Terminal', child: Text('Terminal')),
+              ],
+              onChanged: (value) => setState(() => _locationType = value!),
+            ),
+            if (_locationType != 'Port only') ...[
+              const SizedBox(height: 14),
+              TextFormField(
+                controller: _specificLocationId,
+                keyboardType: TextInputType.number,
+                decoration: InputDecoration(labelText: '$_locationType ID'),
+                validator: _positiveId,
+              ),
+            ],
+            const SizedBox(height: 12),
+            const Text(
+              'Photo evidence can be attached after the Files API is connected. No fake file ID will be sent to the server.',
+              style: TextStyle(color: Color(0xFF758391), fontSize: 11),
             ),
           ],
         ),
@@ -385,7 +409,7 @@ class _IncidentFormState extends State<_IncidentForm> {
         onPressed: () => Navigator.pop(context),
         child: const Text('Cancel'),
       ),
-      FilledButton(onPressed: _save, child: const Text('Add locally')),
+      FilledButton(onPressed: _save, child: const Text('Submit incident')),
     ],
   );
 }
@@ -404,7 +428,6 @@ class _IncidentLogFormState extends State<_IncidentLogForm> {
   final _description = TextEditingController();
   final _remarks = TextEditingController();
   late IncidentStatus _status = widget.incident.currentStatus;
-  bool _includeEvidence = false;
 
   @override
   void dispose() {
@@ -423,21 +446,6 @@ class _IncidentLogFormState extends State<_IncidentLogForm> {
         description: _description.text.trim(),
         remarks: _remarks.text.trim().isEmpty ? null : _remarks.text.trim(),
         createdAt: DateTime.now(),
-        images: _includeEvidence
-            ? [
-                RecordImage(
-                  file: SchemaFile(
-                    id: 30000 + widget.nextId,
-                    filename: 'incident_log_${widget.nextId}.jpg',
-                    url: 'mock://files/incident_log_${widget.nextId}.jpg',
-                    sizeKb: 720,
-                    mimetype: 'image/jpeg',
-                    uploaderId: 101,
-                  ),
-                  remarks: 'Mock status-update evidence.',
-                ),
-              ]
-            : const [],
       ),
     );
   }
@@ -452,8 +460,6 @@ class _IncidentLogFormState extends State<_IncidentLogForm> {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            const MockOnlyNotice(),
-            const SizedBox(height: 16),
             DropdownButtonFormField<IncidentStatus>(
               initialValue: _status,
               decoration: const InputDecoration(labelText: 'Status'),
@@ -477,14 +483,10 @@ class _IncidentLogFormState extends State<_IncidentLogForm> {
                 labelText: 'Remarks (optional)',
               ),
             ),
-            CheckboxListTile(
-              contentPadding: EdgeInsets.zero,
-              value: _includeEvidence,
-              onChanged: (value) =>
-                  setState(() => _includeEvidence = value ?? false),
-              title: const Text('Attach mock photo evidence'),
-              subtitle: const Text('Stored through incident_log_images.'),
-              controlAffinity: ListTileControlAffinity.leading,
+            const SizedBox(height: 12),
+            const Text(
+              'Evidence is not included until the Files API can supply a real file ID.',
+              style: TextStyle(color: Color(0xFF758391), fontSize: 11),
             ),
           ],
         ),
@@ -589,4 +591,9 @@ class _IncidentDetails extends StatelessWidget {
       ],
     );
   }
+}
+
+String? _positiveId(String? value) {
+  final id = int.tryParse(value ?? '');
+  return id == null || id <= 0 ? 'Enter a positive numeric ID.' : null;
 }

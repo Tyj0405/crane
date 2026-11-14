@@ -97,6 +97,21 @@ class _OperationsShellState extends State<OperationsShell> {
     });
   }
 
+  void _assignTasks(Set<int> taskIds, int assignedUserId, String assigneeName) {
+    setState(() {
+      _tasks = _tasks
+          .map(
+            (task) => taskIds.contains(task.id)
+                ? task.copyWith(
+                    userId: assignedUserId,
+                    assigneeName: assigneeName,
+                  )
+                : task,
+          )
+          .toList();
+    });
+  }
+
   void _addMovement(CargoMovement movement) {
     setState(() => _movements = [movement, ..._movements]);
   }
@@ -128,6 +143,7 @@ class _OperationsShellState extends State<OperationsShell> {
       tasks: _tasks,
       onCreate: _addTask,
       onAddLog: _addTaskLog,
+      onAssign: _assignTasks,
     ),
     AppSection.cargo => CargoPage(
       cargos: MockData.cargos,
