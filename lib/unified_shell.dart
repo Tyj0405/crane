@@ -1,5 +1,8 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
+import 'api/harbour_api.dart';
 import 'auth/auth_flow.dart';
 import 'control/control_mock_data.dart';
 import 'control/control_models.dart';
@@ -161,6 +164,9 @@ class _UnifiedHarbourShellState extends State<UnifiedHarbourShell> {
   late List<CargoMovement> _movements;
   late List<VesselRecord> _vessels;
   late List<PortEntryRequestRecord> _entryRequests;
+  HarbourGateway? _api;
+  bool _incidentLoading = false;
+  String? _incidentError;
 
   @override
   void initState() {
@@ -175,19 +181,101 @@ class _UnifiedHarbourShellState extends State<UnifiedHarbourShell> {
     _entryRequests = [...ControlMockData.entryRequests];
   }
 
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final api = HarbourAuthScope.maybeOf(context)?.api;
+    if (api == null || identical(api, _api)) return;
+    _api = api;
+    _incidents = [];
+    WidgetsBinding.instance.addPostFrameCallback((_) => _loadIncidents());
+  }
+
   void _select(HarbourSection value) => setState(() => _section = value);
 
   void _addIncident(Incident value) {
-    setState(() => _incidents = [value, ..._incidents]);
+    final api = _api;
+    if (api == null) {
+      setState(() => _incidents = [value, ..._incidents]);
+      return;
+    }
+    unawaited(_createIncident(api, value));
   }
 
   void _addIncidentLog(Incident incident, IncidentLog log) {
+    final api = _api;
+    if (api != null) {
+      unawaited(_appendIncidentLog(api, incident, log));
+      return;
+    }
     final index = _incidents.indexWhere((item) => item.id == incident.id);
     if (index < 0) return;
     setState(() {
       _incidents = [..._incidents]
         ..[index] = incident.copyWith(logs: [...incident.logs, log]);
     });
+  }
+
+  Future<void> _loadIncidents() async {
+    final api = _api;
+    if (api == null || !mounted) return;
+    setState(() {
+      _incidentLoading = true;
+      _incidentError = null;
+    });
+    try {
+      final incidents = await api.incidents.listIncidents();
+      if (!mounted || !identical(api, _api)) return;
+      setState(() {
+        _incidents = incidents;
+        _incidentLoading = false;
+      });
+    } catch (error) {
+      if (!mounted || !identical(api, _api)) return;
+      final message = HarbourApiException.from(error).message;
+      setState(() {
+        _incidentLoading = false;
+        _incidentError = message;
+      });
+      _showMessage(message, error: true);
+    }
+  }
+
+  Future<void> _createIncident(HarbourGateway api, Incident value) async {
+    try {
+      final id = await api.incidents.createIncident(value);
+      await _loadIncidents();
+      if (mounted) _showMessage('Incident INC-$id was created.');
+    } catch (error) {
+      if (mounted) {
+        _showMessage(HarbourApiException.from(error).message, error: true);
+      }
+    }
+  }
+
+  Future<void> _appendIncidentLog(
+    HarbourGateway api,
+    Incident incident,
+    IncidentLog log,
+  ) async {
+    try {
+      await api.incidents.appendIncidentLog(incident, log);
+      await _loadIncidents();
+      if (mounted) _showMessage('INC-${incident.id} status was updated.');
+    } catch (error) {
+      if (mounted) {
+        _showMessage(HarbourApiException.from(error).message, error: true);
+      }
+    }
+  }
+
+  void _showMessage(String message, {bool error = false}) {
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(message),
+        backgroundColor: error ? const Color(0xFFB42318) : null,
+      ),
+    );
   }
 
   void _addTask(PortTask value) {
@@ -449,6 +537,9 @@ class _UnifiedHarbourShellState extends State<UnifiedHarbourShell> {
     ),
     HarbourSection.incidents => IncidentPage(
       incidents: _incidents,
+      loading: _incidentLoading,
+      errorMessage: _incidentError,
+      onRefresh: _loadIncidents,
       onCreate: _addIncident,
       onAddLog: _addIncidentLog,
     ),

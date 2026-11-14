@@ -1,4 +1,6 @@
+import 'package:crane/api/harbour_api.dart';
 import 'package:crane/auth/auth_flow.dart';
+import 'package:crane/operations/models.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -12,8 +14,11 @@ void main() {
     addTearDown(tester.view.resetDevicePixelRatio);
 
     await tester.pumpWidget(
-      const MaterialApp(
-        home: HarbourAuthGate(child: _LogoutTestContent()),
+      MaterialApp(
+        home: HarbourAuthGate(
+          gatewayFactory: _FakeHarbourGateway.new,
+          child: const _LogoutTestContent(),
+        ),
       ),
     );
 
@@ -48,9 +53,7 @@ void main() {
     expect(find.text('Verify your email'), findsOneWidget);
     expect(find.textContaining('staff@westport.test'), findsOneWidget);
 
-    await tester.tap(
-      find.byKey(const ValueKey('select-two-factor-method')),
-    );
+    await tester.tap(find.byKey(const ValueKey('select-two-factor-method')));
     await tester.pumpAndSettle();
     expect(find.text('Select two-step login method'), findsOneWidget);
     expect(find.text('Email'), findsOneWidget);
@@ -76,6 +79,52 @@ void main() {
     expect(find.byKey(const ValueKey('password-field')), findsOneWidget);
     expect(find.text('staff@westport.test'), findsOneWidget);
   });
+}
+
+class _FakeHarbourGateway implements HarbourGateway {
+  _FakeHarbourGateway(this.baseUrl);
+
+  @override
+  final String baseUrl;
+
+  @override
+  final IncidentGateway incidents = _FakeIncidentGateway();
+
+  @override
+  Future<LoginResult> login({
+    required String tenantId,
+    required String username,
+    required String password,
+  }) async => const LoginResult(requiresTwoFactor: true);
+
+  @override
+  Future<void> logout() async {}
+
+  @override
+  Future<void> sendEmailCode(String email) async {}
+
+  @override
+  Future<void> submitAuthenticatorCode(String code) async {}
+
+  @override
+  Future<void> submitEmailCode({
+    required String email,
+    required String code,
+  }) async {}
+}
+
+class _FakeIncidentGateway implements IncidentGateway {
+  @override
+  Future<int> appendIncidentLog(Incident incident, IncidentLog log) async => 1;
+
+  @override
+  Future<int> createIncident(Incident incident) async => 1;
+
+  @override
+  Future<Incident> getIncident(int incidentId) => throw UnimplementedError();
+
+  @override
+  Future<List<Incident>> listIncidents() async => [];
 }
 
 class _LogoutTestContent extends StatelessWidget {
