@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import 'package:flutter/material.dart';
 
 enum IncidentStatus { open, investigating, resolving, resolved, notPlanned }
@@ -45,6 +47,18 @@ class RecordImage {
   final String? remarks;
 }
 
+class IncidentEvidenceUpload {
+  const IncidentEvidenceUpload({
+    required this.filename,
+    required this.mimetype,
+    required this.bytes,
+  });
+
+  final String filename;
+  final String mimetype;
+  final Uint8List bytes;
+}
+
 class IncidentLog {
   const IncidentLog({
     required this.id,
@@ -53,6 +67,7 @@ class IncidentLog {
     required this.createdAt,
     this.remarks,
     this.images = const [],
+    this.pendingImages = const [],
   });
 
   final int id;
@@ -61,6 +76,7 @@ class IncidentLog {
   final String? remarks;
   final DateTime createdAt;
   final List<RecordImage> images;
+  final List<IncidentEvidenceUpload> pendingImages;
 }
 
 class Incident {
@@ -81,6 +97,7 @@ class Incident {
     this.terminalName,
     this.latestStatus,
     this.serverEvidenceCount,
+    this.pendingImages = const [],
   });
 
   final int id;
@@ -99,6 +116,7 @@ class Incident {
   final List<IncidentLog> logs;
   final IncidentStatus? latestStatus;
   final int? serverEvidenceCount;
+  final List<IncidentEvidenceUpload> pendingImages;
 
   // incidents has no status column; the newest incident_logs row is current.
   IncidentLog get currentLog => logs.isEmpty
@@ -140,6 +158,7 @@ class Incident {
     logs: logs ?? this.logs,
     latestStatus: latestStatus ?? this.latestStatus,
     serverEvidenceCount: serverEvidenceCount ?? this.serverEvidenceCount,
+    pendingImages: pendingImages,
   );
 }
 

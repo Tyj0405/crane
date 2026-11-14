@@ -7,10 +7,14 @@ import 'package:fixnum/fixnum.dart' as fixnum;
 import '../gen/harbour/auth/v1/service.connect.client.dart';
 import '../gen/harbour/auth/v1/service.pb.dart' as authv1;
 import '../gen/harbour/auth/v1/two_factor.pb.dart' as authv1;
+import '../gen/harbour/file/v1/service.connect.client.dart';
+import '../gen/harbour/file/v1/service.pb.dart' as filev1;
+import '../gen/harbour/file/v1/upload_file.pb.dart' as filev1;
 import '../gen/harbour/incident/v1/append_incident_log.pb.dart' as incidentv1;
 import '../gen/harbour/incident/v1/create_incident.pb.dart' as incidentv1;
 import '../gen/harbour/incident/v1/service.connect.client.dart';
 import '../gen/harbour/incident/v1/service.pb.dart' as incidentv1;
+import '../gen/harbour/types/v1/file.pb.dart' as typesv1;
 import '../gen/harbour/types/v1/incident.pb.dart' as typesv1;
 import '../gen/harbour/types/v1/pagination.pb.dart' as typesv1;
 import '../operations/models.dart';
@@ -56,7 +60,11 @@ final class HarbourApi implements HarbourGateway {
       interceptors: [_authorizationInterceptor()],
     );
     _authClient = AuthServiceClient(_transport);
-    incidents = ConnectIncidentGateway(IncidentServiceClient(_transport));
+    _fileClient = FileServiceClient(_transport);
+    incidents = ConnectIncidentGateway(
+      IncidentServiceClient(_transport),
+      _fileClient,
+    );
   }
 
   @override
@@ -64,6 +72,7 @@ final class HarbourApi implements HarbourGateway {
 
   late final connect.Transport _transport;
   late final AuthServiceClient _authClient;
+  late final FileServiceClient _fileClient;
 
   String? _accessToken;
   String? _refreshToken;
@@ -168,9 +177,12 @@ final class HarbourApi implements HarbourGateway {
 }
 
 final class ConnectIncidentGateway implements IncidentGateway {
-  ConnectIncidentGateway(this._client);
+  ConnectIncidentGateway(this._client, this._fileClient);
 
   final IncidentServiceClient _client;
+  final FileServiceClient _fileClient;
+
+  static const _uploadChunkSize = 64 * 1024;
 
   @override
   Future<List<Incident>> listIncidents() async {
@@ -209,19 +221,20 @@ final class ConnectIncidentGateway implements IncidentGateway {
 
   @override
   Future<int> createIncident(Incident incident) async {
-    final info = incidentv1.CreateIncident(
-      description: incident.description,
-      portId: fixnum.Int64(incident.portId),
-    );
-    if (incident.berthId case final int id) {
-      info.berthId = fixnum.Int64(id);
-    } else if (incident.wharfId case final int id) {
-      info.wharfId = fixnum.Int64(id);
-    } else if (incident.terminalId case final int id) {
-      info.terminalId = fixnum.Int64(id);
-    }
-
     try {
+      final info = incidentv1.CreateIncident(
+        description: incident.description,
+        portId: fixnum.Int64(incident.portId),
+        images: await _uploadEvidence(incident.pendingImages),
+      );
+      if (incident.berthId case final int id) {
+        info.berthId = fixnum.Int64(id);
+      } else if (incident.wharfId case final int id) {
+        info.wharfId = fixnum.Int64(id);
+      } else if (incident.terminalId case final int id) {
+        info.terminalId = fixnum.Int64(id);
+      }
+
       final response = await _client.createIncident(
         incidentv1.CreateIncidentRequest(info: info),
       );
@@ -241,12 +254,62 @@ final class ConnectIncidentGateway implements IncidentGateway {
             status: _statusToProto(log.status),
             description: log.description,
             remarks: log.remarks,
+            images: await _uploadEvidence(log.pendingImages),
           ),
         ),
       );
       return response.createdId.toInt();
     } catch (error) {
       throw HarbourApiException.from(error);
+    }
+  }
+
+  Future<List<typesv1.ImageEvidenceAttachment>> _uploadEvidence(
+    List<IncidentEvidenceUpload> images,
+  ) async {
+    final attachments = <typesv1.ImageEvidenceAttachment>[];
+    for (final image in images) {
+      final fileId = await _uploadFile(image);
+      attachments.add(
+        typesv1.ImageEvidenceAttachment(fileId: fixnum.Int64(fileId)),
+      );
+    }
+    return attachments;
+  }
+
+  Future<int> _uploadFile(IncidentEvidenceUpload image) async {
+    int? createdId;
+    await for (final response in _fileClient.uploadFile(
+      _uploadRequests(image),
+    )) {
+      if (response.hasCreatedId()) {
+        createdId = response.createdId.toInt();
+      }
+    }
+    if (createdId == null || createdId <= 0) {
+      throw const HarbourApiException(
+        'The server did not return an ID for the uploaded photo.',
+      );
+    }
+    return createdId;
+  }
+
+  Stream<filev1.UploadFileRequest> _uploadRequests(
+    IncidentEvidenceUpload image,
+  ) async* {
+    yield filev1.UploadFileRequest(
+      info: filev1.UploadFileInfo(
+        filename: image.filename,
+        mimetype: image.mimetype,
+      ),
+    );
+    for (
+      var offset = 0;
+      offset < image.bytes.length;
+      offset += _uploadChunkSize
+    ) {
+      final end = (offset + _uploadChunkSize).clamp(0, image.bytes.length);
+      yield filev1.UploadFileRequest(content: image.bytes.sublist(offset, end));
     }
   }
 }
