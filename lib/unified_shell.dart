@@ -154,6 +154,8 @@ class UnifiedHarbourShell extends StatefulWidget {
 }
 
 class _UnifiedHarbourShellState extends State<UnifiedHarbourShell> {
+  static const _incidentPollPeriod = Duration(seconds: 5);
+
   HarbourSection _section = HarbourSection.dashboard;
   int _selectedDashboardId = MockData.userDashboardPreference.dashboardId;
   late List<Incident> _incidents;
@@ -166,7 +168,9 @@ class _UnifiedHarbourShellState extends State<UnifiedHarbourShell> {
   late List<PortEntryRequestRecord> _entryRequests;
   HarbourGateway? _api;
   bool _incidentLoading = false;
+  bool _incidentRequestInFlight = false;
   String? _incidentError;
+  Timer? _incidentPollTimer;
 
   @override
   void initState() {
@@ -188,10 +192,26 @@ class _UnifiedHarbourShellState extends State<UnifiedHarbourShell> {
     if (api == null || identical(api, _api)) return;
     _api = api;
     _incidents = [];
+    _incidentPollTimer?.cancel();
+    _incidentPollTimer = Timer.periodic(
+      _incidentPollPeriod,
+      (_) => unawaited(_loadIncidents(silent: true)),
+    );
     WidgetsBinding.instance.addPostFrameCallback((_) => _loadIncidents());
   }
 
-  void _select(HarbourSection value) => setState(() => _section = value);
+  @override
+  void dispose() {
+    _incidentPollTimer?.cancel();
+    super.dispose();
+  }
+
+  void _select(HarbourSection value) {
+    setState(() => _section = value);
+    if (value == HarbourSection.incidents) {
+      unawaited(_loadIncidents(silent: true));
+    }
+  }
 
   void _addIncident(Incident value) {
     final api = _api;
@@ -216,28 +236,35 @@ class _UnifiedHarbourShellState extends State<UnifiedHarbourShell> {
     });
   }
 
-  Future<void> _loadIncidents() async {
+  Future<void> _loadIncidents({bool silent = false}) async {
     final api = _api;
-    if (api == null || !mounted) return;
-    setState(() {
-      _incidentLoading = true;
-      _incidentError = null;
-    });
+    if (api == null || !mounted || _incidentRequestInFlight) return;
+    _incidentRequestInFlight = true;
+    if (!silent) {
+      setState(() {
+        _incidentLoading = true;
+        _incidentError = null;
+      });
+    }
     try {
       final incidents = await api.incidents.listIncidents();
       if (!mounted || !identical(api, _api)) return;
       setState(() {
         _incidents = incidents;
         _incidentLoading = false;
+        _incidentError = null;
       });
     } catch (error) {
       if (!mounted || !identical(api, _api)) return;
+      if (silent) return;
       final message = HarbourApiException.from(error).message;
       setState(() {
         _incidentLoading = false;
         _incidentError = message;
       });
       _showMessage(message, error: true);
+    } finally {
+      _incidentRequestInFlight = false;
     }
   }
 
