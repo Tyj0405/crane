@@ -162,6 +162,33 @@ class Incident {
   );
 }
 
+enum IncidentLocationType { portOnly, berth, wharf, terminal }
+
+extension IncidentLocationTypeUi on IncidentLocationType {
+  String get label => switch (this) {
+    IncidentLocationType.portOnly => 'Port only',
+    IncidentLocationType.berth => 'Berth',
+    IncidentLocationType.wharf => 'Wharf',
+    IncidentLocationType.terminal => 'Terminal',
+  };
+}
+
+class IncidentEdit {
+  const IncidentEdit({
+    required this.incidentId,
+    required this.description,
+    required this.portId,
+    required this.locationType,
+    this.specificLocationId,
+  });
+
+  final int incidentId;
+  final String description;
+  final int portId;
+  final IncidentLocationType locationType;
+  final int? specificLocationId;
+}
+
 enum TaskStatus { pending, ongoing, completed, notCompleted }
 
 extension TaskStatusUi on TaskStatus {

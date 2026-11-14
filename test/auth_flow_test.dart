@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import 'package:crane/api/harbour_api.dart';
 import 'package:crane/auth/auth_flow.dart';
 import 'package:crane/operations/models.dart';
@@ -125,6 +127,12 @@ class _FakeIncidentGateway implements IncidentGateway {
 
   @override
   Future<List<Incident>> listIncidents() async => [];
+
+  @override
+  Future<void> updateIncident(IncidentEdit update) async {}
+
+  @override
+  Future<Uint8List> viewFile(int fileId) async => Uint8List(0);
 }
 
 class _LogoutTestContent extends StatelessWidget {

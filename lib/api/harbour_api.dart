@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import 'package:connectrpc/connect.dart' as connect;
 import 'package:connectrpc/http2.dart' as http2;
 import 'package:connectrpc/protobuf.dart' as connect_protobuf;
@@ -14,6 +16,7 @@ import '../gen/harbour/incident/v1/append_incident_log.pb.dart' as incidentv1;
 import '../gen/harbour/incident/v1/create_incident.pb.dart' as incidentv1;
 import '../gen/harbour/incident/v1/service.connect.client.dart';
 import '../gen/harbour/incident/v1/service.pb.dart' as incidentv1;
+import '../gen/harbour/incident/v1/update_incident.pb.dart' as incidentv1;
 import '../gen/harbour/types/v1/file.pb.dart' as typesv1;
 import '../gen/harbour/types/v1/incident.pb.dart' as typesv1;
 import '../gen/harbour/types/v1/pagination.pb.dart' as typesv1;
@@ -47,7 +50,9 @@ abstract interface class IncidentGateway {
   Future<List<Incident>> listIncidents();
   Future<Incident> getIncident(int incidentId);
   Future<int> createIncident(Incident incident);
+  Future<void> updateIncident(IncidentEdit update);
   Future<int> appendIncidentLog(Incident incident, IncidentLog log);
+  Future<Uint8List> viewFile(int fileId);
 }
 
 final class HarbourApi implements HarbourGateway {
@@ -245,6 +250,39 @@ final class ConnectIncidentGateway implements IncidentGateway {
   }
 
   @override
+  Future<void> updateIncident(IncidentEdit update) async {
+    try {
+      final info = incidentv1.UpdateIncident(
+        description: update.description,
+        portId: fixnum.Int64(update.portId),
+      );
+      switch (update.locationType) {
+        case IncidentLocationType.portOnly:
+          info.clearSpecificLocation = true;
+          break;
+        case IncidentLocationType.berth:
+          info.berthId = fixnum.Int64(update.specificLocationId!);
+          break;
+        case IncidentLocationType.wharf:
+          info.wharfId = fixnum.Int64(update.specificLocationId!);
+          break;
+        case IncidentLocationType.terminal:
+          info.terminalId = fixnum.Int64(update.specificLocationId!);
+          break;
+      }
+
+      await _client.updateIncident(
+        incidentv1.UpdateIncidentRequest(
+          id: fixnum.Int64(update.incidentId),
+          info: info,
+        ),
+      );
+    } catch (error) {
+      throw HarbourApiException.from(error);
+    }
+  }
+
+  @override
   Future<int> appendIncidentLog(Incident incident, IncidentLog log) async {
     try {
       final response = await _client.appendIncidentLog(
@@ -259,6 +297,24 @@ final class ConnectIncidentGateway implements IncidentGateway {
         ),
       );
       return response.createdId.toInt();
+    } catch (error) {
+      throw HarbourApiException.from(error);
+    }
+  }
+
+  @override
+  Future<Uint8List> viewFile(int fileId) async {
+    try {
+      final content = BytesBuilder(copy: false);
+      await for (final response in _fileClient.viewFile(
+        filev1.ViewFileRequest(
+          fileId: fixnum.Int64(fileId),
+          chunkSizeKb: fixnum.Int64(64),
+        ),
+      )) {
+        content.add(response.content);
+      }
+      return content.takeBytes();
     } catch (error) {
       throw HarbourApiException.from(error);
     }
