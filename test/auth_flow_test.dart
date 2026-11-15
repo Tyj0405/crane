@@ -149,6 +149,9 @@ class _FakeHarbourGateway implements HarbourGateway {
   final TaskGateway tasks = _FakeTaskGateway();
 
   @override
+  final NotificationGateway notifications = _FakeNotificationGateway();
+
+  @override
   Future<LoginResult> login({
     required String tenantId,
     required String username,
@@ -221,6 +224,35 @@ class _FakeTaskGateway implements TaskGateway {
 
   @override
   Future<List<PortTask>> listTasks() async => [];
+}
+
+class _FakeNotificationGateway implements NotificationGateway {
+  @override
+  Future<int> createNotification(NotificationDraft draft) async => 1;
+
+  @override
+  Future<void> dispatchNotification(
+    int notificationId,
+    List<NotificationRecipientInput> recipients,
+  ) async {}
+
+  @override
+  Future<HarbourNotificationDetails> getNotification(int notificationId) =>
+      throw UnimplementedError();
+
+  @override
+  Future<List<HarbourUserNotification>> listMyNotifications({
+    bool? read,
+    bool? isImportant,
+  }) async => [];
+
+  @override
+  Future<List<HarbourNotificationSummary>> listNotifications({
+    String query = '',
+  }) async => [];
+
+  @override
+  Future<void> markNotificationRead(int notificationId) async {}
 }
 
 class _LogoutTestContent extends StatelessWidget {

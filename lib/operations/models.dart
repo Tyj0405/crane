@@ -280,6 +280,100 @@ class PortTask {
       );
 }
 
+class HarbourNotification {
+  const HarbourNotification({
+    required this.id,
+    required this.title,
+    required this.content,
+    required this.createdBy,
+    required this.createdByName,
+    required this.createdAt,
+  });
+
+  final int id;
+  final String title;
+  final String content;
+  final int createdBy;
+  final String createdByName;
+  final DateTime createdAt;
+}
+
+class HarbourNotificationDispatch {
+  const HarbourNotificationDispatch({
+    required this.userId,
+    required this.username,
+    required this.isImportant,
+    required this.sentAt,
+    this.readAt,
+  });
+
+  final int userId;
+  final String username;
+  final bool isImportant;
+  final DateTime sentAt;
+  final DateTime? readAt;
+}
+
+class HarbourUserNotification {
+  const HarbourUserNotification({
+    required this.notification,
+    required this.isImportant,
+    required this.sentAt,
+    this.readAt,
+  });
+
+  final HarbourNotification notification;
+  final bool isImportant;
+  final DateTime sentAt;
+  final DateTime? readAt;
+
+  bool get isRead => readAt != null;
+}
+
+class HarbourNotificationSummary {
+  const HarbourNotificationSummary({
+    required this.notification,
+    required this.recipientCount,
+    required this.readCount,
+  });
+
+  final HarbourNotification notification;
+  final int recipientCount;
+  final int readCount;
+}
+
+class HarbourNotificationDetails {
+  const HarbourNotificationDetails({
+    required this.notification,
+    required this.dispatches,
+  });
+
+  final HarbourNotification notification;
+  final List<HarbourNotificationDispatch> dispatches;
+}
+
+class NotificationRecipientInput {
+  const NotificationRecipientInput({
+    required this.userId,
+    required this.isImportant,
+  });
+
+  final int userId;
+  final bool isImportant;
+}
+
+class NotificationDraft {
+  const NotificationDraft({
+    required this.title,
+    required this.content,
+    required this.recipients,
+  });
+
+  final String title;
+  final String content;
+  final List<NotificationRecipientInput> recipients;
+}
+
 class Cargo {
   const Cargo({
     required this.id,

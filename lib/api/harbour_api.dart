@@ -20,12 +20,19 @@ import '../gen/harbour/incident/v1/create_incident.pb.dart' as incidentv1;
 import '../gen/harbour/incident/v1/service.connect.client.dart';
 import '../gen/harbour/incident/v1/service.pb.dart' as incidentv1;
 import '../gen/harbour/incident/v1/update_incident.pb.dart' as incidentv1;
+import '../gen/harbour/notification/v1/dispatch_notification.pb.dart'
+    as notificationv1;
+import '../gen/harbour/notification/v1/get_notification.pb.dart'
+    as notificationv1;
+import '../gen/harbour/notification/v1/service.connect.client.dart';
+import '../gen/harbour/notification/v1/service.pb.dart' as notificationv1;
 import '../gen/harbour/task/v1/append_task_log.pb.dart' as taskv1;
 import '../gen/harbour/task/v1/create_task.pb.dart' as taskv1;
 import '../gen/harbour/task/v1/service.connect.client.dart';
 import '../gen/harbour/task/v1/service.pb.dart' as taskv1;
 import '../gen/harbour/types/v1/file.pb.dart' as typesv1;
 import '../gen/harbour/types/v1/incident.pb.dart' as typesv1;
+import '../gen/harbour/types/v1/notification.pb.dart' as typesv1;
 import '../gen/harbour/types/v1/pagination.pb.dart' as typesv1;
 import '../gen/harbour/types/v1/task.pb.dart' as typesv1;
 import '../operations/models.dart';
@@ -54,6 +61,7 @@ abstract interface class HarbourGateway {
   int? get currentUserId;
   IncidentGateway get incidents;
   TaskGateway get tasks;
+  NotificationGateway get notifications;
 
   Future<LoginResult> login({
     required String tenantId,
@@ -85,6 +93,21 @@ abstract interface class TaskGateway {
   Future<void> assignTasks(Set<int> taskIds, int assignedUserId);
 }
 
+abstract interface class NotificationGateway {
+  Future<List<HarbourUserNotification>> listMyNotifications({
+    bool? read,
+    bool? isImportant,
+  });
+  Future<void> markNotificationRead(int notificationId);
+  Future<List<HarbourNotificationSummary>> listNotifications({String query});
+  Future<HarbourNotificationDetails> getNotification(int notificationId);
+  Future<int> createNotification(NotificationDraft draft);
+  Future<void> dispatchNotification(
+    int notificationId,
+    List<NotificationRecipientInput> recipients,
+  );
+}
+
 final class HarbourApi implements HarbourGateway {
   HarbourApi(String serverAddress)
     : baseUrl = normalizeHarbourServerAddress(serverAddress) {
@@ -101,6 +124,10 @@ final class HarbourApi implements HarbourGateway {
       _fileClient,
     );
     tasks = ConnectTaskGateway(TaskServiceClient(_transport));
+    notifications = ConnectNotificationGateway(
+      UserNotificationServiceClient(_transport),
+      AdminNotificationServiceClient(_transport),
+    );
   }
 
   @override
@@ -121,6 +148,9 @@ final class HarbourApi implements HarbourGateway {
 
   @override
   late final TaskGateway tasks;
+
+  @override
+  late final NotificationGateway notifications;
 
   connect.Interceptor _authorizationInterceptor() {
     return <I extends Object, O extends Object>(connect.AnyFn<I, O> next) {
@@ -510,6 +540,158 @@ final class ConnectTaskGateway implements TaskGateway {
     }
   }
 }
+
+final class ConnectNotificationGateway implements NotificationGateway {
+  ConnectNotificationGateway(this._userClient, this._adminClient);
+
+  final UserNotificationServiceClient _userClient;
+  final AdminNotificationServiceClient _adminClient;
+
+  @override
+  Future<List<HarbourUserNotification>> listMyNotifications({
+    bool? read,
+    bool? isImportant,
+  }) async {
+    try {
+      final request = notificationv1.ListMyNotificationsRequest(
+        pagination: typesv1.PaginationRequest(page: 1, pageSize: 200),
+      );
+      if (read != null) request.read = read;
+      if (isImportant != null) request.isImportant = isImportant;
+
+      final response = await _userClient.listMyNotifications(request);
+      return response.results.map(_userNotificationFromProto).toList();
+    } catch (error) {
+      throw HarbourApiException.from(error);
+    }
+  }
+
+  @override
+  Future<void> markNotificationRead(int notificationId) async {
+    try {
+      await _userClient.markNotificationRead(
+        notificationv1.MarkNotificationReadRequest(
+          notificationId: fixnum.Int64(notificationId),
+        ),
+      );
+    } catch (error) {
+      throw HarbourApiException.from(error);
+    }
+  }
+
+  @override
+  Future<List<HarbourNotificationSummary>> listNotifications({
+    String query = '',
+  }) async {
+    try {
+      final response = await _adminClient.listNotifications(
+        notificationv1.ListNotificationsRequest(
+          query: query,
+          pagination: typesv1.PaginationRequest(page: 1, pageSize: 200),
+        ),
+      );
+      return response.notifications.map(_notificationSummaryFromProto).toList();
+    } catch (error) {
+      throw HarbourApiException.from(error);
+    }
+  }
+
+  @override
+  Future<HarbourNotificationDetails> getNotification(int notificationId) async {
+    try {
+      final response = await _adminClient.getNotification(
+        notificationv1.GetNotificationRequest(
+          notificationId: fixnum.Int64(notificationId),
+        ),
+      );
+      return HarbourNotificationDetails(
+        notification: _notificationFromProto(response.details.notification),
+        dispatches: response.details.dispatches
+            .map(_notificationDispatchFromProto)
+            .toList(),
+      );
+    } catch (error) {
+      throw HarbourApiException.from(error);
+    }
+  }
+
+  @override
+  Future<int> createNotification(NotificationDraft draft) async {
+    try {
+      final response = await _adminClient.createNotification(
+        notificationv1.CreateNotificationRequest(
+          title: draft.title,
+          content: draft.content,
+          recipients: draft.recipients.map(_recipientToProto),
+        ),
+      );
+      return response.createdId.toInt();
+    } catch (error) {
+      throw HarbourApiException.from(error);
+    }
+  }
+
+  @override
+  Future<void> dispatchNotification(
+    int notificationId,
+    List<NotificationRecipientInput> recipients,
+  ) async {
+    try {
+      await _adminClient.dispatchNotification(
+        notificationv1.DispatchNotificationRequest(
+          notificationId: fixnum.Int64(notificationId),
+          recipients: recipients.map(_recipientToProto),
+        ),
+      );
+    } catch (error) {
+      throw HarbourApiException.from(error);
+    }
+  }
+}
+
+HarbourNotification _notificationFromProto(typesv1.Notification value) =>
+    HarbourNotification(
+      id: value.id.toInt(),
+      title: value.title,
+      content: value.content,
+      createdBy: value.createdBy.id.toInt(),
+      createdByName: value.createdBy.username,
+      createdAt: value.createdAt.toDateTime().toLocal(),
+    );
+
+HarbourUserNotification _userNotificationFromProto(
+  typesv1.UserNotification value,
+) => HarbourUserNotification(
+  notification: _notificationFromProto(value.notification),
+  isImportant: value.isImportant,
+  sentAt: value.sentAt.toDateTime().toLocal(),
+  readAt: value.hasReadAt() ? value.readAt.toDateTime().toLocal() : null,
+);
+
+HarbourNotificationSummary _notificationSummaryFromProto(
+  notificationv1.NotificationSummary value,
+) => HarbourNotificationSummary(
+  notification: _notificationFromProto(value.notification),
+  recipientCount: value.recipientCount,
+  readCount: value.readCount,
+);
+
+HarbourNotificationDispatch _notificationDispatchFromProto(
+  typesv1.NotificationDispatch value,
+) => HarbourNotificationDispatch(
+  userId: value.user.id.toInt(),
+  username: value.user.username,
+  isImportant: value.isImportant,
+  sentAt: value.sentAt.toDateTime().toLocal(),
+  readAt: value.hasReadAt() ? value.readAt.toDateTime().toLocal() : null,
+);
+
+notificationv1.NotificationRecipient _recipientToProto(
+  NotificationRecipientInput value,
+) => notificationv1.NotificationRecipient(
+  userId: fixnum.Int64(value.userId),
+  isImportant: value.isImportant,
+);
 
 Incident _incidentFromProto(
   typesv1.Incident info,

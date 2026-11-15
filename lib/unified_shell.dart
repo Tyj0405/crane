@@ -157,11 +157,14 @@ class UnifiedHarbourShell extends StatefulWidget {
 class _UnifiedHarbourShellState extends State<UnifiedHarbourShell> {
   static const _incidentPollPeriod = Duration(seconds: 5);
   static const _taskPollPeriod = Duration(seconds: 5);
+  static const _notificationPollPeriod = Duration(seconds: 5);
 
   HarbourSection _section = HarbourSection.dashboard;
   int _selectedDashboardId = MockData.userDashboardPreference.dashboardId;
   late List<Incident> _incidents;
   late List<PortTask> _tasks;
+  List<HarbourNotificationSummary> _notifications = [];
+  List<HarbourUserNotification> _myNotifications = [];
   late List<Cargo> _cargos;
   late List<CargoContainer> _containers;
   late List<ShippingLabel> _shippingLabels;
@@ -175,6 +178,13 @@ class _UnifiedHarbourShellState extends State<UnifiedHarbourShell> {
   Timer? _incidentPollTimer;
   Future<void>? _taskRequest;
   Timer? _taskPollTimer;
+  Future<void>? _notificationRequest;
+  Future<void>? _myNotificationRequest;
+  Timer? _notificationPollTimer;
+  bool _notificationLoading = false;
+  bool _myNotificationLoading = false;
+  String? _notificationError;
+  String? _myNotificationError;
 
   @override
   void initState() {
@@ -197,6 +207,8 @@ class _UnifiedHarbourShellState extends State<UnifiedHarbourShell> {
     _api = api;
     _incidents = [];
     _tasks = [];
+    _notifications = [];
+    _myNotifications = [];
     _incidentPollTimer?.cancel();
     _incidentPollTimer = Timer.periodic(
       _incidentPollPeriod,
@@ -207,9 +219,16 @@ class _UnifiedHarbourShellState extends State<UnifiedHarbourShell> {
       _taskPollPeriod,
       (_) => unawaited(_loadTasks(silent: true)),
     );
+    _notificationPollTimer?.cancel();
+    _notificationPollTimer = Timer.periodic(_notificationPollPeriod, (_) {
+      unawaited(_loadNotifications(silent: true));
+      unawaited(_loadMyNotifications(silent: true));
+    });
     WidgetsBinding.instance.addPostFrameCallback((_) {
       unawaited(_loadIncidents());
       unawaited(_loadTasks());
+      unawaited(_loadNotifications());
+      unawaited(_loadMyNotifications());
     });
   }
 
@@ -217,6 +236,7 @@ class _UnifiedHarbourShellState extends State<UnifiedHarbourShell> {
   void dispose() {
     _incidentPollTimer?.cancel();
     _taskPollTimer?.cancel();
+    _notificationPollTimer?.cancel();
     super.dispose();
   }
 
@@ -226,6 +246,9 @@ class _UnifiedHarbourShellState extends State<UnifiedHarbourShell> {
       unawaited(_loadIncidents(silent: true));
     } else if (value == HarbourSection.tasks) {
       unawaited(_loadTasks(silent: true));
+    } else if (value == HarbourSection.notifications) {
+      unawaited(_loadNotifications(silent: true));
+      unawaited(_loadMyNotifications(silent: true));
     }
   }
 
@@ -603,6 +626,171 @@ class _UnifiedHarbourShellState extends State<UnifiedHarbourShell> {
     }
   }
 
+  Future<void> _loadNotifications({bool silent = false}) async {
+    final api = _api;
+    if (api == null || !mounted) return;
+    final activeRequest = _notificationRequest;
+    if (activeRequest != null) {
+      await activeRequest;
+      if (!silent && mounted && identical(api, _api)) {
+        await _loadNotifications();
+      }
+      return;
+    }
+
+    final request = _fetchNotifications(api, silent: silent);
+    _notificationRequest = request;
+    try {
+      await request;
+    } finally {
+      if (identical(_notificationRequest, request)) {
+        _notificationRequest = null;
+      }
+    }
+  }
+
+  Future<void> _fetchNotifications(
+    HarbourGateway api, {
+    required bool silent,
+  }) async {
+    if (!silent) {
+      setState(() {
+        _notificationLoading = true;
+        _notificationError = null;
+      });
+    }
+    try {
+      final notifications = await api.notifications.listNotifications();
+      if (!mounted || !identical(api, _api)) return;
+      setState(() {
+        _notifications = notifications;
+        _notificationLoading = false;
+        _notificationError = null;
+      });
+    } catch (error) {
+      if (!mounted || !identical(api, _api) || silent) return;
+      final message = HarbourApiException.from(error).message;
+      setState(() {
+        _notificationLoading = false;
+        _notificationError = message;
+      });
+      _showMessage(message, error: true);
+    }
+  }
+
+  Future<void> _loadMyNotifications({bool silent = false}) async {
+    final api = _api;
+    if (api == null || !mounted) return;
+    final activeRequest = _myNotificationRequest;
+    if (activeRequest != null) {
+      await activeRequest;
+      if (!silent && mounted && identical(api, _api)) {
+        await _loadMyNotifications();
+      }
+      return;
+    }
+
+    final request = _fetchMyNotifications(api, silent: silent);
+    _myNotificationRequest = request;
+    try {
+      await request;
+    } finally {
+      if (identical(_myNotificationRequest, request)) {
+        _myNotificationRequest = null;
+      }
+    }
+  }
+
+  Future<void> _fetchMyNotifications(
+    HarbourGateway api, {
+    required bool silent,
+  }) async {
+    if (!silent) {
+      setState(() {
+        _myNotificationLoading = true;
+        _myNotificationError = null;
+      });
+    }
+    try {
+      final notifications = await api.notifications.listMyNotifications();
+      if (!mounted || !identical(api, _api)) return;
+      setState(() {
+        _myNotifications = notifications;
+        _myNotificationLoading = false;
+        _myNotificationError = null;
+      });
+    } catch (error) {
+      if (!mounted || !identical(api, _api) || silent) return;
+      final message = HarbourApiException.from(error).message;
+      setState(() {
+        _myNotificationLoading = false;
+        _myNotificationError = message;
+      });
+      _showMessage(message, error: true);
+    }
+  }
+
+  Future<void> _createNotification(NotificationDraft draft) async {
+    final api = _api;
+    if (api == null) return;
+    try {
+      await api.notifications.createNotification(draft);
+      await _loadNotifications();
+      await _loadMyNotifications(silent: true);
+      if (mounted) _showMessage('Notification created and dispatched.');
+    } catch (error) {
+      if (mounted) {
+        _showMessage(HarbourApiException.from(error).message, error: true);
+      }
+    }
+  }
+
+  Future<HarbourNotificationDetails> _getNotificationDetails(
+    int notificationId,
+  ) {
+    final api = _api;
+    if (api == null) {
+      return Future.error(
+        const HarbourApiException(
+          'Notification details require a server connection.',
+        ),
+      );
+    }
+    return api.notifications.getNotification(notificationId);
+  }
+
+  Future<void> _dispatchNotification(
+    int notificationId,
+    List<NotificationRecipientInput> recipients,
+  ) async {
+    final api = _api;
+    if (api == null) return;
+    try {
+      await api.notifications.dispatchNotification(notificationId, recipients);
+      await _loadNotifications();
+      await _loadMyNotifications(silent: true);
+      if (mounted) _showMessage('Notification dispatched.');
+    } catch (error) {
+      if (mounted) {
+        _showMessage(HarbourApiException.from(error).message, error: true);
+      }
+    }
+  }
+
+  Future<void> _markNotificationRead(int notificationId) async {
+    final api = _api;
+    if (api == null) return;
+    try {
+      await api.notifications.markNotificationRead(notificationId);
+      await _loadMyNotifications();
+      await _loadNotifications(silent: true);
+    } catch (error) {
+      if (mounted) {
+        _showMessage(HarbourApiException.from(error).message, error: true);
+      }
+    }
+  }
+
   void _createCargo(Cargo value) {
     setState(() => _cargos = [value, ..._cargos]);
   }
@@ -700,6 +888,9 @@ class _UnifiedHarbourShellState extends State<UnifiedHarbourShell> {
       onOpenVessels: () => _select(HarbourSection.vessels),
       onOpenCargo: () => _select(HarbourSection.cargo),
       onOpenNotifications: () => _select(HarbourSection.notifications),
+      unreadNotificationCount: _myNotifications
+          .where((item) => !item.isRead)
+          .length,
       onOpenReports: () => _select(HarbourSection.reports),
       onCustomizeDashboard: () => _select(HarbourSection.dashboardSettings),
     ),
@@ -733,7 +924,15 @@ class _UnifiedHarbourShellState extends State<UnifiedHarbourShell> {
       cargos: _cargos,
       movements: _movements,
     ),
-    HarbourSection.notifications => const NotificationsPage(),
+    HarbourSection.notifications => NotificationsPage(
+      notifications: _notifications,
+      loading: _notificationLoading,
+      errorMessage: _notificationError,
+      onRefresh: _loadNotifications,
+      onCreate: _createNotification,
+      onGetDetails: _getNotificationDetails,
+      onDispatch: _dispatchNotification,
+    ),
     HarbourSection.map => SystemMapPage(
       infrastructures: ControlMockData.infrastructures,
       vessels: _vessels,
@@ -937,6 +1136,11 @@ class _UnifiedHarbourShellState extends State<UnifiedHarbourShell> {
           shippingLabels: _shippingLabels,
           movements: _movements,
           staffId: _api?.currentUserId ?? 201,
+          notifications: _myNotifications,
+          notificationLoading: _myNotificationLoading,
+          notificationErrorMessage: _myNotificationError,
+          onRefreshNotifications: _loadMyNotifications,
+          onMarkNotificationRead: _markNotificationRead,
           onCreateIncident: _addIncident,
           onAddIncidentLog: _addIncidentLog,
           onAddTaskLog: _addTaskLog,
@@ -956,7 +1160,14 @@ class _UnifiedHarbourShellState extends State<UnifiedHarbourShell> {
             Expanded(
               child: Column(
                 children: [
-                  _PageHeader(section: _section),
+                  _PageHeader(
+                    section: _section,
+                    unreadNotificationCount: _myNotifications
+                        .where((item) => !item.isRead)
+                        .length,
+                    onOpenNotifications: () =>
+                        _select(HarbourSection.notifications),
+                  ),
                   Expanded(
                     child: KeyedSubtree(
                       key: ValueKey(_section),
@@ -1745,9 +1956,15 @@ class _SignedInUser extends StatelessWidget {
 }
 
 class _PageHeader extends StatelessWidget {
-  const _PageHeader({required this.section});
+  const _PageHeader({
+    required this.section,
+    required this.unreadNotificationCount,
+    required this.onOpenNotifications,
+  });
 
   final HarbourSection section;
+  final int unreadNotificationCount;
+  final VoidCallback onOpenNotifications;
 
   @override
   Widget build(BuildContext context) => Container(
@@ -1805,11 +2022,13 @@ class _PageHeader extends StatelessWidget {
         ),
         const SizedBox(width: 12),
         IconButton.filledTonal(
-          tooltip: 'Notifications placeholder',
-          onPressed: () => ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(content: Text('Notification integration pending.')),
+          tooltip: 'Open notifications',
+          onPressed: onOpenNotifications,
+          icon: Badge(
+            isLabelVisible: unreadNotificationCount > 0,
+            label: Text('$unreadNotificationCount'),
+            child: const Icon(Icons.notifications_none_rounded),
           ),
-          icon: const Badge(child: Icon(Icons.notifications_none_rounded)),
         ),
       ],
     ),
