@@ -156,6 +156,7 @@ class UnifiedHarbourShell extends StatefulWidget {
 
 class _UnifiedHarbourShellState extends State<UnifiedHarbourShell> {
   static const _incidentPollPeriod = Duration(seconds: 5);
+  static const _taskPollPeriod = Duration(seconds: 5);
 
   HarbourSection _section = HarbourSection.dashboard;
   int _selectedDashboardId = MockData.userDashboardPreference.dashboardId;
@@ -172,6 +173,8 @@ class _UnifiedHarbourShellState extends State<UnifiedHarbourShell> {
   Future<void>? _incidentRequest;
   String? _incidentError;
   Timer? _incidentPollTimer;
+  Future<void>? _taskRequest;
+  Timer? _taskPollTimer;
 
   @override
   void initState() {
@@ -193,17 +196,27 @@ class _UnifiedHarbourShellState extends State<UnifiedHarbourShell> {
     if (api == null || identical(api, _api)) return;
     _api = api;
     _incidents = [];
+    _tasks = [];
     _incidentPollTimer?.cancel();
     _incidentPollTimer = Timer.periodic(
       _incidentPollPeriod,
       (_) => unawaited(_loadIncidents(silent: true)),
     );
-    WidgetsBinding.instance.addPostFrameCallback((_) => _loadIncidents());
+    _taskPollTimer?.cancel();
+    _taskPollTimer = Timer.periodic(
+      _taskPollPeriod,
+      (_) => unawaited(_loadTasks(silent: true)),
+    );
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      unawaited(_loadIncidents());
+      unawaited(_loadTasks());
+    });
   }
 
   @override
   void dispose() {
     _incidentPollTimer?.cancel();
+    _taskPollTimer?.cancel();
     super.dispose();
   }
 
@@ -211,6 +224,8 @@ class _UnifiedHarbourShellState extends State<UnifiedHarbourShell> {
     setState(() => _section = value);
     if (value == HarbourSection.incidents) {
       unawaited(_loadIncidents(silent: true));
+    } else if (value == HarbourSection.tasks) {
+      unawaited(_loadTasks(silent: true));
     }
   }
 
@@ -355,6 +370,33 @@ class _UnifiedHarbourShellState extends State<UnifiedHarbourShell> {
   Future<void> _createIncident(HarbourGateway api, Incident value) async {
     try {
       final id = await api.incidents.createIncident(value);
+      if (mounted && identical(api, _api)) {
+        final created = Incident(
+          id: id,
+          description: value.description,
+          berthId: value.berthId,
+          berthName: value.berthName,
+          wharfId: value.wharfId,
+          wharfName: value.wharfName,
+          terminalId: value.terminalId,
+          terminalName: value.terminalName,
+          portId: value.portId,
+          portName: value.portName,
+          createdBy: value.createdBy,
+          createdByName: value.createdByName,
+          createdAt: value.createdAt,
+          logs: value.logs,
+          latestStatus: value.latestStatus ?? IncidentStatus.open,
+          serverEvidenceCount: value.pendingImages.length,
+          pendingImages: value.pendingImages,
+        );
+        setState(() {
+          _incidents = [
+            created,
+            ..._incidents.where((incident) => incident.id != id),
+          ];
+        });
+      }
       await _loadIncidents();
       if (mounted) _showMessage('Incident INC-$id was created.');
     } catch (error) {
@@ -402,10 +444,20 @@ class _UnifiedHarbourShellState extends State<UnifiedHarbourShell> {
   }
 
   void _addTask(PortTask value) {
-    setState(() => _tasks = [value, ..._tasks]);
+    final api = _api;
+    if (api == null) {
+      setState(() => _tasks = [value, ..._tasks]);
+      return;
+    }
+    unawaited(_createTask(api, value));
   }
 
   void _addTaskLog(PortTask task, TaskLog log) {
+    final api = _api;
+    if (api != null) {
+      unawaited(_appendTaskLog(api, task, log));
+      return;
+    }
     final index = _tasks.indexWhere((item) => item.id == task.id);
     if (index < 0) return;
     setState(() {
@@ -414,6 +466,13 @@ class _UnifiedHarbourShellState extends State<UnifiedHarbourShell> {
   }
 
   void _assignTasks(Set<int> taskIds, int assignedUserId, String assigneeName) {
+    final api = _api;
+    if (api != null) {
+      unawaited(
+        _assignTasksOnServer(api, taskIds, assignedUserId, assigneeName),
+      );
+      return;
+    }
     setState(() {
       _tasks = _tasks
           .map(
@@ -426,6 +485,122 @@ class _UnifiedHarbourShellState extends State<UnifiedHarbourShell> {
           )
           .toList();
     });
+  }
+
+  Future<void> _loadTasks({bool silent = false}) async {
+    final api = _api;
+    if (api == null || !mounted) return;
+
+    final activeRequest = _taskRequest;
+    if (activeRequest != null) {
+      await activeRequest;
+      if (!silent && mounted && identical(api, _api)) {
+        await _loadTasks();
+      }
+      return;
+    }
+
+    final request = _fetchTasks(api, silent: silent);
+    _taskRequest = request;
+    try {
+      await request;
+    } finally {
+      if (identical(_taskRequest, request)) _taskRequest = null;
+    }
+  }
+
+  Future<void> _fetchTasks(HarbourGateway api, {required bool silent}) async {
+    try {
+      final tasks = await api.tasks.listTasks();
+      if (!mounted || !identical(api, _api)) return;
+      setState(() => _tasks = tasks);
+    } catch (error) {
+      if (!mounted || !identical(api, _api) || silent) return;
+      _showMessage(HarbourApiException.from(error).message, error: true);
+    }
+  }
+
+  Future<void> _createTask(HarbourGateway api, PortTask value) async {
+    try {
+      final id = await api.tasks.createTask(value);
+      if (mounted && identical(api, _api)) {
+        final created = PortTask(
+          id: id,
+          userId: value.userId,
+          assigneeName: value.assigneeName,
+          portId: value.portId,
+          portName: value.portName,
+          name: value.name,
+          description: value.description,
+          startAt: value.startAt,
+          endAt: value.endAt,
+          createdBy: value.createdBy,
+          createdByName: value.createdByName,
+          createdAt: value.createdAt,
+          logs: value.logs,
+        );
+        setState(() {
+          _tasks = [created, ..._tasks.where((task) => task.id != id)];
+        });
+      }
+      await _loadTasks();
+      if (mounted) _showMessage('Task TSK-$id was created.');
+    } catch (error) {
+      if (mounted) {
+        _showMessage(HarbourApiException.from(error).message, error: true);
+      }
+    }
+  }
+
+  Future<void> _appendTaskLog(
+    HarbourGateway api,
+    PortTask task,
+    TaskLog log,
+  ) async {
+    try {
+      await api.tasks.appendTaskLog(task, log);
+      await _loadTasks();
+      if (mounted) _showMessage('TSK-${task.id} progress was updated.');
+    } catch (error) {
+      if (mounted) {
+        _showMessage(HarbourApiException.from(error).message, error: true);
+      }
+    }
+  }
+
+  Future<void> _assignTasksOnServer(
+    HarbourGateway api,
+    Set<int> taskIds,
+    int assignedUserId,
+    String assigneeName,
+  ) async {
+    try {
+      await api.tasks.assignTasks(taskIds, assignedUserId);
+      if (mounted && identical(api, _api)) {
+        setState(() {
+          _tasks = _tasks
+              .map(
+                (task) => taskIds.contains(task.id)
+                    ? task.copyWith(
+                        userId: assignedUserId,
+                        assigneeName: assigneeName,
+                      )
+                    : task,
+              )
+              .toList();
+        });
+      }
+      await _loadTasks();
+      if (mounted) {
+        _showMessage(
+          '${taskIds.length} task${taskIds.length == 1 ? '' : 's'} assigned.',
+        );
+      }
+    } catch (error) {
+      if (mounted) {
+        _showMessage(HarbourApiException.from(error).message, error: true);
+      }
+    }
   }
 
   void _createCargo(Cargo value) {
@@ -761,6 +936,7 @@ class _UnifiedHarbourShellState extends State<UnifiedHarbourShell> {
           cargos: _cargos,
           shippingLabels: _shippingLabels,
           movements: _movements,
+          staffId: _api?.currentUserId ?? 201,
           onCreateIncident: _addIncident,
           onAddIncidentLog: _addIncidentLog,
           onAddTaskLog: _addTaskLog,
