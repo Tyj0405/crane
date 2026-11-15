@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:connectrpc/connect.dart' as connect;
@@ -5,6 +6,8 @@ import 'package:connectrpc/http2.dart' as http2;
 import 'package:connectrpc/protobuf.dart' as connect_protobuf;
 import 'package:connectrpc/protocol/connect.dart' as connect_protocol;
 import 'package:fixnum/fixnum.dart' as fixnum;
+import 'package:protobuf/well_known_types/google/protobuf/timestamp.pb.dart'
+    as protobuf;
 
 import '../gen/harbour/auth/v1/service.connect.client.dart';
 import '../gen/harbour/auth/v1/service.pb.dart' as authv1;
@@ -17,9 +20,14 @@ import '../gen/harbour/incident/v1/create_incident.pb.dart' as incidentv1;
 import '../gen/harbour/incident/v1/service.connect.client.dart';
 import '../gen/harbour/incident/v1/service.pb.dart' as incidentv1;
 import '../gen/harbour/incident/v1/update_incident.pb.dart' as incidentv1;
+import '../gen/harbour/task/v1/append_task_log.pb.dart' as taskv1;
+import '../gen/harbour/task/v1/create_task.pb.dart' as taskv1;
+import '../gen/harbour/task/v1/service.connect.client.dart';
+import '../gen/harbour/task/v1/service.pb.dart' as taskv1;
 import '../gen/harbour/types/v1/file.pb.dart' as typesv1;
 import '../gen/harbour/types/v1/incident.pb.dart' as typesv1;
 import '../gen/harbour/types/v1/pagination.pb.dart' as typesv1;
+import '../gen/harbour/types/v1/task.pb.dart' as typesv1;
 import '../operations/models.dart';
 
 typedef HarbourGatewayFactory = HarbourGateway Function(String serverAddress);
@@ -30,9 +38,22 @@ class LoginResult {
   final bool requiresTwoFactor;
 }
 
+class TwoFactorOptions {
+  const TwoFactorOptions({this.email, required this.authenticatorApp});
+
+  final String? email;
+  final bool authenticatorApp;
+
+  bool get hasEmail => email != null && email!.isNotEmpty;
+  int get availableMethodCount =>
+      (hasEmail ? 1 : 0) + (authenticatorApp ? 1 : 0);
+}
+
 abstract interface class HarbourGateway {
   String get baseUrl;
+  int? get currentUserId;
   IncidentGateway get incidents;
+  TaskGateway get tasks;
 
   Future<LoginResult> login({
     required String tenantId,
@@ -40,6 +61,7 @@ abstract interface class HarbourGateway {
     required String password,
   });
 
+  Future<TwoFactorOptions> getTwoFactorOptions();
   Future<void> sendEmailCode(String email);
   Future<void> submitEmailCode({required String email, required String code});
   Future<void> submitAuthenticatorCode(String code);
@@ -53,6 +75,14 @@ abstract interface class IncidentGateway {
   Future<void> updateIncident(IncidentEdit update);
   Future<int> appendIncidentLog(Incident incident, IncidentLog log);
   Future<Uint8List> viewFile(int fileId);
+}
+
+abstract interface class TaskGateway {
+  Future<List<PortTask>> listTasks();
+  Future<PortTask> getTask(int taskId);
+  Future<int> createTask(PortTask task);
+  Future<int> appendTaskLog(PortTask task, TaskLog log);
+  Future<void> assignTasks(Set<int> taskIds, int assignedUserId);
 }
 
 final class HarbourApi implements HarbourGateway {
@@ -70,6 +100,7 @@ final class HarbourApi implements HarbourGateway {
       IncidentServiceClient(_transport),
       _fileClient,
     );
+    tasks = ConnectTaskGateway(TaskServiceClient(_transport));
   }
 
   @override
@@ -83,7 +114,13 @@ final class HarbourApi implements HarbourGateway {
   String? _refreshToken;
 
   @override
+  int? get currentUserId => _userIdFromAccessToken(_accessToken);
+
+  @override
   late final IncidentGateway incidents;
+
+  @override
+  late final TaskGateway tasks;
 
   connect.Interceptor _authorizationInterceptor() {
     return <I extends Object, O extends Object>(connect.AnyFn<I, O> next) {
@@ -114,6 +151,21 @@ final class HarbourApi implements HarbourGateway {
       _accessToken = response.accessToken;
       _refreshToken = response.refreshToken;
       return LoginResult(requiresTwoFactor: response.twoFactor);
+    } catch (error) {
+      throw HarbourApiException.from(error);
+    }
+  }
+
+  @override
+  Future<TwoFactorOptions> getTwoFactorOptions() async {
+    try {
+      final response = await _authClient.getTwoFactor(
+        authv1.GetTwoFactorRequest(),
+      );
+      return TwoFactorOptions(
+        email: response.email.isEmpty ? null : response.email.first.email,
+        authenticatorApp: response.authenticatorApp,
+      );
     } catch (error) {
       throw HarbourApiException.from(error);
     }
@@ -370,6 +422,95 @@ final class ConnectIncidentGateway implements IncidentGateway {
   }
 }
 
+final class ConnectTaskGateway implements TaskGateway {
+  ConnectTaskGateway(this._client);
+
+  final TaskServiceClient _client;
+
+  @override
+  Future<List<PortTask>> listTasks() async {
+    try {
+      final response = await _client.listTasks(
+        taskv1.ListTasksRequest(
+          pagination: typesv1.PaginationRequest(page: 1, pageSize: 100),
+        ),
+      );
+      return await Future.wait(
+        response.results.map((summary) => getTask(summary.info.id.toInt())),
+      );
+    } catch (error) {
+      throw HarbourApiException.from(error);
+    }
+  }
+
+  @override
+  Future<PortTask> getTask(int taskId) async {
+    try {
+      final response = await _client.getTask(
+        taskv1.GetTaskRequest(taskId: fixnum.Int64(taskId)),
+      );
+      return _taskFromProto(response.details.info, response.details.logs);
+    } catch (error) {
+      throw HarbourApiException.from(error);
+    }
+  }
+
+  @override
+  Future<int> createTask(PortTask task) async {
+    try {
+      final info = taskv1.CreateTask(
+        assignedUserId: fixnum.Int64(task.userId),
+        portId: fixnum.Int64(task.portId),
+        name: task.name,
+        description: task.description,
+        endAt: protobuf.Timestamp.fromDateTime(task.endAt.toUtc()),
+      );
+      if (task.startAt case final DateTime startAt) {
+        info.startAt = protobuf.Timestamp.fromDateTime(startAt.toUtc());
+      }
+      final response = await _client.createTask(
+        taskv1.CreateTaskRequest(info: info),
+      );
+      return response.createdId.toInt();
+    } catch (error) {
+      throw HarbourApiException.from(error);
+    }
+  }
+
+  @override
+  Future<int> appendTaskLog(PortTask task, TaskLog log) async {
+    try {
+      final response = await _client.appendTaskLog(
+        taskv1.AppendTaskLogRequest(
+          taskId: fixnum.Int64(task.id),
+          info: taskv1.AppendTaskLog(
+            status: _taskStatusToProto(log.status),
+            description: log.description,
+            remarks: log.remarks,
+          ),
+        ),
+      );
+      return response.createdId.toInt();
+    } catch (error) {
+      throw HarbourApiException.from(error);
+    }
+  }
+
+  @override
+  Future<void> assignTasks(Set<int> taskIds, int assignedUserId) async {
+    try {
+      await _client.assignTasks(
+        taskv1.AssignTasksRequest(
+          taskId: taskIds.map(fixnum.Int64.new),
+          assignedUserId: fixnum.Int64(assignedUserId),
+        ),
+      );
+    } catch (error) {
+      throw HarbourApiException.from(error);
+    }
+  }
+}
+
 Incident _incidentFromProto(
   typesv1.Incident info,
   Iterable<typesv1.IncidentLog> protoLogs,
@@ -462,6 +603,71 @@ typesv1.IncidentStatus _statusToProto(
   IncidentStatus.notPlanned =>
     typesv1.IncidentStatus.INCIDENT_STATUS_NOT_PLANNED,
 };
+
+PortTask _taskFromProto(
+  typesv1.Task info,
+  Iterable<typesv1.TaskLog> protoLogs,
+) => PortTask(
+  id: info.id.toInt(),
+  userId: info.assignedUser.id.toInt(),
+  assigneeName: info.assignedUser.username,
+  portId: info.port.id.toInt(),
+  portName: info.port.name,
+  name: info.name,
+  description: info.description,
+  startAt: info.hasStartAt() ? info.startAt.toDateTime().toLocal() : null,
+  endAt: info.endAt.toDateTime().toLocal(),
+  createdBy: info.createdBy.id.toInt(),
+  createdByName: info.createdBy.username,
+  createdAt: info.createdAt.toDateTime().toLocal(),
+  logs: protoLogs.map(_taskLogFromProto).toList(),
+);
+
+TaskLog _taskLogFromProto(typesv1.TaskLog log) => TaskLog(
+  id: log.id.toInt(),
+  status: _taskStatusFromProto(log.status),
+  description: log.description,
+  remarks: log.hasRemarks() ? log.remarks : null,
+  createdAt: log.createdAt.toDateTime().toLocal(),
+);
+
+TaskStatus _taskStatusFromProto(typesv1.TaskStatus status) => switch (status) {
+  typesv1.TaskStatus.TASK_STATUS_PENDING => TaskStatus.pending,
+  typesv1.TaskStatus.TASK_STATUS_ONGOING => TaskStatus.ongoing,
+  typesv1.TaskStatus.TASK_STATUS_COMPLETED => TaskStatus.completed,
+  typesv1.TaskStatus.TASK_STATUS_INCOMPLETE => TaskStatus.notCompleted,
+  _ => TaskStatus.pending,
+};
+
+typesv1.TaskStatus _taskStatusToProto(TaskStatus status) => switch (status) {
+  TaskStatus.pending => typesv1.TaskStatus.TASK_STATUS_PENDING,
+  TaskStatus.ongoing => typesv1.TaskStatus.TASK_STATUS_ONGOING,
+  TaskStatus.completed => typesv1.TaskStatus.TASK_STATUS_COMPLETED,
+  TaskStatus.notCompleted => typesv1.TaskStatus.TASK_STATUS_INCOMPLETE,
+};
+
+int? _userIdFromAccessToken(String? token) {
+  if (token == null || token.isEmpty) return null;
+  try {
+    final parts = token.split('.');
+    if (parts.length != 3) return null;
+    final payload = jsonDecode(
+      utf8.decode(base64Url.decode(base64Url.normalize(parts[1]))),
+    );
+    if (payload is! Map<String, dynamic>) return null;
+    final user = payload['User'] ?? payload['user'];
+    if (user is! Map<String, dynamic>) return null;
+    final value = user['UserId'] ?? user['userId'] ?? user['user_id'];
+    return switch (value) {
+      int id => id,
+      num id => id.toInt(),
+      String id => int.tryParse(id),
+      _ => null,
+    };
+  } on Object {
+    return null;
+  }
+}
 
 String normalizeHarbourServerAddress(String value) {
   var normalized = value.trim();
