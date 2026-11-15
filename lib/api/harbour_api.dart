@@ -1188,7 +1188,9 @@ final class HarbourApiException implements Exception {
     if (error is connect.ConnectException) {
       final message = switch (error.code) {
         connect.Code.unauthenticated =>
-          'Sign-in details or verification code are incorrect.',
+          error.message.isEmpty || error.message == 'not authenticated'
+              ? 'Username/email, password, or verification code is incorrect.'
+              : error.message,
         connect.Code.permissionDenied =>
           'Your account is not allowed to perform this action.',
         connect.Code.invalidArgument =>
