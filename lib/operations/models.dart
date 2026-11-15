@@ -353,13 +353,39 @@ class HarbourNotificationDetails {
 }
 
 class NotificationRecipientInput {
-  const NotificationRecipientInput({
-    required this.userId,
+  const NotificationRecipientInput.user(
+    this.userId, {
     required this.isImportant,
+  }) : roleId = null,
+       allUsers = false;
+
+  const NotificationRecipientInput.role(
+    this.roleId, {
+    required this.isImportant,
+  }) : userId = null,
+       allUsers = false;
+
+  const NotificationRecipientInput.allUsers({required this.isImportant})
+    : userId = null,
+      roleId = null,
+      allUsers = true;
+
+  final int? userId;
+  final int? roleId;
+  final bool allUsers;
+  final bool isImportant;
+}
+
+class NotificationRecipientRole {
+  const NotificationRecipientRole({
+    required this.id,
+    required this.name,
+    required this.userCount,
   });
 
-  final int userId;
-  final bool isImportant;
+  final int id;
+  final String name;
+  final int userCount;
 }
 
 class NotificationDraft {
@@ -385,6 +411,7 @@ class Cargo {
     required this.unitHeightM,
     required this.unitWidthM,
     required this.unitLengthM,
+    this.companyNames = const [],
   });
 
   final int id;
@@ -396,6 +423,45 @@ class Cargo {
   final double unitHeightM;
   final double unitWidthM;
   final double unitLengthM;
+  final List<String> companyNames;
+}
+
+class CargoUnitOfMeasure {
+  const CargoUnitOfMeasure({
+    required this.id,
+    required this.abbreviation,
+    required this.description,
+  });
+
+  final int id;
+  final String abbreviation;
+  final String description;
+}
+
+class CargoCatalogueSnapshot {
+  const CargoCatalogueSnapshot({
+    required this.cargos,
+    required this.containers,
+    required this.movements,
+  });
+
+  final List<Cargo> cargos;
+  final List<CargoContainer> containers;
+  final List<CargoMovement> movements;
+}
+
+class CargoDetailsSnapshot {
+  const CargoDetailsSnapshot({
+    required this.cargo,
+    required this.containers,
+    required this.movements,
+    this.shippingLabel,
+  });
+
+  final Cargo cargo;
+  final List<CargoContainer> containers;
+  final ShippingLabel? shippingLabel;
+  final List<CargoMovement> movements;
 }
 
 class ShippingRoute {
@@ -439,6 +505,7 @@ class ShippingLabel {
     required this.routes,
     required this.items,
     this.remarks,
+    this.evidenceCount = 0,
   });
 
   final int id;
@@ -450,6 +517,7 @@ class ShippingLabel {
   final DateTime createdAt;
   final List<ShippingRoute> routes;
   final List<ShippingListItem> items;
+  final int evidenceCount;
 }
 
 enum CargoMovementType { onloading, unloading }
@@ -476,6 +544,7 @@ class CargoMovement {
     required this.createdAt,
     required this.items,
     this.remarks,
+    this.evidenceCount = 0,
   });
 
   final int id;
@@ -486,6 +555,7 @@ class CargoMovement {
   final String? remarks;
   final DateTime createdAt;
   final List<ShippingListItem> items;
+  final int evidenceCount;
 }
 
 class ContainerStandardizedSize {

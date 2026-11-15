@@ -7,6 +7,7 @@ class NotificationsPage extends StatefulWidget {
   const NotificationsPage({
     super.key,
     this.notifications = const [],
+    this.recipientRoles = const [],
     this.loading = false,
     this.errorMessage,
     this.onRefresh,
@@ -16,6 +17,7 @@ class NotificationsPage extends StatefulWidget {
   });
 
   final List<HarbourNotificationSummary> notifications;
+  final List<NotificationRecipientRole> recipientRoles;
   final bool loading;
   final String? errorMessage;
   final Future<void> Function()? onRefresh;
@@ -50,7 +52,7 @@ class _NotificationsPageState extends State<NotificationsPage> {
   Future<void> _create() async {
     final draft = await showDialog<NotificationDraft>(
       context: context,
-      builder: (_) => const _CreateNotificationDialog(),
+      builder: (_) => _CreateNotificationDialog(roles: widget.recipientRoles),
     );
     if (draft != null) await widget.onCreate?.call(draft);
   }
@@ -72,7 +74,7 @@ class _NotificationsPageState extends State<NotificationsPage> {
   Future<void> _dispatch(int notificationId) async {
     final recipients = await showDialog<List<NotificationRecipientInput>>(
       context: context,
-      builder: (_) => const _RecipientsDialog(),
+      builder: (_) => _RecipientsDialog(roles: widget.recipientRoles),
     );
     if (recipients != null) {
       await widget.onDispatch?.call(notificationId, recipients);
@@ -289,7 +291,9 @@ class _NotificationsPageState extends State<NotificationsPage> {
 }
 
 class _CreateNotificationDialog extends StatefulWidget {
-  const _CreateNotificationDialog();
+  const _CreateNotificationDialog({required this.roles});
+
+  final List<NotificationRecipientRole> roles;
 
   @override
   State<_CreateNotificationDialog> createState() =>
@@ -301,6 +305,8 @@ class _CreateNotificationDialogState extends State<_CreateNotificationDialog> {
   final _title = TextEditingController();
   final _content = TextEditingController();
   final _recipientIds = TextEditingController();
+  _RecipientTargetMode _targetMode = _RecipientTargetMode.individual;
+  int? _roleId;
   bool _important = false;
 
   @override
@@ -318,8 +324,10 @@ class _CreateNotificationDialogState extends State<_CreateNotificationDialog> {
       NotificationDraft(
         title: _title.text.trim(),
         content: _content.text.trim(),
-        recipients: _parseRecipients(
+        recipients: _buildRecipients(
+          _targetMode,
           _recipientIds.text,
+          _roleId,
           isImportant: _important,
         )!,
       ),
@@ -351,15 +359,13 @@ class _CreateNotificationDialogState extends State<_CreateNotificationDialog> {
                 validator: _requiredText,
               ),
               const SizedBox(height: 12),
-              TextFormField(
-                controller: _recipientIds,
-                decoration: const InputDecoration(
-                  labelText: 'Recipient user IDs',
-                  hintText: 'Example: 2, 5, 8',
-                  helperText:
-                      'Use real user IDs from the current tenant, separated by commas.',
-                ),
-                validator: _recipientValidator,
+              _RecipientTargetFields(
+                mode: _targetMode,
+                roles: widget.roles,
+                selectedRoleId: _roleId,
+                userIdsController: _recipientIds,
+                onModeChanged: (value) => setState(() => _targetMode = value),
+                onRoleChanged: (value) => setState(() => _roleId = value),
               ),
               CheckboxListTile(
                 contentPadding: EdgeInsets.zero,
@@ -388,7 +394,9 @@ class _CreateNotificationDialogState extends State<_CreateNotificationDialog> {
 }
 
 class _RecipientsDialog extends StatefulWidget {
-  const _RecipientsDialog();
+  const _RecipientsDialog({required this.roles});
+
+  final List<NotificationRecipientRole> roles;
 
   @override
   State<_RecipientsDialog> createState() => _RecipientsDialogState();
@@ -397,6 +405,8 @@ class _RecipientsDialog extends StatefulWidget {
 class _RecipientsDialogState extends State<_RecipientsDialog> {
   final _form = GlobalKey<FormState>();
   final _recipientIds = TextEditingController();
+  _RecipientTargetMode _targetMode = _RecipientTargetMode.individual;
+  int? _roleId;
   bool _important = false;
 
   @override
@@ -415,13 +425,13 @@ class _RecipientsDialogState extends State<_RecipientsDialog> {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            TextFormField(
-              controller: _recipientIds,
-              decoration: const InputDecoration(
-                labelText: 'Additional recipient user IDs',
-                hintText: 'Example: 3, 7',
-              ),
-              validator: _recipientValidator,
+            _RecipientTargetFields(
+              mode: _targetMode,
+              roles: widget.roles,
+              selectedRoleId: _roleId,
+              userIdsController: _recipientIds,
+              onModeChanged: (value) => setState(() => _targetMode = value),
+              onRoleChanged: (value) => setState(() => _roleId = value),
             ),
             CheckboxListTile(
               contentPadding: EdgeInsets.zero,
@@ -443,12 +453,102 @@ class _RecipientsDialogState extends State<_RecipientsDialog> {
           if (!(_form.currentState?.validate() ?? false)) return;
           Navigator.pop(
             context,
-            _parseRecipients(_recipientIds.text, isImportant: _important),
+            _buildRecipients(
+              _targetMode,
+              _recipientIds.text,
+              _roleId,
+              isImportant: _important,
+            ),
           );
         },
         icon: const Icon(Icons.send_outlined),
         label: const Text('Dispatch'),
       ),
+    ],
+  );
+}
+
+enum _RecipientTargetMode { individual, role, allUsers }
+
+class _RecipientTargetFields extends StatelessWidget {
+  const _RecipientTargetFields({
+    required this.mode,
+    required this.roles,
+    required this.selectedRoleId,
+    required this.userIdsController,
+    required this.onModeChanged,
+    required this.onRoleChanged,
+  });
+
+  final _RecipientTargetMode mode;
+  final List<NotificationRecipientRole> roles;
+  final int? selectedRoleId;
+  final TextEditingController userIdsController;
+  final ValueChanged<_RecipientTargetMode> onModeChanged;
+  final ValueChanged<int?> onRoleChanged;
+
+  @override
+  Widget build(BuildContext context) => Column(
+    crossAxisAlignment: CrossAxisAlignment.start,
+    children: [
+      DropdownButtonFormField<_RecipientTargetMode>(
+        initialValue: mode,
+        decoration: const InputDecoration(labelText: 'Send to'),
+        items: const [
+          DropdownMenuItem(
+            value: _RecipientTargetMode.individual,
+            child: Text('Selected users'),
+          ),
+          DropdownMenuItem(
+            value: _RecipientTargetMode.role,
+            child: Text('Everyone with a role'),
+          ),
+          DropdownMenuItem(
+            value: _RecipientTargetMode.allUsers,
+            child: Text('All users'),
+          ),
+        ],
+        onChanged: (value) {
+          if (value != null) onModeChanged(value);
+        },
+      ),
+      const SizedBox(height: 12),
+      if (mode == _RecipientTargetMode.individual)
+        TextFormField(
+          controller: userIdsController,
+          decoration: const InputDecoration(
+            labelText: 'Recipient user IDs',
+            hintText: 'Example: 2, 5, 8',
+            helperText: 'Separate multiple user IDs with commas.',
+          ),
+          validator: _recipientValidator,
+        )
+      else if (mode == _RecipientTargetMode.role)
+        DropdownButtonFormField<int>(
+          initialValue: selectedRoleId,
+          decoration: const InputDecoration(labelText: 'Recipient role'),
+          items: roles
+              .map(
+                (role) => DropdownMenuItem(
+                  value: role.id,
+                  child: Text('${role.name} (${role.userCount} users)'),
+                ),
+              )
+              .toList(),
+          onChanged: onRoleChanged,
+          validator: (value) => value == null
+              ? roles.isEmpty
+                    ? 'No roles are available from the server.'
+                    : 'Select a recipient role.'
+              : null,
+        )
+      else
+        const ListTile(
+          contentPadding: EdgeInsets.zero,
+          leading: Icon(Icons.groups_rounded),
+          title: Text('Send to every user in this tenant'),
+          subtitle: Text('Each user will receive one notification.'),
+        ),
     ],
   );
 }
@@ -583,8 +683,26 @@ List<NotificationRecipientInput>? _parseRecipients(
   if (uniqueIds.length != ids.length) return null;
   return uniqueIds
       .map(
-        (id) =>
-            NotificationRecipientInput(userId: id, isImportant: isImportant),
+        (id) => NotificationRecipientInput.user(id, isImportant: isImportant),
       )
       .toList();
 }
+
+List<NotificationRecipientInput>? _buildRecipients(
+  _RecipientTargetMode mode,
+  String userIds,
+  int? roleId, {
+  required bool isImportant,
+}) => switch (mode) {
+  _RecipientTargetMode.individual => _parseRecipients(
+    userIds,
+    isImportant: isImportant,
+  ),
+  _RecipientTargetMode.role =>
+    roleId == null
+        ? null
+        : [NotificationRecipientInput.role(roleId, isImportant: isImportant)],
+  _RecipientTargetMode.allUsers => [
+    NotificationRecipientInput.allUsers(isImportant: isImportant),
+  ],
+};

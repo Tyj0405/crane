@@ -12,6 +12,11 @@ import 'package:protobuf/well_known_types/google/protobuf/timestamp.pb.dart'
 import '../gen/harbour/auth/v1/service.connect.client.dart';
 import '../gen/harbour/auth/v1/service.pb.dart' as authv1;
 import '../gen/harbour/auth/v1/two_factor.pb.dart' as authv1;
+import '../gen/harbour/cargo/v1/create_cargo.pb.dart' as cargov1;
+import '../gen/harbour/cargo/v1/get_cargo.pb.dart' as cargov1;
+import '../gen/harbour/cargo/v1/service.connect.client.dart';
+import '../gen/harbour/cargo/v1/service.pb.dart' as cargov1;
+import '../gen/harbour/cargo/v1/update_cargo.pb.dart' as cargov1;
 import '../gen/harbour/file/v1/service.connect.client.dart';
 import '../gen/harbour/file/v1/service.pb.dart' as filev1;
 import '../gen/harbour/file/v1/upload_file.pb.dart' as filev1;
@@ -26,15 +31,22 @@ import '../gen/harbour/notification/v1/get_notification.pb.dart'
     as notificationv1;
 import '../gen/harbour/notification/v1/service.connect.client.dart';
 import '../gen/harbour/notification/v1/service.pb.dart' as notificationv1;
+import '../gen/harbour/shipping/list/v1/get_shipping_list.pb.dart'
+    as shippinglistv1;
+import '../gen/harbour/shipping/movement/v1/get_shipping_movement.pb.dart'
+    as shippingmovementv1;
 import '../gen/harbour/task/v1/append_task_log.pb.dart' as taskv1;
 import '../gen/harbour/task/v1/create_task.pb.dart' as taskv1;
 import '../gen/harbour/task/v1/service.connect.client.dart';
 import '../gen/harbour/task/v1/service.pb.dart' as taskv1;
 import '../gen/harbour/types/v1/file.pb.dart' as typesv1;
+import '../gen/harbour/types/v1/cargo.pb.dart' as typesv1;
+import '../gen/harbour/types/v1/container.pb.dart' as typesv1;
 import '../gen/harbour/types/v1/incident.pb.dart' as typesv1;
 import '../gen/harbour/types/v1/notification.pb.dart' as typesv1;
 import '../gen/harbour/types/v1/pagination.pb.dart' as typesv1;
 import '../gen/harbour/types/v1/task.pb.dart' as typesv1;
+import '../gen/harbour/types/v1/shipping.pb.dart' as typesv1;
 import '../operations/models.dart';
 
 typedef HarbourGatewayFactory = HarbourGateway Function(String serverAddress);
@@ -61,6 +73,7 @@ abstract interface class HarbourGateway {
   int? get currentUserId;
   IncidentGateway get incidents;
   TaskGateway get tasks;
+  CargoGateway get cargo;
   NotificationGateway get notifications;
 
   Future<LoginResult> login({
@@ -93,7 +106,16 @@ abstract interface class TaskGateway {
   Future<void> assignTasks(Set<int> taskIds, int assignedUserId);
 }
 
+abstract interface class CargoGateway {
+  Future<CargoCatalogueSnapshot> listCargos({String query = ''});
+  Future<CargoDetailsSnapshot> getCargo(int cargoId);
+  Future<int> createCargo(Cargo cargo);
+  Future<void> updateCargo(Cargo cargo);
+  Future<List<CargoUnitOfMeasure>> listUnitOfMeasures();
+}
+
 abstract interface class NotificationGateway {
+  Future<List<NotificationRecipientRole>> listNotificationRecipientRoles();
   Future<List<HarbourUserNotification>> listMyNotifications({
     bool? read,
     bool? isImportant,
@@ -124,6 +146,7 @@ final class HarbourApi implements HarbourGateway {
       _fileClient,
     );
     tasks = ConnectTaskGateway(TaskServiceClient(_transport));
+    cargo = ConnectCargoGateway(CargoServiceClient(_transport));
     notifications = ConnectNotificationGateway(
       UserNotificationServiceClient(_transport),
       AdminNotificationServiceClient(_transport),
@@ -148,6 +171,9 @@ final class HarbourApi implements HarbourGateway {
 
   @override
   late final TaskGateway tasks;
+
+  @override
+  late final CargoGateway cargo;
 
   @override
   late final NotificationGateway notifications;
@@ -541,11 +567,174 @@ final class ConnectTaskGateway implements TaskGateway {
   }
 }
 
+final class ConnectCargoGateway implements CargoGateway {
+  ConnectCargoGateway(this._client);
+
+  final CargoServiceClient _client;
+
+  @override
+  Future<CargoCatalogueSnapshot> listCargos({String query = ''}) async {
+    try {
+      final summaries = <cargov1.CargoSummary>[];
+      var page = 1;
+      var totalPage = 1;
+      do {
+        final response = await _client.listCargos(
+          cargov1.ListCargosRequest(
+            query: query,
+            pagination: typesv1.PaginationRequest(page: page, pageSize: 200),
+          ),
+        );
+        summaries.addAll(response.cargos);
+        totalPage = response.pagination.totalPage;
+        page++;
+      } while (page <= totalPage);
+
+      final cargos = summaries.map(_cargoFromSummaryProto).toList();
+      final containers = <int, CargoContainer>{};
+      final movements = <String, CargoMovement>{};
+      for (final summary in summaries) {
+        final cargoId = summary.cargo.id.toInt();
+        for (final value in summary.containers) {
+          final existing = containers[value.id.toInt()];
+          final cargoIds = {...?existing?.cargoIds, cargoId}.toList()..sort();
+          containers[value.id.toInt()] = _cargoContainerFromProto(
+            value,
+            cargoIds: cargoIds,
+          );
+        }
+        if (summary.hasLatestMovement()) {
+          final movement = _cargoMovementFromProto(summary.latestMovement);
+          movements['${movement.type.name}:${movement.id}'] = movement;
+        }
+      }
+      return CargoCatalogueSnapshot(
+        cargos: cargos,
+        containers: containers.values.toList(),
+        movements: movements.values.toList(),
+      );
+    } catch (error) {
+      throw HarbourApiException.from(error);
+    }
+  }
+
+  @override
+  Future<CargoDetailsSnapshot> getCargo(int cargoId) async {
+    try {
+      final response = await _client.getCargo(
+        cargov1.GetCargoRequest(cargoId: fixnum.Int64(cargoId)),
+      );
+      final details = response.details;
+      return CargoDetailsSnapshot(
+        cargo: _cargoFromProto(details.cargo),
+        containers: details.containers
+            .map(
+              (value) => _cargoContainerFromProto(value, cargoIds: [cargoId]),
+            )
+            .toList(),
+        shippingLabel: details.hasShippingList()
+            ? _shippingLabelFromProto(details.shippingList)
+            : null,
+        movements: details.shippingMovements
+            .map(_cargoMovementFromProto)
+            .toList(),
+      );
+    } catch (error) {
+      throw HarbourApiException.from(error);
+    }
+  }
+
+  @override
+  Future<int> createCargo(Cargo cargo) async {
+    try {
+      final response = await _client.createCargo(
+        cargov1.CreateCargoRequest(
+          info: cargov1.CreateCargo(
+            name: cargo.name,
+            description: cargo.description,
+            quantity: cargo.quantity,
+            unitOfMeasureId: fixnum.Int64(cargo.unitOfMeasureId),
+            unitHeightM: cargo.unitHeightM,
+            unitWidthM: cargo.unitWidthM,
+            unitLengthM: cargo.unitLengthM,
+          ),
+        ),
+      );
+      return response.createdId.toInt();
+    } catch (error) {
+      throw HarbourApiException.from(error);
+    }
+  }
+
+  @override
+  Future<void> updateCargo(Cargo cargo) async {
+    try {
+      await _client.updateCargo(
+        cargov1.UpdateCargoRequest(
+          cargoId: fixnum.Int64(cargo.id),
+          info: cargov1.UpdateCargo(
+            name: cargo.name,
+            description: cargo.description,
+            quantity: cargo.quantity,
+            unitOfMeasureId: fixnum.Int64(cargo.unitOfMeasureId),
+            unitHeightM: cargo.unitHeightM,
+            unitWidthM: cargo.unitWidthM,
+            unitLengthM: cargo.unitLengthM,
+          ),
+        ),
+      );
+    } catch (error) {
+      throw HarbourApiException.from(error);
+    }
+  }
+
+  @override
+  Future<List<CargoUnitOfMeasure>> listUnitOfMeasures() async {
+    try {
+      final response = await _client.listUnitOfMeasures(
+        cargov1.ListUnitOfMeasuresRequest(),
+      );
+      return response.unitOfMeasures
+          .map(
+            (value) => CargoUnitOfMeasure(
+              id: value.id.toInt(),
+              abbreviation: value.abbreviation,
+              description: value.description,
+            ),
+          )
+          .toList();
+    } catch (error) {
+      throw HarbourApiException.from(error);
+    }
+  }
+}
+
 final class ConnectNotificationGateway implements NotificationGateway {
   ConnectNotificationGateway(this._userClient, this._adminClient);
 
   final UserNotificationServiceClient _userClient;
   final AdminNotificationServiceClient _adminClient;
+
+  @override
+  Future<List<NotificationRecipientRole>>
+  listNotificationRecipientRoles() async {
+    try {
+      final response = await _adminClient.listNotificationRecipientRoles(
+        notificationv1.ListNotificationRecipientRolesRequest(),
+      );
+      return response.roles
+          .map(
+            (value) => NotificationRecipientRole(
+              id: value.id.toInt(),
+              name: value.name,
+              userCount: value.userCount,
+            ),
+          )
+          .toList();
+    } catch (error) {
+      throw HarbourApiException.from(error);
+    }
+  }
 
   @override
   Future<List<HarbourUserNotification>> listMyNotifications({
@@ -688,10 +877,138 @@ HarbourNotificationDispatch _notificationDispatchFromProto(
 
 notificationv1.NotificationRecipient _recipientToProto(
   NotificationRecipientInput value,
-) => notificationv1.NotificationRecipient(
-  userId: fixnum.Int64(value.userId),
-  isImportant: value.isImportant,
+) {
+  final userId = value.userId;
+  if (userId != null) {
+    return notificationv1.NotificationRecipient(
+      userId: fixnum.Int64(userId),
+      isImportant: value.isImportant,
+    );
+  }
+  final roleId = value.roleId;
+  if (roleId != null) {
+    return notificationv1.NotificationRecipient(
+      roleId: fixnum.Int64(roleId),
+      isImportant: value.isImportant,
+    );
+  }
+  return notificationv1.NotificationRecipient(
+    allUsers: value.allUsers,
+    isImportant: value.isImportant,
+  );
+}
+
+Cargo _cargoFromSummaryProto(cargov1.CargoSummary value) {
+  final cargo = _cargoFromProto(value.cargo);
+  return Cargo(
+    id: cargo.id,
+    name: cargo.name,
+    description: cargo.description,
+    quantity: cargo.quantity,
+    unitOfMeasureId: cargo.unitOfMeasureId,
+    unitAbbreviation: cargo.unitAbbreviation,
+    unitHeightM: cargo.unitHeightM,
+    unitWidthM: cargo.unitWidthM,
+    unitLengthM: cargo.unitLengthM,
+    companyNames: value.companies.map((company) => company.name).toList(),
+  );
+}
+
+Cargo _cargoFromProto(typesv1.Cargo value) => Cargo(
+  id: value.id.toInt(),
+  name: value.name,
+  description: value.description,
+  quantity: value.quantity,
+  unitOfMeasureId: value.unitOfMeasure.id.toInt(),
+  unitAbbreviation: value.unitOfMeasure.abbreviation,
+  unitHeightM: value.unitHeightM,
+  unitWidthM: value.unitWidthM,
+  unitLengthM: value.unitLengthM,
 );
+
+CargoContainer _cargoContainerFromProto(
+  typesv1.CargoContainer value, {
+  required List<int> cargoIds,
+}) => CargoContainer(
+  id: value.id.toInt(),
+  cin: value.cin.trim(),
+  size: ContainerStandardizedSize(
+    id: value.size.id.toInt(),
+    widthFt: value.size.widthFt,
+    lengthFt: value.size.lengthFt,
+    heightFt: value.size.heightFt,
+  ),
+  cargoIds: cargoIds,
+);
+
+CargoMovement _cargoMovementFromProto(
+  shippingmovementv1.ShippingMovementSummary value,
+) {
+  final info = value.shippingMovement;
+  final type = switch (info.movementType) {
+    typesv1.ShippingMovementType.SHIPPING_MOVEMENT_TYPE_ONLOADING =>
+      CargoMovementType.onloading,
+    typesv1.ShippingMovementType.SHIPPING_MOVEMENT_TYPE_UNLOADING =>
+      CargoMovementType.unloading,
+    _ => throw const HarbourApiException(
+      'The server returned an unknown cargo movement type.',
+    ),
+  };
+  return CargoMovement(
+    id: info.id.toInt(),
+    type: type,
+    shippingLabelId: info.shippingLabelId.toInt(),
+    vesselId: info.vessel.id.toInt(),
+    vesselName: info.vessel.name,
+    remarks: info.hasRemarks() ? info.remarks : null,
+    createdAt: info.createdAt.toDateTime().toLocal(),
+    items: value.items
+        .map(
+          (item) => ShippingListItem(
+            id: item.id.toInt(),
+            cargoId: item.id.toInt(),
+            cargoName: item.name,
+          ),
+        )
+        .toList(),
+    evidenceCount: value.evidenceCount,
+  );
+}
+
+ShippingLabel _shippingLabelFromProto(
+  shippinglistv1.ShippingListSummary value,
+) {
+  final info = value.info;
+  return ShippingLabel(
+    id: info.id.toInt(),
+    companyId: info.company.id.toInt(),
+    companyName: info.company.name,
+    shippingCompanyId: info.shippingCompany.id.toInt(),
+    shippingCompanyName: info.shippingCompany.name,
+    remarks: info.hasRemarks() ? info.remarks : null,
+    createdAt: info.createdAt.toDateTime().toLocal(),
+    routes: info.routes
+        .map(
+          (route) => ShippingRoute(
+            orderNo: route.orderNo,
+            addressId: route.address.id.toInt(),
+            addressLabel: route.address.formattedAddress,
+            callsign: route.hasCallsign() ? route.callsign : null,
+          ),
+        )
+        .toList(),
+    items: value.cargos
+        .map(
+          (cargo) => ShippingListItem(
+            id: cargo.id.toInt(),
+            cargoId: cargo.id.toInt(),
+            cargoName: cargo.name,
+          ),
+        )
+        .toList(),
+    evidenceCount: value.evidenceCount,
+  );
+}
 
 Incident _incidentFromProto(
   typesv1.Incident info,

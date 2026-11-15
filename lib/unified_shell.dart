@@ -158,14 +158,17 @@ class _UnifiedHarbourShellState extends State<UnifiedHarbourShell> {
   static const _incidentPollPeriod = Duration(seconds: 5);
   static const _taskPollPeriod = Duration(seconds: 5);
   static const _notificationPollPeriod = Duration(seconds: 5);
+  static const _cargoPollPeriod = Duration(seconds: 5);
 
   HarbourSection _section = HarbourSection.dashboard;
   int _selectedDashboardId = MockData.userDashboardPreference.dashboardId;
   late List<Incident> _incidents;
   late List<PortTask> _tasks;
   List<HarbourNotificationSummary> _notifications = [];
+  List<NotificationRecipientRole> _notificationRecipientRoles = [];
   List<HarbourUserNotification> _myNotifications = [];
   late List<Cargo> _cargos;
+  List<CargoUnitOfMeasure> _cargoUnits = [];
   late List<CargoContainer> _containers;
   late List<ShippingLabel> _shippingLabels;
   late List<CargoMovement> _movements;
@@ -185,6 +188,10 @@ class _UnifiedHarbourShellState extends State<UnifiedHarbourShell> {
   bool _myNotificationLoading = false;
   String? _notificationError;
   String? _myNotificationError;
+  Future<void>? _cargoRequest;
+  Timer? _cargoPollTimer;
+  bool _cargoLoading = false;
+  String? _cargoError;
 
   @override
   void initState() {
@@ -192,6 +199,14 @@ class _UnifiedHarbourShellState extends State<UnifiedHarbourShell> {
     _incidents = MockData.incidents();
     _tasks = MockData.tasks();
     _cargos = [...MockData.cargos];
+    _cargoUnits = {
+      for (final cargo in _cargos)
+        cargo.unitOfMeasureId: CargoUnitOfMeasure(
+          id: cargo.unitOfMeasureId,
+          abbreviation: cargo.unitAbbreviation,
+          description: cargo.unitAbbreviation,
+        ),
+    }.values.toList();
     _containers = [...MockData.containers];
     _shippingLabels = [...MockData.shippingLabels];
     _movements = [...MockData.movements];
@@ -208,7 +223,13 @@ class _UnifiedHarbourShellState extends State<UnifiedHarbourShell> {
     _incidents = [];
     _tasks = [];
     _notifications = [];
+    _notificationRecipientRoles = [];
     _myNotifications = [];
+    _cargos = [];
+    _cargoUnits = [];
+    _containers = [];
+    _shippingLabels = [];
+    _movements = [];
     _incidentPollTimer?.cancel();
     _incidentPollTimer = Timer.periodic(
       _incidentPollPeriod,
@@ -224,11 +245,17 @@ class _UnifiedHarbourShellState extends State<UnifiedHarbourShell> {
       unawaited(_loadNotifications(silent: true));
       unawaited(_loadMyNotifications(silent: true));
     });
+    _cargoPollTimer?.cancel();
+    _cargoPollTimer = Timer.periodic(
+      _cargoPollPeriod,
+      (_) => unawaited(_loadCargos(silent: true)),
+    );
     WidgetsBinding.instance.addPostFrameCallback((_) {
       unawaited(_loadIncidents());
       unawaited(_loadTasks());
       unawaited(_loadNotifications());
       unawaited(_loadMyNotifications());
+      unawaited(_loadCargos());
     });
   }
 
@@ -237,6 +264,7 @@ class _UnifiedHarbourShellState extends State<UnifiedHarbourShell> {
     _incidentPollTimer?.cancel();
     _taskPollTimer?.cancel();
     _notificationPollTimer?.cancel();
+    _cargoPollTimer?.cancel();
     super.dispose();
   }
 
@@ -249,6 +277,9 @@ class _UnifiedHarbourShellState extends State<UnifiedHarbourShell> {
     } else if (value == HarbourSection.notifications) {
       unawaited(_loadNotifications(silent: true));
       unawaited(_loadMyNotifications(silent: true));
+    } else if (value == HarbourSection.cargo ||
+        value == HarbourSection.shippingLabels) {
+      unawaited(_loadCargos(silent: true));
     }
   }
 
@@ -660,10 +691,14 @@ class _UnifiedHarbourShellState extends State<UnifiedHarbourShell> {
       });
     }
     try {
-      final notifications = await api.notifications.listNotifications();
+      final notificationsFuture = api.notifications.listNotifications();
+      final rolesFuture = api.notifications.listNotificationRecipientRoles();
+      final notifications = await notificationsFuture;
+      final roles = await rolesFuture;
       if (!mounted || !identical(api, _api)) return;
       setState(() {
         _notifications = notifications;
+        _notificationRecipientRoles = roles;
         _notificationLoading = false;
         _notificationError = null;
       });
@@ -791,14 +826,104 @@ class _UnifiedHarbourShellState extends State<UnifiedHarbourShell> {
     }
   }
 
-  void _createCargo(Cargo value) {
-    setState(() => _cargos = [value, ..._cargos]);
+  Future<void> _loadCargos({bool silent = false}) async {
+    final api = _api;
+    if (api == null || !mounted) return;
+    final activeRequest = _cargoRequest;
+    if (activeRequest != null) {
+      await activeRequest;
+      if (!silent && mounted && identical(api, _api)) {
+        await _loadCargos();
+      }
+      return;
+    }
+
+    final request = _fetchCargos(api, silent: silent);
+    _cargoRequest = request;
+    try {
+      await request;
+    } finally {
+      if (identical(_cargoRequest, request)) _cargoRequest = null;
+    }
   }
 
-  void _updateCargo(Cargo value) {
-    final index = _cargos.indexWhere((item) => item.id == value.id);
-    if (index < 0) return;
-    setState(() => _cargos = [..._cargos]..[index] = value);
+  Future<void> _fetchCargos(HarbourGateway api, {required bool silent}) async {
+    if (!silent) {
+      setState(() {
+        _cargoLoading = true;
+        _cargoError = null;
+      });
+    }
+    try {
+      final catalogueFuture = api.cargo.listCargos();
+      final unitsFuture = api.cargo.listUnitOfMeasures();
+      final catalogue = await catalogueFuture;
+      final units = await unitsFuture;
+      if (!mounted || !identical(api, _api)) return;
+      setState(() {
+        _cargos = catalogue.cargos;
+        _containers = catalogue.containers;
+        _movements = catalogue.movements;
+        _cargoUnits = units;
+        _cargoLoading = false;
+        _cargoError = null;
+      });
+    } catch (error) {
+      if (!mounted || !identical(api, _api) || silent) return;
+      final message = HarbourApiException.from(error).message;
+      setState(() {
+        _cargoLoading = false;
+        _cargoError = message;
+      });
+      _showMessage(message, error: true);
+    }
+  }
+
+  Future<void> _createCargo(Cargo value) async {
+    final api = _api;
+    if (api == null) {
+      setState(() => _cargos = [value, ..._cargos]);
+      return;
+    }
+    try {
+      final createdID = await api.cargo.createCargo(value);
+      await _loadCargos();
+      if (mounted) _showMessage('Cargo CGO-$createdID registered.');
+    } catch (error) {
+      if (mounted) {
+        _showMessage(HarbourApiException.from(error).message, error: true);
+      }
+    }
+  }
+
+  Future<void> _updateCargo(Cargo value) async {
+    final api = _api;
+    if (api == null) {
+      final index = _cargos.indexWhere((item) => item.id == value.id);
+      if (index >= 0) {
+        setState(() => _cargos = [..._cargos]..[index] = value);
+      }
+      return;
+    }
+    try {
+      await api.cargo.updateCargo(value);
+      await _loadCargos();
+      if (mounted) _showMessage('Cargo CGO-${value.id} updated.');
+    } catch (error) {
+      if (mounted) {
+        _showMessage(HarbourApiException.from(error).message, error: true);
+      }
+    }
+  }
+
+  Future<CargoDetailsSnapshot> _getCargoDetails(int cargoID) {
+    final api = _api;
+    if (api == null) {
+      return Future.error(
+        const HarbourApiException('Cargo details require a server connection.'),
+      );
+    }
+    return api.cargo.getCargo(cargoID);
   }
 
   void _saveContainer(CargoContainer value) {
@@ -926,6 +1051,7 @@ class _UnifiedHarbourShellState extends State<UnifiedHarbourShell> {
     ),
     HarbourSection.notifications => NotificationsPage(
       notifications: _notifications,
+      recipientRoles: _notificationRecipientRoles,
       loading: _notificationLoading,
       errorMessage: _notificationError,
       onRefresh: _loadNotifications,
@@ -1072,7 +1198,12 @@ class _UnifiedHarbourShellState extends State<UnifiedHarbourShell> {
       containers: _containers,
       labels: _shippingLabels,
       movements: _movements,
-      onCreateShippingLabel: _createShippingLabel,
+      unitOfMeasures: _cargoUnits,
+      loading: _cargoLoading,
+      errorMessage: _cargoError,
+      onRefresh: _loadCargos,
+      onGetCargoDetails: _getCargoDetails,
+      onCreateShippingLabel: _api == null ? _createShippingLabel : null,
       availableViews: const [CargoView.shippingLabels, CargoView.movements],
       initialView: CargoView.shippingLabels,
     ),
@@ -1091,9 +1222,14 @@ class _UnifiedHarbourShellState extends State<UnifiedHarbourShell> {
       containers: _containers,
       labels: _shippingLabels,
       movements: _movements,
+      unitOfMeasures: _cargoUnits,
+      loading: _cargoLoading,
+      errorMessage: _cargoError,
+      onRefresh: _loadCargos,
+      onGetCargoDetails: _getCargoDetails,
       onCreateCargo: _createCargo,
       onUpdateCargo: _updateCargo,
-      onSaveContainer: _saveContainer,
+      onSaveContainer: _api == null ? _saveContainer : null,
       availableViews: const [CargoView.catalogue, CargoView.containers],
       initialView: CargoView.catalogue,
     ),
