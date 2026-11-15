@@ -55,6 +55,10 @@ class _HarbourAuthGateState extends State<HarbourAuthGate> {
   String? _serverAddress;
   _AuthStep _step = _AuthStep.credentials;
   _TwoFactorMethod _twoFactorMethod = _TwoFactorMethod.email;
+  TwoFactorOptions _twoFactorOptions = const TwoFactorOptions(
+    authenticatorApp: false,
+  );
+  String? _twoFactorEmail;
   bool _obscurePassword = true;
   bool _busy = false;
   bool _authenticated = false;
@@ -104,12 +108,27 @@ class _HarbourAuthGateState extends State<HarbourAuthGate> {
       if (!mounted) return;
       _api = api;
       if (result.requiresTwoFactor) {
-        await api.sendEmailCode(_emailController.text.trim());
+        final options = await api.getTwoFactorOptions();
+        final method = options.hasEmail
+            ? _TwoFactorMethod.email
+            : options.authenticatorApp
+            ? _TwoFactorMethod.authenticator
+            : null;
+        if (method == null) {
+          throw const HarbourApiException(
+            'No supported two-factor authentication method is available.',
+          );
+        }
+        if (method == _TwoFactorMethod.email) {
+          await api.sendEmailCode(options.email!);
+        }
         if (!mounted) return;
         setState(() {
           _busy = false;
           _step = _AuthStep.emailCode;
-          _twoFactorMethod = _TwoFactorMethod.email;
+          _twoFactorMethod = method;
+          _twoFactorOptions = options;
+          _twoFactorEmail = options.email;
           _codeController.clear();
         });
       } else {
@@ -139,10 +158,13 @@ class _HarbourAuthGateState extends State<HarbourAuthGate> {
     });
     try {
       if (_twoFactorMethod == _TwoFactorMethod.email) {
-        await api.submitEmailCode(
-          email: _emailController.text.trim(),
-          code: _codeController.text,
-        );
+        final email = _twoFactorEmail;
+        if (email == null || email.isEmpty) {
+          throw const HarbourApiException(
+            'No email address is available for two-factor authentication.',
+          );
+        }
+        await api.submitEmailCode(email: email, code: _codeController.text);
       } else {
         await api.submitAuthenticatorCode(_codeController.text);
       }
@@ -165,6 +187,8 @@ class _HarbourAuthGateState extends State<HarbourAuthGate> {
     setState(() {
       _step = _AuthStep.credentials;
       _codeController.clear();
+      _twoFactorEmail = null;
+      _twoFactorOptions = const TwoFactorOptions(authenticatorApp: false);
       _errorMessage = null;
     });
   }
@@ -177,14 +201,18 @@ class _HarbourAuthGateState extends State<HarbourAuthGate> {
       _errorMessage = null;
     });
     try {
-      await api.sendEmailCode(_emailController.text.trim());
+      final email = _twoFactorEmail;
+      if (email == null || email.isEmpty) {
+        throw const HarbourApiException(
+          'No email address is available for two-factor authentication.',
+        );
+      }
+      await api.sendEmailCode(email);
       if (!mounted) return;
       setState(() => _busy = false);
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text('A new code was sent to ${_emailController.text}.'),
-        ),
-      );
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text('A new code was sent to $email.')));
     } catch (error) {
       if (!mounted) return;
       setState(() {
@@ -203,6 +231,8 @@ class _HarbourAuthGateState extends State<HarbourAuthGate> {
       _busy = false;
       _step = _AuthStep.credentials;
       _twoFactorMethod = _TwoFactorMethod.email;
+      _twoFactorEmail = null;
+      _twoFactorOptions = const TwoFactorOptions(authenticatorApp: false);
       _errorMessage = null;
       _api = null;
     });
@@ -216,8 +246,10 @@ class _HarbourAuthGateState extends State<HarbourAuthGate> {
       isScrollControlled: true,
       backgroundColor: Colors.transparent,
       constraints: const BoxConstraints(maxWidth: 640),
-      builder: (context) =>
-          _TwoFactorMethodSheet(selectedMethod: _twoFactorMethod),
+      builder: (context) => _TwoFactorMethodSheet(
+        selectedMethod: _twoFactorMethod,
+        options: _twoFactorOptions,
+      ),
     );
     if (selected == null || !mounted) return;
     setState(() {
@@ -305,10 +337,12 @@ class _HarbourAuthGateState extends State<HarbourAuthGate> {
                 formKey: _codeKey,
                 codeController: _codeController,
                 method: _twoFactorMethod,
-                email: _emailController.text.trim(),
+                email: _twoFactorEmail ?? '',
                 tenant: _tenantController.text.trim(),
                 server: _serverAddress!,
                 busy: _busy,
+                canSelectAnotherMethod:
+                    _twoFactorOptions.availableMethodCount > 1,
                 onBack: _backToCredentials,
                 onResend: () => unawaited(_resendCode()),
                 onSelectMethod: _selectTwoFactorMethod,
@@ -651,22 +685,15 @@ class _CredentialsForm extends StatelessWidget {
             key: const ValueKey('email-field'),
             controller: emailController,
             enabled: !busy,
-            keyboardType: TextInputType.emailAddress,
+            keyboardType: TextInputType.text,
             textInputAction: TextInputAction.next,
             autofillHints: const [AutofillHints.username, AutofillHints.email],
             decoration: _fieldDecoration(
-              label: 'Email (username)',
-              hint: 'name@company.com',
-              icon: Icons.mail_outline_rounded,
+              label: 'Username or email',
+              hint: 'username or name@company.com',
+              icon: Icons.person_outline_rounded,
             ),
-            validator: (value) {
-              final email = value?.trim() ?? '';
-              if (email.isEmpty) return 'Enter your email.';
-              if (!RegExp(r'^[^@\s]+@[^@\s]+\.[^@\s]+$').hasMatch(email)) {
-                return 'Enter a valid email address.';
-              }
-              return null;
-            },
+            validator: _required('Enter your username or email.'),
           ),
           const SizedBox(height: 16),
           TextFormField(
@@ -796,6 +823,7 @@ class _TwoFactorForm extends StatelessWidget {
     required this.tenant,
     required this.server,
     required this.busy,
+    required this.canSelectAnotherMethod,
     required this.onBack,
     required this.onResend,
     required this.onSelectMethod,
@@ -810,6 +838,7 @@ class _TwoFactorForm extends StatelessWidget {
   final String tenant;
   final String server;
   final bool busy;
+  final bool canSelectAnotherMethod;
   final VoidCallback onBack;
   final VoidCallback onResend;
   final VoidCallback onSelectMethod;
@@ -949,26 +978,28 @@ class _TwoFactorForm extends StatelessWidget {
                 ? const _ButtonProgress()
                 : const Text('Verify and continue'),
           ),
-          const SizedBox(height: 18),
-          const _OrDivider(),
-          const SizedBox(height: 18),
-          OutlinedButton.icon(
-            key: const ValueKey('select-two-factor-method'),
-            onPressed: busy ? null : onSelectMethod,
-            style: OutlinedButton.styleFrom(
-              minimumSize: const Size.fromHeight(50),
-              foregroundColor: _ink,
-              side: const BorderSide(color: Color(0xFFD1DCE2)),
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(13),
+          if (canSelectAnotherMethod) ...[
+            const SizedBox(height: 18),
+            const _OrDivider(),
+            const SizedBox(height: 18),
+            OutlinedButton.icon(
+              key: const ValueKey('select-two-factor-method'),
+              onPressed: busy ? null : onSelectMethod,
+              style: OutlinedButton.styleFrom(
+                minimumSize: const Size.fromHeight(50),
+                foregroundColor: _ink,
+                side: const BorderSide(color: Color(0xFFD1DCE2)),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(13),
+                ),
+              ),
+              icon: const Icon(Icons.swap_horiz_rounded, color: _teal),
+              label: const Text(
+                'Select another method',
+                style: TextStyle(fontWeight: FontWeight.w700),
               ),
             ),
-            icon: const Icon(Icons.swap_horiz_rounded, color: _teal),
-            label: const Text(
-              'Select another method',
-              style: TextStyle(fontWeight: FontWeight.w700),
-            ),
-          ),
+          ],
           const SizedBox(height: 18),
           const _PrototypeNotice(),
         ],
@@ -994,9 +1025,13 @@ class _OrDivider extends StatelessWidget {
 }
 
 class _TwoFactorMethodSheet extends StatelessWidget {
-  const _TwoFactorMethodSheet({required this.selectedMethod});
+  const _TwoFactorMethodSheet({
+    required this.selectedMethod,
+    required this.options,
+  });
 
   final _TwoFactorMethod selectedMethod;
+  final TwoFactorOptions options;
 
   @override
   Widget build(BuildContext context) => SafeArea(
@@ -1043,25 +1078,28 @@ class _TwoFactorMethodSheet extends StatelessWidget {
             ],
           ),
           const SizedBox(height: 16),
-          _TwoFactorMethodOption(
-            key: const ValueKey('method-email'),
-            icon: Icons.mark_email_unread_outlined,
-            title: 'Email',
-            description: 'Enter a 6-digit code sent to your email.',
-            selected: selectedMethod == _TwoFactorMethod.email,
-            onTap: () => Navigator.of(context).pop(_TwoFactorMethod.email),
-          ),
-          const SizedBox(height: 12),
-          _TwoFactorMethodOption(
-            key: const ValueKey('method-authenticator'),
-            icon: Icons.phonelink_lock_outlined,
-            title: 'Authenticator app',
-            description:
-                'Enter a 6-digit code generated by your authenticator app.',
-            selected: selectedMethod == _TwoFactorMethod.authenticator,
-            onTap: () =>
-                Navigator.of(context).pop(_TwoFactorMethod.authenticator),
-          ),
+          if (options.hasEmail)
+            _TwoFactorMethodOption(
+              key: const ValueKey('method-email'),
+              icon: Icons.mark_email_unread_outlined,
+              title: 'Email',
+              description: 'Enter a 6-digit code sent to your email.',
+              selected: selectedMethod == _TwoFactorMethod.email,
+              onTap: () => Navigator.of(context).pop(_TwoFactorMethod.email),
+            ),
+          if (options.hasEmail && options.authenticatorApp)
+            const SizedBox(height: 12),
+          if (options.authenticatorApp)
+            _TwoFactorMethodOption(
+              key: const ValueKey('method-authenticator'),
+              icon: Icons.phonelink_lock_outlined,
+              title: 'Authenticator app',
+              description:
+                  'Enter a 6-digit code generated by your authenticator app.',
+              selected: selectedMethod == _TwoFactorMethod.authenticator,
+              onTap: () =>
+                  Navigator.of(context).pop(_TwoFactorMethod.authenticator),
+            ),
           const SizedBox(height: 18),
           OutlinedButton(
             onPressed: () => Navigator.of(context).pop(),

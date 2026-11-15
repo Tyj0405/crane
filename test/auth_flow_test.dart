@@ -81,6 +81,56 @@ void main() {
     expect(find.byKey(const ValueKey('password-field')), findsOneWidget);
     expect(find.text('staff@westport.test'), findsOneWidget);
   });
+
+  testWidgets('username login opens authenticator when it is the only method', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: HarbourAuthGate(
+          gatewayFactory: _AuthenticatorOnlyHarbourGateway.new,
+          child: const _LogoutTestContent(),
+        ),
+      ),
+    );
+
+    await tester.tap(find.byKey(const ValueKey('server-selector')));
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.byKey(const ValueKey('server-address-field')),
+      '192.168.1.20:8080',
+    );
+    await tester.tap(find.byKey(const ValueKey('save-server-button')));
+    await tester.pumpAndSettle();
+
+    await tester.enterText(
+      find.byKey(const ValueKey('tenant-field')),
+      'westport',
+    );
+    await tester.enterText(
+      find.byKey(const ValueKey('email-field')),
+      'port.staff',
+    );
+    await tester.enterText(
+      find.byKey(const ValueKey('password-field')),
+      'password',
+    );
+    await tester.tap(find.byKey(const ValueKey('login-button')));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Authenticator verification'), findsOneWidget);
+    expect(find.text('Verify your email'), findsNothing);
+    expect(find.byKey(const ValueKey('resend-code')), findsNothing);
+    expect(
+      find.byKey(const ValueKey('select-two-factor-method')),
+      findsNothing,
+    );
+  });
 }
 
 class _FakeHarbourGateway implements HarbourGateway {
@@ -90,7 +140,13 @@ class _FakeHarbourGateway implements HarbourGateway {
   final String baseUrl;
 
   @override
+  int? get currentUserId => 201;
+
+  @override
   final IncidentGateway incidents = _FakeIncidentGateway();
+
+  @override
+  final TaskGateway tasks = _FakeTaskGateway();
 
   @override
   Future<LoginResult> login({
@@ -98,6 +154,13 @@ class _FakeHarbourGateway implements HarbourGateway {
     required String username,
     required String password,
   }) async => const LoginResult(requiresTwoFactor: true);
+
+  @override
+  Future<TwoFactorOptions> getTwoFactorOptions() async =>
+      const TwoFactorOptions(
+        email: 'staff@westport.test',
+        authenticatorApp: true,
+      );
 
   @override
   Future<void> logout() async {}
@@ -113,6 +176,14 @@ class _FakeHarbourGateway implements HarbourGateway {
     required String email,
     required String code,
   }) async {}
+}
+
+class _AuthenticatorOnlyHarbourGateway extends _FakeHarbourGateway {
+  _AuthenticatorOnlyHarbourGateway(super.baseUrl);
+
+  @override
+  Future<TwoFactorOptions> getTwoFactorOptions() async =>
+      const TwoFactorOptions(authenticatorApp: true);
 }
 
 class _FakeIncidentGateway implements IncidentGateway {
@@ -133,6 +204,23 @@ class _FakeIncidentGateway implements IncidentGateway {
 
   @override
   Future<Uint8List> viewFile(int fileId) async => Uint8List(0);
+}
+
+class _FakeTaskGateway implements TaskGateway {
+  @override
+  Future<int> appendTaskLog(PortTask task, TaskLog log) async => 1;
+
+  @override
+  Future<void> assignTasks(Set<int> taskIds, int assignedUserId) async {}
+
+  @override
+  Future<int> createTask(PortTask task) async => 1;
+
+  @override
+  Future<PortTask> getTask(int taskId) => throw UnimplementedError();
+
+  @override
+  Future<List<PortTask>> listTasks() async => [];
 }
 
 class _LogoutTestContent extends StatelessWidget {
