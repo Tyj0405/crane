@@ -13,6 +13,11 @@ class CargoPage extends StatefulWidget {
     required this.containers,
     required this.labels,
     required this.movements,
+    this.unitOfMeasures = const [],
+    this.loading = false,
+    this.errorMessage,
+    this.onRefresh,
+    this.onGetCargoDetails,
     this.onCreateCargo,
     this.onUpdateCargo,
     this.onSaveContainer,
@@ -30,8 +35,13 @@ class CargoPage extends StatefulWidget {
   final List<CargoContainer> containers;
   final List<ShippingLabel> labels;
   final List<CargoMovement> movements;
-  final ValueChanged<Cargo>? onCreateCargo;
-  final ValueChanged<Cargo>? onUpdateCargo;
+  final List<CargoUnitOfMeasure> unitOfMeasures;
+  final bool loading;
+  final String? errorMessage;
+  final Future<void> Function()? onRefresh;
+  final Future<CargoDetailsSnapshot> Function(int cargoId)? onGetCargoDetails;
+  final Future<void> Function(Cargo)? onCreateCargo;
+  final Future<void> Function(Cargo)? onUpdateCargo;
   final ValueChanged<CargoContainer>? onSaveContainer;
   final ValueChanged<ShippingLabel>? onCreateShippingLabel;
   final List<CargoView> availableViews;
@@ -59,6 +69,20 @@ class _CargoPageState extends State<CargoPage> {
     padding: const EdgeInsets.all(24),
     child: Column(
       children: [
+        if (widget.loading) const LinearProgressIndicator(minHeight: 3),
+        if (widget.errorMessage case final String message) ...[
+          MaterialBanner(
+            content: Text(message),
+            leading: const Icon(Icons.cloud_off_outlined),
+            actions: [
+              TextButton(
+                onPressed: widget.loading ? null : widget.onRefresh,
+                child: const Text('Retry'),
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+        ],
         LayoutBuilder(
           builder: (context, constraints) {
             final columns = constraints.maxWidth >= 1000
@@ -289,19 +313,22 @@ class _CargoPageState extends State<CargoPage> {
       builder: (context) => _CargoFormDialog(
         existing: existing,
         nextId: _nextId(widget.cargos.map((item) => item.id), 301),
-        unitOptions: {
-          for (final item in widget.cargos)
-            item.unitOfMeasureId: item.unitAbbreviation,
-        },
+        unitOptions: widget.unitOfMeasures.isNotEmpty
+            ? {
+                for (final item in widget.unitOfMeasures)
+                  item.id: item.abbreviation,
+              }
+            : {
+                for (final item in widget.cargos)
+                  item.unitOfMeasureId: item.unitAbbreviation,
+              },
       ),
     );
     if (cargo == null || !mounted) return;
     if (existing == null) {
-      widget.onCreateCargo?.call(cargo);
-      _showSessionMessage('Cargo CGO-${cargo.id} registered in mock data.');
+      await widget.onCreateCargo?.call(cargo);
     } else {
-      widget.onUpdateCargo?.call(cargo);
-      _showSessionMessage('Cargo CGO-${cargo.id} updated in mock data.');
+      await widget.onUpdateCargo?.call(cargo);
     }
   }
 
@@ -367,16 +394,30 @@ class _CargoPageState extends State<CargoPage> {
       .where((container) => container.cargoIds.contains(cargoId))
       .toList();
 
-  String _companyNamesFor(int cargoId) {
-    final names = _labelsFor(cargoId).map((label) => label.companyName).toSet();
+  String _companyNamesFor(Cargo cargo) {
+    final names = _labelsFor(
+      cargo.id,
+    ).map((label) => label.companyName).toSet();
+    names.addAll(cargo.companyNames);
     return names.isEmpty ? 'Not linked' : names.join(', ');
   }
 
-  void _showCargoDetails(Cargo cargo) {
-    final labels = _labelsFor(cargo.id)
+  int _movementEvidenceCount(CargoMovement movement) {
+    final loaded = movement.items.expand((item) => item.images).length;
+    return loaded > movement.evidenceCount ? loaded : movement.evidenceCount;
+  }
+
+  int _labelEvidenceCount(ShippingLabel label) {
+    final loaded = label.items.expand((item) => item.images).length;
+    return loaded > label.evidenceCount ? loaded : label.evidenceCount;
+  }
+
+  Future<void> _showCargoDetails(Cargo cargo) async {
+    var resolvedCargo = cargo;
+    var labels = _labelsFor(cargo.id)
       ..sort((a, b) => b.createdAt.compareTo(a.createdAt));
-    final containers = _containersFor(cargo.id);
-    final movements =
+    var containers = _containersFor(cargo.id);
+    var movements =
         widget.movements
             .where(
               (movement) =>
@@ -384,10 +425,24 @@ class _CargoPageState extends State<CargoPage> {
             )
             .toList()
           ..sort((a, b) => b.createdAt.compareTo(a.createdAt));
+    final getDetails = widget.onGetCargoDetails;
+    if (getDetails != null) {
+      try {
+        final details = await getDetails(cargo.id);
+        resolvedCargo = details.cargo;
+        containers = details.containers;
+        movements = details.movements;
+        labels = details.shippingLabel == null ? [] : [details.shippingLabel!];
+      } catch (error) {
+        if (mounted) _showSessionMessage(error.toString());
+        return;
+      }
+    }
+    if (!mounted) return;
     showDialog<void>(
       context: context,
       builder: (context) => AlertDialog(
-        title: Text('CGO-${cargo.id} · ${cargo.name}'),
+        title: Text('CGO-${resolvedCargo.id} · ${resolvedCargo.name}'),
         content: SizedBox(
           width: 720,
           child: SingleChildScrollView(
@@ -396,18 +451,18 @@ class _CargoPageState extends State<CargoPage> {
               mainAxisSize: MainAxisSize.min,
               children: [
                 const _DialogSectionTitle('Cargo record'),
-                _DetailLine('Description', cargo.description),
+                _DetailLine('Description', resolvedCargo.description),
                 _DetailLine(
                   'Quantity',
-                  '${formatNumber(cargo.quantity)} ${cargo.unitAbbreviation}',
+                  '${formatNumber(resolvedCargo.quantity)} ${resolvedCargo.unitAbbreviation}',
                 ),
                 _DetailLine(
                   'Unit of measure',
-                  '${cargo.unitAbbreviation} (UOM-${cargo.unitOfMeasureId})',
+                  '${resolvedCargo.unitAbbreviation} (UOM-${resolvedCargo.unitOfMeasureId})',
                 ),
                 _DetailLine(
                   'Unit dimensions',
-                  '${cargo.unitHeightM} × ${cargo.unitWidthM} × ${cargo.unitLengthM} m',
+                  '${resolvedCargo.unitHeightM} × ${resolvedCargo.unitWidthM} × ${resolvedCargo.unitLengthM} m',
                 ),
                 const SizedBox(height: 16),
                 const _DialogSectionTitle('Related records'),
@@ -417,7 +472,15 @@ class _CargoPageState extends State<CargoPage> {
                       ? 'Not linked'
                       : labels.map((label) => 'SHP-${label.id}').join(', '),
                 ),
-                _DetailLine('Companies', _companyNamesFor(cargo.id)),
+                _DetailLine(
+                  'Companies',
+                  labels.isEmpty
+                      ? _companyNamesFor(cargo)
+                      : labels
+                            .map((item) => item.companyName)
+                            .toSet()
+                            .join(', '),
+                ),
                 _DetailLine(
                   'Containers',
                   containers.isEmpty
@@ -434,7 +497,8 @@ class _CargoPageState extends State<CargoPage> {
                 if (movements.isEmpty)
                   const _EmptyDialogMessage(
                     icon: Icons.history_rounded,
-                    message: 'No loading or unloading record has been linked to this cargo.',
+                    message:
+                        'No loading or unloading record has been linked to this cargo.',
                   )
                 else
                   ...movements.map(
@@ -458,7 +522,7 @@ class _CargoPageState extends State<CargoPage> {
                         '${formatDateTime(movement.createdAt)} · SHP-${movement.shippingLabelId}\n${movement.remarks ?? 'No remarks'}',
                       ),
                       trailing: Text(
-                        '${movement.items.expand((item) => item.images).length} image(s)',
+                        '${_movementEvidenceCount(movement)} image(s)',
                       ),
                       isThreeLine: true,
                     ),
@@ -623,11 +687,7 @@ class _CargoPageState extends State<CargoPage> {
                     ),
                   ),
                   DataCell(Text('${label.items.length}')),
-                  DataCell(
-                    Text(
-                      '${label.items.expand((item) => item.images).length} image(s)',
-                    ),
-                  ),
+                  DataCell(Text('${_labelEvidenceCount(label)} image(s)')),
                   DataCell(Text(formatDateTime(label.createdAt))),
                   DataCell(Text(label.remarks ?? '—')),
                   DataCell(
@@ -646,10 +706,10 @@ class _CargoPageState extends State<CargoPage> {
         final cargos = widget.cargos.where((cargo) {
           final latest = _latestMovementFor(cargo.id);
           final movementLabel = latest?.type.label ?? 'Registered';
-          final containerText = _containersFor(cargo.id)
-              .map((item) => item.cin)
-              .join(' ');
-          final companyText = _companyNamesFor(cargo.id);
+          final containerText = _containersFor(
+            cargo.id,
+          ).map((item) => item.cin).join(' ');
+          final companyText = _companyNamesFor(cargo);
           final matchesQuery =
               query.isEmpty ||
               cargo.name.toLowerCase().contains(query) ||
@@ -692,10 +752,7 @@ class _CargoPageState extends State<CargoPage> {
                     ),
                   ),
                   DataCell(
-                    SizedBox(
-                      width: 210,
-                      child: Text(_companyNamesFor(cargo.id)),
-                    ),
+                    SizedBox(width: 210, child: Text(_companyNamesFor(cargo))),
                   ),
                   DataCell(Text(latest?.vesselName ?? 'Not linked')),
                   DataCell(
@@ -858,9 +915,7 @@ class _CargoPageState extends State<CargoPage> {
                         Text(movement.items.map((i) => i.cargoName).join(', ')),
                       ),
                       DataCell(
-                        Text(
-                          '${movement.items.expand((item) => item.images).length} image(s)',
-                        ),
+                        Text('${_movementEvidenceCount(movement)} image(s)'),
                       ),
                       DataCell(Text(formatDateTime(movement.createdAt))),
                       DataCell(Text(movement.remarks ?? '—')),
