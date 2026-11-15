@@ -46,9 +46,19 @@ class _MobileTasksPageState extends State<MobileTasksPage> {
     if (log == null) return;
     widget.onAddLog(task, log);
     if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(content: Text('Task progress updated locally.')),
+    ScaffoldMessenger.of(
+      context,
+    ).showSnackBar(const SnackBar(content: Text('Task progress submitted.')));
+  }
+
+  Future<void> _details(PortTask task) async {
+    final update = await showModalBottomSheet<bool>(
+      context: context,
+      isScrollControlled: true,
+      showDragHandle: true,
+      builder: (_) => _TaskDetailsSheet(task: task),
     );
+    if (update == true && mounted) await _update(task);
   }
 
   @override
@@ -90,7 +100,7 @@ class _MobileTasksPageState extends State<MobileTasksPage> {
                   final task = _tasks[index];
                   return Card(
                     child: InkWell(
-                      onTap: () => _update(task),
+                      onTap: () => _details(task),
                       borderRadius: BorderRadius.circular(16),
                       child: Padding(
                         padding: const EdgeInsets.all(15),
@@ -163,16 +173,30 @@ class _MobileTasksPageState extends State<MobileTasksPage> {
                               ],
                             ),
                             const SizedBox(height: 12),
-                            SizedBox(
-                              width: double.infinity,
-                              child: OutlinedButton.icon(
-                                onPressed: () => _update(task),
-                                icon: const Icon(
-                                  Icons.edit_note_rounded,
-                                  size: 18,
+                            Row(
+                              children: [
+                                Expanded(
+                                  child: OutlinedButton.icon(
+                                    onPressed: () => _details(task),
+                                    icon: const Icon(
+                                      Icons.visibility_outlined,
+                                      size: 18,
+                                    ),
+                                    label: const Text('View details'),
+                                  ),
                                 ),
-                                label: const Text('Update task progress'),
-                              ),
+                                const SizedBox(width: 8),
+                                Expanded(
+                                  child: FilledButton.icon(
+                                    onPressed: () => _update(task),
+                                    icon: const Icon(
+                                      Icons.edit_note_rounded,
+                                      size: 18,
+                                    ),
+                                    label: const Text('Update'),
+                                  ),
+                                ),
+                              ],
                             ),
                           ],
                         ),
@@ -184,6 +208,139 @@ class _MobileTasksPageState extends State<MobileTasksPage> {
       ),
     ],
   );
+}
+
+class _TaskDetailsSheet extends StatelessWidget {
+  const _TaskDetailsSheet({required this.task});
+
+  final PortTask task;
+
+  @override
+  Widget build(BuildContext context) {
+    final logs = [...task.logs]
+      ..sort((a, b) => b.createdAt.compareTo(a.createdAt));
+    return Padding(
+      padding: EdgeInsets.fromLTRB(
+        18,
+        0,
+        18,
+        MediaQuery.viewInsetsOf(context).bottom + 20,
+      ),
+      child: ConstrainedBox(
+        constraints: BoxConstraints(
+          maxHeight: MediaQuery.sizeOf(context).height * 0.88,
+        ),
+        child: Column(
+          children: [
+            Expanded(
+              child: SingleChildScrollView(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            task.name,
+                            style: const TextStyle(
+                              fontSize: 19,
+                              fontWeight: FontWeight.w800,
+                            ),
+                          ),
+                        ),
+                        MobileStatusPill(
+                          label: task.currentStatus.label,
+                          color: task.currentStatus.color,
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 5),
+                    Text(
+                      'TSK-${task.id} · ${task.portName}',
+                      style: const TextStyle(
+                        color: Color(0xFF6F7F8B),
+                        fontSize: 11,
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    Text(task.description),
+                    const SizedBox(height: 6),
+                    Text(
+                      'Assigned to ${task.assigneeName} · Due ${formatDateTime(task.endAt)}',
+                      style: const TextStyle(
+                        color: Color(0xFF6F7F8B),
+                        fontSize: 10,
+                      ),
+                    ),
+                    const SizedBox(height: 20),
+                    const Text(
+                      'Task log history',
+                      style: TextStyle(fontWeight: FontWeight.w800),
+                    ),
+                    const SizedBox(height: 10),
+                    ...logs.map(
+                      (log) => Container(
+                        width: double.infinity,
+                        margin: const EdgeInsets.only(bottom: 10),
+                        padding: const EdgeInsets.all(12),
+                        decoration: BoxDecoration(
+                          color: Colors.white,
+                          border: Border.all(color: const Color(0xFFE0E7EC)),
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Row(
+                              children: [
+                                MobileStatusPill(
+                                  label: log.status.label,
+                                  color: log.status.color,
+                                ),
+                                const Spacer(),
+                                Text(
+                                  formatDateTime(log.createdAt),
+                                  style: const TextStyle(
+                                    color: Color(0xFF7E8C97),
+                                    fontSize: 8,
+                                  ),
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 8),
+                            Text(log.description),
+                            if (log.remarks case final String remarks) ...[
+                              const SizedBox(height: 5),
+                              Text(
+                                remarks,
+                                style: const TextStyle(
+                                  color: Color(0xFF6F7F8B),
+                                  fontSize: 10,
+                                ),
+                              ),
+                            ],
+                          ],
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            const SizedBox(height: 10),
+            SizedBox(
+              width: double.infinity,
+              child: FilledButton.icon(
+                onPressed: () => Navigator.pop(context, true),
+                icon: const Icon(Icons.edit_note_rounded),
+                label: const Text('Update task progress'),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
 }
 
 class _TaskProgressSheet extends StatefulWidget {
@@ -282,8 +439,6 @@ class _TaskProgressSheetState extends State<_TaskProgressSheet> {
                 labelText: 'Remarks (optional)',
               ),
             ),
-            const SizedBox(height: 12),
-            const MobileEvidencePlaceholder(),
             const SizedBox(height: 15),
             SizedBox(
               width: double.infinity,

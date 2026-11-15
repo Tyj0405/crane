@@ -17,12 +17,6 @@ class _TaskAssigneeOption {
   final String name;
 }
 
-const _taskAssignees = [
-  _TaskAssigneeOption(201, 'Nur Aisyah'),
-  _TaskAssigneeOption(202, 'Daniel Lee'),
-  _TaskAssigneeOption(203, 'Siti Rahman'),
-];
-
 class TaskPage extends StatefulWidget {
   const TaskPage({
     super.key,
@@ -110,14 +104,6 @@ class _TaskPageState extends State<TaskPage> {
       choice.name,
     );
     setState(() => _selectedTaskIds.clear());
-    if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(
-          '${selected.length} task${selected.length == 1 ? '' : 's'} assigned to ${choice.name}.',
-        ),
-      ),
-    );
   }
 
   Future<void> _exportCalendar(List<PortTask> tasks) async {
@@ -728,12 +714,22 @@ class _TaskAssignmentDialog extends StatefulWidget {
 }
 
 class _TaskAssignmentDialogState extends State<_TaskAssignmentDialog> {
-  late _TaskAssigneeOption _assignee = widget.tasks.length == 1
-      ? _taskAssignees.firstWhere(
-          (option) => option.id == widget.tasks.first.userId,
-          orElse: () => _taskAssignees.first,
-        )
-      : _taskAssignees.first;
+  final _form = GlobalKey<FormState>();
+  late final TextEditingController _assignedUserId = TextEditingController(
+    text: widget.tasks.length == 1 ? '${widget.tasks.first.userId}' : '',
+  );
+
+  @override
+  void dispose() {
+    _assignedUserId.dispose();
+    super.dispose();
+  }
+
+  void _save() {
+    if (!_form.currentState!.validate()) return;
+    final id = int.parse(_assignedUserId.text);
+    Navigator.pop(context, _TaskAssigneeOption(id, 'User #$id'));
+  }
 
   @override
   Widget build(BuildContext context) => AlertDialog(
@@ -744,29 +740,30 @@ class _TaskAssignmentDialogState extends State<_TaskAssignmentDialog> {
     ),
     content: SizedBox(
       width: 480,
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          const MockOnlyNotice(),
-          const SizedBox(height: 16),
-          Text(
-            widget.tasks.map((task) => 'TSK-${task.id}').join(', '),
-            style: const TextStyle(color: Color(0xFF667685), fontSize: 12),
-          ),
-          const SizedBox(height: 12),
-          DropdownButtonFormField<_TaskAssigneeOption>(
-            initialValue: _assignee,
-            decoration: const InputDecoration(labelText: 'Assign to staff'),
-            items: _taskAssignees
-                .map(
-                  (option) =>
-                      DropdownMenuItem(value: option, child: Text(option.name)),
-                )
-                .toList(),
-            onChanged: (value) => setState(() => _assignee = value!),
-          ),
-        ],
+      child: Form(
+        key: _form,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              widget.tasks.map((task) => 'TSK-${task.id}').join(', '),
+              style: const TextStyle(color: Color(0xFF667685), fontSize: 12),
+            ),
+            const SizedBox(height: 12),
+            TextFormField(
+              controller: _assignedUserId,
+              keyboardType: TextInputType.number,
+              decoration: const InputDecoration(labelText: 'Staff user ID'),
+              validator: (value) {
+                final id = int.tryParse(value?.trim() ?? '');
+                return id == null || id <= 0
+                    ? 'Enter a valid Staff user ID.'
+                    : null;
+              },
+            ),
+          ],
+        ),
       ),
     ),
     actions: [
@@ -775,7 +772,7 @@ class _TaskAssignmentDialogState extends State<_TaskAssignmentDialog> {
         child: const Text('Cancel'),
       ),
       FilledButton.icon(
-        onPressed: () => Navigator.pop(context, _assignee),
+        onPressed: _save,
         icon: const Icon(Icons.assignment_ind_outlined),
         label: const Text('Save assignment'),
       ),
@@ -795,26 +792,31 @@ class _TaskFormState extends State<_TaskForm> {
   final _form = GlobalKey<FormState>();
   final _name = TextEditingController();
   final _description = TextEditingController();
-  _TaskAssigneeOption _assignee = _taskAssignees.first;
+  final _assignedUserId = TextEditingController();
+  final _portId = TextEditingController(text: '1');
 
   @override
   void dispose() {
     _name.dispose();
     _description.dispose();
+    _assignedUserId.dispose();
+    _portId.dispose();
     super.dispose();
   }
 
   void _save() {
     if (!_form.currentState!.validate()) return;
     final now = DateTime.now();
+    final assignedUserId = int.parse(_assignedUserId.text);
+    final portId = int.parse(_portId.text);
     Navigator.pop(
       context,
       PortTask(
         id: widget.nextId,
-        userId: _assignee.id,
-        assigneeName: _assignee.name,
-        portId: 1,
-        portName: 'Port Klang',
+        userId: assignedUserId,
+        assigneeName: 'User #$assignedUserId',
+        portId: portId,
+        portName: 'Port #$portId',
         name: _name.text.trim(),
         description: _description.text.trim(),
         startAt: now,
@@ -827,7 +829,7 @@ class _TaskFormState extends State<_TaskForm> {
             id: 8000 + widget.nextId,
             status: TaskStatus.pending,
             description: 'Task created and assigned.',
-            remarks: 'Created from local UI prototype.',
+            remarks: null,
             createdAt: now,
           ),
         ],
@@ -845,8 +847,6 @@ class _TaskFormState extends State<_TaskForm> {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            const MockOnlyNotice(),
-            const SizedBox(height: 16),
             TextFormField(
               controller: _name,
               decoration: const InputDecoration(labelText: 'Task name'),
@@ -864,18 +864,26 @@ class _TaskFormState extends State<_TaskForm> {
                   : null,
             ),
             const SizedBox(height: 14),
-            DropdownButtonFormField<_TaskAssigneeOption>(
-              initialValue: _assignee,
-              decoration: const InputDecoration(labelText: 'Assigned user'),
-              items: _taskAssignees
-                  .map(
-                    (option) => DropdownMenuItem(
-                      value: option,
-                      child: Text(option.name),
-                    ),
-                  )
-                  .toList(),
-              onChanged: (value) => setState(() => _assignee = value!),
+            TextFormField(
+              controller: _assignedUserId,
+              keyboardType: TextInputType.number,
+              decoration: const InputDecoration(labelText: 'Assigned user ID'),
+              validator: (value) {
+                final id = int.tryParse(value?.trim() ?? '');
+                return id == null || id <= 0
+                    ? 'Enter a valid assigned user ID.'
+                    : null;
+              },
+            ),
+            const SizedBox(height: 14),
+            TextFormField(
+              controller: _portId,
+              keyboardType: TextInputType.number,
+              decoration: const InputDecoration(labelText: 'Port ID'),
+              validator: (value) {
+                final id = int.tryParse(value?.trim() ?? '');
+                return id == null || id <= 0 ? 'Enter a valid Port ID.' : null;
+              },
             ),
           ],
         ),
@@ -886,7 +894,7 @@ class _TaskFormState extends State<_TaskForm> {
         onPressed: () => Navigator.pop(context),
         child: const Text('Cancel'),
       ),
-      FilledButton(onPressed: _save, child: const Text('Add locally')),
+      FilledButton(onPressed: _save, child: const Text('Create task')),
     ],
   );
 }
@@ -937,8 +945,6 @@ class _TaskLogFormState extends State<_TaskLogForm> {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            const MockOnlyNotice(),
-            const SizedBox(height: 16),
             DropdownButtonFormField<TaskStatus>(
               initialValue: _status,
               decoration: const InputDecoration(labelText: 'Status'),

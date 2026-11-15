@@ -27,6 +27,7 @@ class MobileOperationsShell extends StatefulWidget {
     required this.cargos,
     required this.shippingLabels,
     required this.movements,
+    required this.staffId,
     required this.onCreateIncident,
     required this.onAddIncidentLog,
     required this.onAddTaskLog,
@@ -40,6 +41,7 @@ class MobileOperationsShell extends StatefulWidget {
   final List<Cargo> cargos;
   final List<ShippingLabel> shippingLabels;
   final List<CargoMovement> movements;
+  final int staffId;
   final ValueChanged<Incident> onCreateIncident;
   final void Function(Incident, IncidentLog) onAddIncidentLog;
   final void Function(PortTask, TaskLog) onAddTaskLog;
@@ -52,21 +54,20 @@ class MobileOperationsShell extends StatefulWidget {
 }
 
 class _MobileOperationsShellState extends State<MobileOperationsShell> {
-  static const staffId = 201;
   MobileSection _section = MobileSection.home;
 
   void _goTo(MobileSection value) => setState(() => _section = value);
 
   Widget _page() => switch (_section) {
     MobileSection.home => MobileHomePage(
-      staffId: staffId,
+      staffId: widget.staffId,
       incidents: widget.incidents,
       tasks: widget.tasks,
       movements: widget.movements,
       onNavigate: _goTo,
     ),
     MobileSection.tasks => MobileTasksPage(
-      staffId: staffId,
+      staffId: widget.staffId,
       tasks: widget.tasks,
       onAddLog: widget.onAddTaskLog,
     ),
@@ -77,7 +78,7 @@ class _MobileOperationsShellState extends State<MobileOperationsShell> {
       onCreateMovement: widget.onCreateMovement,
     ),
     MobileSection.incidents => MobileIncidentsPage(
-      staffId: staffId,
+      staffId: widget.staffId,
       incidents: widget.incidents,
       onCreate: widget.onCreateIncident,
       onAddLog: widget.onAddIncidentLog,

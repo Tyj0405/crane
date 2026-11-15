@@ -218,6 +218,7 @@ class _OperationsShellState extends State<OperationsShell> {
           cargos: MockData.cargos,
           shippingLabels: MockData.shippingLabels,
           movements: _movements,
+          staffId: 201,
           onCreateIncident: _addIncident,
           onAddIncidentLog: _addIncidentLog,
           onAddTaskLog: _addTaskLog,
