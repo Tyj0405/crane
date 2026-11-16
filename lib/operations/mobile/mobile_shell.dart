@@ -27,11 +27,16 @@ class MobileOperationsShell extends StatefulWidget {
     required this.cargos,
     required this.shippingLabels,
     required this.movements,
+    this.notifications = const [],
     required this.staffId,
     required this.onCreateIncident,
     required this.onAddIncidentLog,
     required this.onAddTaskLog,
     required this.onCreateMovement,
+    this.onRefreshNotifications,
+    this.onMarkNotificationRead,
+    this.notificationLoading = false,
+    this.notificationErrorMessage,
     this.onSwitchWorkspace,
     this.onLogout,
   });
@@ -41,11 +46,16 @@ class MobileOperationsShell extends StatefulWidget {
   final List<Cargo> cargos;
   final List<ShippingLabel> shippingLabels;
   final List<CargoMovement> movements;
+  final List<HarbourUserNotification> notifications;
   final int staffId;
   final ValueChanged<Incident> onCreateIncident;
   final void Function(Incident, IncidentLog) onAddIncidentLog;
   final void Function(PortTask, TaskLog) onAddTaskLog;
   final ValueChanged<CargoMovement> onCreateMovement;
+  final Future<void> Function()? onRefreshNotifications;
+  final Future<void> Function(int notificationId)? onMarkNotificationRead;
+  final bool notificationLoading;
+  final String? notificationErrorMessage;
   final VoidCallback? onSwitchWorkspace;
   final VoidCallback? onLogout;
 
@@ -83,7 +93,13 @@ class _MobileOperationsShellState extends State<MobileOperationsShell> {
       onCreate: widget.onCreateIncident,
       onAddLog: widget.onAddIncidentLog,
     ),
-    MobileSection.notifications => const MobileNotificationsPage(),
+    MobileSection.notifications => MobileNotificationsPage(
+      notifications: widget.notifications,
+      loading: widget.notificationLoading,
+      errorMessage: widget.notificationErrorMessage,
+      onRefresh: widget.onRefreshNotifications,
+      onMarkRead: widget.onMarkNotificationRead,
+    ),
   };
 
   @override

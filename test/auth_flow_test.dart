@@ -149,6 +149,12 @@ class _FakeHarbourGateway implements HarbourGateway {
   final TaskGateway tasks = _FakeTaskGateway();
 
   @override
+  final CargoGateway cargo = _FakeCargoGateway();
+
+  @override
+  final NotificationGateway notifications = _FakeNotificationGateway();
+
+  @override
   Future<LoginResult> login({
     required String tenantId,
     required String username,
@@ -221,6 +227,58 @@ class _FakeTaskGateway implements TaskGateway {
 
   @override
   Future<List<PortTask>> listTasks() async => [];
+}
+
+class _FakeCargoGateway implements CargoGateway {
+  @override
+  Future<int> createCargo(Cargo cargo) async => 1;
+
+  @override
+  Future<CargoDetailsSnapshot> getCargo(int cargoId) =>
+      throw UnimplementedError();
+
+  @override
+  Future<CargoCatalogueSnapshot> listCargos({String query = ''}) async =>
+      const CargoCatalogueSnapshot(cargos: [], containers: [], movements: []);
+
+  @override
+  Future<List<CargoUnitOfMeasure>> listUnitOfMeasures() async => [];
+
+  @override
+  Future<void> updateCargo(Cargo cargo) async {}
+}
+
+class _FakeNotificationGateway implements NotificationGateway {
+  @override
+  Future<List<NotificationRecipientRole>>
+  listNotificationRecipientRoles() async => [];
+
+  @override
+  Future<int> createNotification(NotificationDraft draft) async => 1;
+
+  @override
+  Future<void> dispatchNotification(
+    int notificationId,
+    List<NotificationRecipientInput> recipients,
+  ) async {}
+
+  @override
+  Future<HarbourNotificationDetails> getNotification(int notificationId) =>
+      throw UnimplementedError();
+
+  @override
+  Future<List<HarbourUserNotification>> listMyNotifications({
+    bool? read,
+    bool? isImportant,
+  }) async => [];
+
+  @override
+  Future<List<HarbourNotificationSummary>> listNotifications({
+    String query = '',
+  }) async => [];
+
+  @override
+  Future<void> markNotificationRead(int notificationId) async {}
 }
 
 class _LogoutTestContent extends StatelessWidget {
