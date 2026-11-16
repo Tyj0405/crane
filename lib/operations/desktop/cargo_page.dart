@@ -47,7 +47,7 @@ class CargoPage extends StatefulWidget {
   final Future<void> Function(Cargo)? onCreateCargo;
   final Future<void> Function(Cargo)? onUpdateCargo;
   final Future<void> Function(CargoContainer)? onSaveContainer;
-  final ValueChanged<ShippingLabel>? onCreateShippingLabel;
+  final Future<void> Function(ShippingLabel)? onCreateShippingLabel;
   final ValueChanged<CargoView>? onViewSelected;
   final List<CargoView> availableViews;
   final CargoView initialView;
@@ -488,8 +488,7 @@ class _CargoPageState extends State<CargoPage> {
       ),
     );
     if (label == null || !mounted) return;
-    widget.onCreateShippingLabel?.call(label);
-    _showSessionMessage('Shipping label SHP-${label.id} created in mock data.');
+    await widget.onCreateShippingLabel?.call(label);
   }
 
   void _showSessionMessage(String message) {

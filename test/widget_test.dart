@@ -48,7 +48,7 @@ void main() {
     expect(find.text('Report incident'), findsOneWidget);
     expect(find.text('INC-1042'), findsWidgets);
 
-    final cargoNav = find.byKey(const ValueKey('nav-cargo'));
+    final cargoNav = find.byKey(const ValueKey('nav-group-cargo'));
     await tester.ensureVisible(cargoNav);
     await tester.tap(cargoNav);
     await tester.pumpAndSettle();

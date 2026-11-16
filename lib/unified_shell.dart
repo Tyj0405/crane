@@ -181,6 +181,9 @@ class _UnifiedHarbourShellState extends State<UnifiedHarbourShell> {
   List<HarbourNotificationSummary> _notifications = [];
   List<NotificationRecipientRole> _notificationRecipientRoles = [];
   List<HarbourUserNotification> _myNotifications = [];
+  final Set<int> _knownNotificationIds = {};
+  int _newNotificationCount = 0;
+  bool _notificationBaselineLoaded = false;
   late List<Cargo> _cargos;
   List<CargoUnitOfMeasure> _cargoUnits = [];
   late List<CargoContainer> _containers;
@@ -243,6 +246,9 @@ class _UnifiedHarbourShellState extends State<UnifiedHarbourShell> {
     _notifications = [];
     _notificationRecipientRoles = [];
     _myNotifications = [];
+    _knownNotificationIds.clear();
+    _newNotificationCount = 0;
+    _notificationBaselineLoaded = false;
     _cargos = [];
     _cargoUnits = [];
     _containers = [];
@@ -288,7 +294,12 @@ class _UnifiedHarbourShellState extends State<UnifiedHarbourShell> {
   }
 
   void _select(HarbourSection value) {
-    setState(() => _section = value);
+    setState(() {
+      _section = value;
+      if (value == HarbourSection.notifications) {
+        _newNotificationCount = 0;
+      }
+    });
     if (value == HarbourSection.incidents) {
       unawaited(_loadIncidents(silent: true));
     } else if (value == HarbourSection.tasks) {
@@ -773,8 +784,22 @@ class _UnifiedHarbourShellState extends State<UnifiedHarbourShell> {
     try {
       final notifications = await api.notifications.listMyNotifications();
       if (!mounted || !identical(api, _api)) return;
+      final receivedIds = notifications
+          .map((item) => item.notification.id)
+          .toSet();
+      final newlyReceivedCount = _notificationBaselineLoaded
+          ? receivedIds.difference(_knownNotificationIds).length
+          : 0;
       setState(() {
         _myNotifications = notifications;
+        _knownNotificationIds.addAll(receivedIds);
+        if (_notificationBaselineLoaded) {
+          if (_section != HarbourSection.notifications) {
+            _newNotificationCount += newlyReceivedCount;
+          }
+        } else {
+          _notificationBaselineLoaded = true;
+        }
         _myNotificationLoading = false;
         _myNotificationError = null;
       });
@@ -883,16 +908,21 @@ class _UnifiedHarbourShellState extends State<UnifiedHarbourShell> {
       final unitsFuture = api.cargo.listUnitOfMeasures();
       final containersFuture = api.containers.listContainers();
       final containerSizesFuture = api.containers.listContainerSizes();
+      final shippingLabelsFuture = api.shipping.listShippingLabels();
+      final shippingMovementsFuture = api.shipping.listShippingMovements();
       final catalogue = await catalogueFuture;
       final units = await unitsFuture;
       final containers = await containersFuture;
       final containerSizes = await containerSizesFuture;
+      final shippingLabels = await shippingLabelsFuture;
+      final shippingMovements = await shippingMovementsFuture;
       if (!mounted || !identical(api, _api)) return;
       setState(() {
         _cargos = catalogue.cargos;
         _containers = containers;
         _containerSizes = containerSizes;
-        _movements = catalogue.movements;
+        _shippingLabels = shippingLabels;
+        _movements = shippingMovements;
         _cargoUnits = units;
         _cargoLoading = false;
         _cargoError = null;
@@ -985,12 +1015,38 @@ class _UnifiedHarbourShellState extends State<UnifiedHarbourShell> {
     }
   }
 
-  void _createShippingLabel(ShippingLabel value) {
-    setState(() => _shippingLabels = [value, ..._shippingLabels]);
+  Future<void> _createShippingLabel(ShippingLabel value) async {
+    final api = _api;
+    if (api == null) {
+      setState(() => _shippingLabels = [value, ..._shippingLabels]);
+      return;
+    }
+    try {
+      final createdID = await api.shipping.createShippingLabel(value);
+      await _loadCargos();
+      if (mounted) _showMessage('Shipping label SHP-$createdID created.');
+    } catch (error) {
+      if (mounted) {
+        _showMessage(HarbourApiException.from(error).message, error: true);
+      }
+    }
   }
 
-  void _recordCargoMovement(CargoMovement value) {
-    setState(() => _movements = [value, ..._movements]);
+  Future<void> _recordCargoMovement(CargoMovement value) async {
+    final api = _api;
+    if (api == null) {
+      setState(() => _movements = [value, ..._movements]);
+      return;
+    }
+    try {
+      await api.shipping.progressShippingMovement(value);
+      await _loadCargos();
+      if (mounted) _showMessage('${value.type.label} operation recorded.');
+    } catch (error) {
+      if (mounted) {
+        _showMessage(HarbourApiException.from(error).message, error: true);
+      }
+    }
   }
 
   void _updateVessel(VesselRecord value) {
@@ -1285,7 +1341,7 @@ class _UnifiedHarbourShellState extends State<UnifiedHarbourShell> {
       errorMessage: _cargoError,
       onRefresh: _loadCargos,
       onGetCargoDetails: _getCargoDetails,
-      onCreateShippingLabel: _api == null ? _createShippingLabel : null,
+      onCreateShippingLabel: _createShippingLabel,
       availableViews: const [CargoView.shippingLabels, CargoView.movements],
       initialView: CargoView.shippingLabels,
     ),
@@ -1362,6 +1418,7 @@ class _UnifiedHarbourShellState extends State<UnifiedHarbourShell> {
           onAddIncidentLog: _addIncidentLog,
           onAddTaskLog: _addTaskLog,
           onCreateMovement: _recordCargoMovement,
+          onGetCargoDetails: _api == null ? null : _getCargoDetails,
           onLogout: onLogout,
         );
       }
@@ -1379,9 +1436,7 @@ class _UnifiedHarbourShellState extends State<UnifiedHarbourShell> {
                 children: [
                   _PageHeader(
                     section: _section,
-                    unreadNotificationCount: _myNotifications
-                        .where((item) => !item.isRead)
-                        .length,
+                    newNotificationCount: _newNotificationCount,
                     onOpenNotifications: () =>
                         _select(HarbourSection.notifications),
                   ),
@@ -2195,12 +2250,12 @@ class _SignedInUser extends StatelessWidget {
 class _PageHeader extends StatelessWidget {
   const _PageHeader({
     required this.section,
-    required this.unreadNotificationCount,
+    required this.newNotificationCount,
     required this.onOpenNotifications,
   });
 
   final HarbourSection section;
-  final int unreadNotificationCount;
+  final int newNotificationCount;
   final VoidCallback onOpenNotifications;
 
   @override
@@ -2262,8 +2317,8 @@ class _PageHeader extends StatelessWidget {
           tooltip: 'Open notifications',
           onPressed: onOpenNotifications,
           icon: Badge(
-            isLabelVisible: unreadNotificationCount > 0,
-            label: Text('$unreadNotificationCount'),
+            isLabelVisible: newNotificationCount > 0,
+            label: Text('$newNotificationCount'),
             child: const Icon(Icons.notifications_none_rounded),
           ),
         ),

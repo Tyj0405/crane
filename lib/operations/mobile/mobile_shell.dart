@@ -33,6 +33,7 @@ class MobileOperationsShell extends StatefulWidget {
     required this.onAddIncidentLog,
     required this.onAddTaskLog,
     required this.onCreateMovement,
+    this.onGetCargoDetails,
     this.onRefreshNotifications,
     this.onMarkNotificationRead,
     this.notificationLoading = false,
@@ -51,7 +52,8 @@ class MobileOperationsShell extends StatefulWidget {
   final ValueChanged<Incident> onCreateIncident;
   final void Function(Incident, IncidentLog) onAddIncidentLog;
   final void Function(PortTask, TaskLog) onAddTaskLog;
-  final ValueChanged<CargoMovement> onCreateMovement;
+  final Future<void> Function(CargoMovement) onCreateMovement;
+  final Future<CargoDetailsSnapshot> Function(int cargoId)? onGetCargoDetails;
   final Future<void> Function()? onRefreshNotifications;
   final Future<void> Function(int notificationId)? onMarkNotificationRead;
   final bool notificationLoading;
@@ -86,6 +88,7 @@ class _MobileOperationsShellState extends State<MobileOperationsShell> {
       labels: widget.shippingLabels,
       movements: widget.movements,
       onCreateMovement: widget.onCreateMovement,
+      onGetCargoDetails: widget.onGetCargoDetails,
     ),
     MobileSection.incidents => MobileIncidentsPage(
       staffId: widget.staffId,

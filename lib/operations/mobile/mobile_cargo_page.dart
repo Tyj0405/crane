@@ -10,12 +10,14 @@ class MobileCargoPage extends StatefulWidget {
     required this.labels,
     required this.movements,
     required this.onCreateMovement,
+    this.onGetCargoDetails,
   });
 
   final List<Cargo> cargos;
   final List<ShippingLabel> labels;
   final List<CargoMovement> movements;
-  final ValueChanged<CargoMovement> onCreateMovement;
+  final Future<void> Function(CargoMovement) onCreateMovement;
+  final Future<CargoDetailsSnapshot> Function(int cargoId)? onGetCargoDetails;
 
   @override
   State<MobileCargoPage> createState() => _MobileCargoPageState();
@@ -59,6 +61,32 @@ class _MobileCargoPageState extends State<MobileCargoPage> {
   }
 
   Future<void> _updateCargo(Cargo cargo) async {
+    var labels = widget.labels
+        .where((label) => label.items.any((item) => item.cargoId == cargo.id))
+        .toList();
+    final getCargoDetails = widget.onGetCargoDetails;
+    if (labels.isEmpty && getCargoDetails != null) {
+      try {
+        final details = await getCargoDetails(cargo.id);
+        final shippingLabel = details.shippingLabel;
+        if (shippingLabel != null) labels = [shippingLabel];
+      } catch (error) {
+        if (!mounted) return;
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Unable to load cargo details: $error')),
+        );
+        return;
+      }
+    }
+    if (!mounted) return;
+    if (labels.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('This cargo is not linked to a shipping label yet.'),
+        ),
+      );
+      return;
+    }
     final maxId = widget.movements.fold<int>(
       0,
       (max, item) => item.id > max ? item.id : max,
@@ -67,18 +95,11 @@ class _MobileCargoPageState extends State<MobileCargoPage> {
       context: context,
       isScrollControlled: true,
       showDragHandle: true,
-      builder: (_) => _CargoUpdateSheet(
-        cargo: cargo,
-        labels: widget.labels,
-        nextId: maxId + 1,
-      ),
+      builder: (_) =>
+          _CargoUpdateSheet(cargo: cargo, labels: labels, nextId: maxId + 1),
     );
     if (movement == null) return;
-    widget.onCreateMovement(movement);
-    if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(content: Text('Cargo operation added locally.')),
-    );
+    await widget.onCreateMovement(movement);
   }
 
   @override
@@ -399,7 +420,8 @@ class _CargoUpdateSheetState extends State<_CargoUpdateSheet> {
           ),
           const SizedBox(height: 14),
           const MobileMockNotice(
-            message: 'The supplied schema represents cargo operations with onloading_labels and unloading_labels, so this form records one of those movement types.',
+            message:
+                'The supplied schema represents cargo operations with onloading_labels and unloading_labels, so this form records one of those movement types.',
           ),
           const SizedBox(height: 13),
           DropdownButtonFormField<CargoMovementType>(
