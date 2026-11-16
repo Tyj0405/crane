@@ -140,14 +140,6 @@ class _ControlAccessPageState extends State<ControlAccessPage> {
                               child: Text('Assign role'),
                             ),
                             PopupMenuItem(
-                              value: 'Reset password',
-                              child: Text('Reset password'),
-                            ),
-                            PopupMenuItem(
-                              value: 'Manage sign-in methods',
-                              child: Text('Manage sign-in methods'),
-                            ),
-                            PopupMenuItem(
                               value: 'Remove user',
                               child: Text('Remove user'),
                             ),

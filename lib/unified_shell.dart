@@ -45,6 +45,9 @@ enum HarbourSection {
   vessels,
   shipLog,
   cargo,
+  cargoRecords,
+  cargoContainers,
+  cargoTracking,
   companies,
   users,
   roles,
@@ -74,6 +77,9 @@ extension HarbourSectionUi on HarbourSection {
     HarbourSection.vessels => 'Vessels',
     HarbourSection.shipLog => 'Ship Log',
     HarbourSection.cargo => 'Cargo',
+    HarbourSection.cargoRecords => 'Cargo Records',
+    HarbourSection.cargoContainers => 'Containers',
+    HarbourSection.cargoTracking => 'Cargo Tracking',
     HarbourSection.companies => 'Companies',
     HarbourSection.users => 'Users',
     HarbourSection.roles => 'Roles',
@@ -110,7 +116,12 @@ extension HarbourSectionUi on HarbourSection {
     HarbourSection.requests => 'Review vessel arrival and port entry requests',
     HarbourSection.vessels => 'Manage registered vessels and navigation status',
     HarbourSection.shipLog => 'Review manual vessel movement status history',
-    HarbourSection.cargo => 'Manage cargo records and linked containers',
+    HarbourSection.cargo => 'Overview of cargo records, links and operations',
+    HarbourSection.cargoRecords => 'Register and maintain cargo information',
+    HarbourSection.cargoContainers =>
+      'Manage containers and their linked cargo records',
+    HarbourSection.cargoTracking =>
+      'Track current cargo status and movement history',
     HarbourSection.companies =>
       'Manage tenant accounts and registered company profiles',
     HarbourSection.users => 'Manage users and authentication methods',
@@ -140,6 +151,9 @@ extension HarbourSectionUi on HarbourSection {
     HarbourSection.vessels => Icons.directions_boat_outlined,
     HarbourSection.shipLog => Icons.history_rounded,
     HarbourSection.cargo => Icons.inventory_2_outlined,
+    HarbourSection.cargoRecords => Icons.inventory_2_outlined,
+    HarbourSection.cargoContainers => Icons.view_in_ar_outlined,
+    HarbourSection.cargoTracking => Icons.route_outlined,
     HarbourSection.companies => Icons.apartment_rounded,
     HarbourSection.users => Icons.manage_accounts_outlined,
     HarbourSection.roles => Icons.shield_outlined,
@@ -170,6 +184,7 @@ class _UnifiedHarbourShellState extends State<UnifiedHarbourShell> {
   late List<Cargo> _cargos;
   List<CargoUnitOfMeasure> _cargoUnits = [];
   late List<CargoContainer> _containers;
+  List<ContainerStandardizedSize> _containerSizes = [];
   late List<ShippingLabel> _shippingLabels;
   late List<CargoMovement> _movements;
   late List<VesselRecord> _vessels;
@@ -208,6 +223,9 @@ class _UnifiedHarbourShellState extends State<UnifiedHarbourShell> {
         ),
     }.values.toList();
     _containers = [...MockData.containers];
+    _containerSizes = {
+      for (final container in _containers) container.size.id: container.size,
+    }.values.toList();
     _shippingLabels = [...MockData.shippingLabels];
     _movements = [...MockData.movements];
     _vessels = [...ControlMockData.vessels];
@@ -228,6 +246,7 @@ class _UnifiedHarbourShellState extends State<UnifiedHarbourShell> {
     _cargos = [];
     _cargoUnits = [];
     _containers = [];
+    _containerSizes = [];
     _shippingLabels = [];
     _movements = [];
     _incidentPollTimer?.cancel();
@@ -277,8 +296,13 @@ class _UnifiedHarbourShellState extends State<UnifiedHarbourShell> {
     } else if (value == HarbourSection.notifications) {
       unawaited(_loadNotifications(silent: true));
       unawaited(_loadMyNotifications(silent: true));
-    } else if (value == HarbourSection.cargo ||
-        value == HarbourSection.shippingLabels) {
+    } else if ({
+      HarbourSection.cargo,
+      HarbourSection.cargoRecords,
+      HarbourSection.cargoContainers,
+      HarbourSection.cargoTracking,
+      HarbourSection.shippingLabels,
+    }.contains(value)) {
       unawaited(_loadCargos(silent: true));
     }
   }
@@ -857,12 +881,17 @@ class _UnifiedHarbourShellState extends State<UnifiedHarbourShell> {
     try {
       final catalogueFuture = api.cargo.listCargos();
       final unitsFuture = api.cargo.listUnitOfMeasures();
+      final containersFuture = api.containers.listContainers();
+      final containerSizesFuture = api.containers.listContainerSizes();
       final catalogue = await catalogueFuture;
       final units = await unitsFuture;
+      final containers = await containersFuture;
+      final containerSizes = await containerSizesFuture;
       if (!mounted || !identical(api, _api)) return;
       setState(() {
         _cargos = catalogue.cargos;
-        _containers = catalogue.containers;
+        _containers = containers;
+        _containerSizes = containerSizes;
         _movements = catalogue.movements;
         _cargoUnits = units;
         _cargoLoading = false;
@@ -926,15 +955,34 @@ class _UnifiedHarbourShellState extends State<UnifiedHarbourShell> {
     return api.cargo.getCargo(cargoID);
   }
 
-  void _saveContainer(CargoContainer value) {
+  Future<void> _saveContainer(CargoContainer value) async {
     final index = _containers.indexWhere((item) => item.id == value.id);
-    setState(() {
+    final api = _api;
+    if (api == null) {
+      setState(() {
+        if (index < 0) {
+          _containers = [value, ..._containers];
+        } else {
+          _containers = [..._containers]..[index] = value;
+        }
+      });
+      return;
+    }
+    try {
       if (index < 0) {
-        _containers = [value, ..._containers];
+        final createdID = await api.containers.createContainer(value);
+        await _loadCargos();
+        if (mounted) _showMessage('Container CTR-$createdID registered.');
       } else {
-        _containers = [..._containers]..[index] = value;
+        await api.containers.updateContainer(value);
+        await _loadCargos();
+        if (mounted) _showMessage('Container CTR-${value.id} updated.');
       }
-    });
+    } catch (error) {
+      if (mounted) {
+        _showMessage(HarbourApiException.from(error).message, error: true);
+      }
+    }
   }
 
   void _createShippingLabel(ShippingLabel value) {
@@ -995,6 +1043,40 @@ class _UnifiedHarbourShellState extends State<UnifiedHarbourShell> {
     );
     if (confirmed == true && mounted) logout();
   }
+
+  Widget _cargoPage({
+    required String pageKey,
+    required CargoView initialView,
+  }) => CargoPage(
+    key: ValueKey(pageKey),
+    cargos: _cargos,
+    containers: _containers,
+    labels: _shippingLabels,
+    movements: _movements,
+    unitOfMeasures: _cargoUnits,
+    containerSizes: _containerSizes,
+    loading: _cargoLoading,
+    errorMessage: _cargoError,
+    onRefresh: _loadCargos,
+    onGetCargoDetails: _getCargoDetails,
+    onCreateCargo: _createCargo,
+    onUpdateCargo: _updateCargo,
+    onSaveContainer: _saveContainer,
+    onViewSelected: (view) => _select(switch (view) {
+      CargoView.overview => HarbourSection.cargo,
+      CargoView.catalogue => HarbourSection.cargoRecords,
+      CargoView.containers => HarbourSection.cargoContainers,
+      CargoView.movements => HarbourSection.cargoTracking,
+      CargoView.shippingLabels => HarbourSection.shippingLabels,
+    }),
+    availableViews: const [
+      CargoView.overview,
+      CargoView.catalogue,
+      CargoView.containers,
+      CargoView.movements,
+    ],
+    initialView: initialView,
+  );
 
   Widget _page() => switch (_section) {
     HarbourSection.dashboard => SystemDashboardPage(
@@ -1216,22 +1298,21 @@ class _UnifiedHarbourShellState extends State<UnifiedHarbourShell> {
       onVesselChanged: _updateVessel,
     ),
     HarbourSection.shipLog => ControlShipLogPage(vessels: _vessels),
-    HarbourSection.cargo => CargoPage(
-      key: const ValueKey('cargo-and-containers-page'),
-      cargos: _cargos,
-      containers: _containers,
-      labels: _shippingLabels,
-      movements: _movements,
-      unitOfMeasures: _cargoUnits,
-      loading: _cargoLoading,
-      errorMessage: _cargoError,
-      onRefresh: _loadCargos,
-      onGetCargoDetails: _getCargoDetails,
-      onCreateCargo: _createCargo,
-      onUpdateCargo: _updateCargo,
-      onSaveContainer: _api == null ? _saveContainer : null,
-      availableViews: const [CargoView.catalogue, CargoView.containers],
+    HarbourSection.cargo => _cargoPage(
+      pageKey: 'cargo-overview-page',
+      initialView: CargoView.overview,
+    ),
+    HarbourSection.cargoRecords => _cargoPage(
+      pageKey: 'cargo-records-page',
       initialView: CargoView.catalogue,
+    ),
+    HarbourSection.cargoContainers => _cargoPage(
+      pageKey: 'cargo-containers-page',
+      initialView: CargoView.containers,
+    ),
+    HarbourSection.cargoTracking => _cargoPage(
+      pageKey: 'cargo-tracking-page',
+      initialView: CargoView.movements,
     ),
     HarbourSection.companies => ControlOrganizationPage(
       tenants: ControlMockData.tenants,
@@ -1606,6 +1687,7 @@ class _HarbourNavigationState extends State<_HarbourNavigation> {
   bool _activitiesExpanded = false;
   bool _arrivalsExpanded = false;
   bool _vesselsExpanded = false;
+  bool _cargoExpanded = false;
   bool _usersExpanded = false;
 
   @override
@@ -1633,6 +1715,13 @@ class _HarbourNavigationState extends State<_HarbourNavigation> {
       _arrivalsExpanded = true;
     } else if (widget.selected == HarbourSection.shipLog) {
       _vesselsExpanded = true;
+    } else if ({
+      HarbourSection.cargo,
+      HarbourSection.cargoRecords,
+      HarbourSection.cargoContainers,
+      HarbourSection.cargoTracking,
+    }.contains(widget.selected)) {
+      _cargoExpanded = true;
     } else if ({
       HarbourSection.users,
       HarbourSection.roles,
@@ -1717,7 +1806,19 @@ class _HarbourNavigationState extends State<_HarbourNavigation> {
                   ),
                   if (_vesselsExpanded)
                     _item(HarbourSection.shipLog, nested: true),
-                  _item(HarbourSection.cargo),
+                  _NavigationGroupLabel(
+                    section: HarbourSection.cargo,
+                    selected: widget.selected,
+                    onSelected: widget.onSelected,
+                    expanded: _cargoExpanded,
+                    onToggle: () =>
+                        setState(() => _cargoExpanded = !_cargoExpanded),
+                  ),
+                  if (_cargoExpanded) ...[
+                    _item(HarbourSection.cargoRecords, nested: true),
+                    _item(HarbourSection.cargoContainers, nested: true),
+                    _item(HarbourSection.cargoTracking, nested: true),
+                  ],
                   _item(HarbourSection.companies),
                   _NavigationCategoryLabel(
                     label: 'USERS',

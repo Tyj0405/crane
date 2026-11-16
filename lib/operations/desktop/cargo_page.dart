@@ -4,7 +4,7 @@ import '../../widgets/harbour_paginated_table.dart';
 import '../models.dart';
 import 'common.dart';
 
-enum CargoView { shippingLabels, catalogue, containers, movements }
+enum CargoView { overview, shippingLabels, catalogue, containers, movements }
 
 class CargoPage extends StatefulWidget {
   const CargoPage({
@@ -14,6 +14,7 @@ class CargoPage extends StatefulWidget {
     required this.labels,
     required this.movements,
     this.unitOfMeasures = const [],
+    this.containerSizes = const [],
     this.loading = false,
     this.errorMessage,
     this.onRefresh,
@@ -22,13 +23,15 @@ class CargoPage extends StatefulWidget {
     this.onUpdateCargo,
     this.onSaveContainer,
     this.onCreateShippingLabel,
+    this.onViewSelected,
     this.availableViews = const [
+      CargoView.overview,
       CargoView.shippingLabels,
       CargoView.catalogue,
       CargoView.containers,
       CargoView.movements,
     ],
-    this.initialView = CargoView.shippingLabels,
+    this.initialView = CargoView.overview,
   }) : assert(availableViews.length > 0);
 
   final List<Cargo> cargos;
@@ -36,14 +39,16 @@ class CargoPage extends StatefulWidget {
   final List<ShippingLabel> labels;
   final List<CargoMovement> movements;
   final List<CargoUnitOfMeasure> unitOfMeasures;
+  final List<ContainerStandardizedSize> containerSizes;
   final bool loading;
   final String? errorMessage;
   final Future<void> Function()? onRefresh;
   final Future<CargoDetailsSnapshot> Function(int cargoId)? onGetCargoDetails;
   final Future<void> Function(Cargo)? onCreateCargo;
   final Future<void> Function(Cargo)? onUpdateCargo;
-  final ValueChanged<CargoContainer>? onSaveContainer;
+  final Future<void> Function(CargoContainer)? onSaveContainer;
   final ValueChanged<ShippingLabel>? onCreateShippingLabel;
+  final ValueChanged<CargoView>? onViewSelected;
   final List<CargoView> availableViews;
   final CargoView initialView;
 
@@ -62,6 +67,15 @@ class _CargoPageState extends State<CargoPage> {
     _view = widget.availableViews.contains(widget.initialView)
         ? widget.initialView
         : widget.availableViews.first;
+  }
+
+  void _selectView(CargoView view) {
+    final onViewSelected = widget.onViewSelected;
+    if (onViewSelected != null) {
+      onViewSelected(view);
+      return;
+    }
+    setState(() => _view = view);
   }
 
   @override
@@ -83,6 +97,41 @@ class _CargoPageState extends State<CargoPage> {
           ),
           const SizedBox(height: 12),
         ],
+        Row(
+          children: [
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    _pageTitle,
+                    style: const TextStyle(
+                      color: Color(0xFF172838),
+                      fontSize: 20,
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    _pageDescription,
+                    style: const TextStyle(
+                      color: Color(0xFF71808E),
+                      fontSize: 12,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            if (widget.availableViews.contains(CargoView.overview) &&
+                _view != CargoView.overview)
+              TextButton.icon(
+                onPressed: () => _selectView(CargoView.overview),
+                icon: const Icon(Icons.dashboard_outlined),
+                label: const Text('Back to overview'),
+              ),
+          ],
+        ),
+        const SizedBox(height: 16),
         LayoutBuilder(
           builder: (context, constraints) {
             final columns = constraints.maxWidth >= 1000
@@ -108,8 +157,7 @@ class _CargoPageState extends State<CargoPage> {
                     helper: 'Between registered companies',
                     icon: Icons.local_shipping_outlined,
                     color: const Color(0xFF397BC5),
-                    onTap: () =>
-                        setState(() => _view = CargoView.shippingLabels),
+                    onTap: () => _selectView(CargoView.shippingLabels),
                   ),
                 if (widget.availableViews.contains(CargoView.catalogue))
                   MetricCard(
@@ -119,7 +167,7 @@ class _CargoPageState extends State<CargoPage> {
                     helper: '${formatNumber(quantity)} total units',
                     icon: Icons.inventory_2_outlined,
                     color: const Color(0xFF0B8D83),
-                    onTap: () => setState(() => _view = CargoView.catalogue),
+                    onTap: () => _selectView(CargoView.catalogue),
                   ),
                 if (widget.availableViews.contains(CargoView.containers))
                   MetricCard(
@@ -129,17 +177,21 @@ class _CargoPageState extends State<CargoPage> {
                     helper: 'Standard size + cargo links',
                     icon: Icons.view_in_ar_outlined,
                     color: const Color(0xFF7B6A9D),
-                    onTap: () => setState(() => _view = CargoView.containers),
+                    onTap: () => _selectView(CargoView.containers),
                   ),
                 if (widget.availableViews.contains(CargoView.movements))
                   MetricCard(
                     width: width,
-                    label: 'Onloading / unloading',
+                    label: _isCargoDashboard
+                        ? 'Cargo tracking'
+                        : 'Onloading / unloading',
                     value: '${widget.movements.length}',
-                    helper: 'Movement labels and evidence',
+                    helper: _isCargoDashboard
+                        ? 'Current status and movement history'
+                        : 'Movement labels and evidence',
                     icon: Icons.directions_boat_outlined,
                     color: const Color(0xFFF09A36),
-                    onTap: () => setState(() => _view = CargoView.movements),
+                    onTap: () => _selectView(CargoView.movements),
                   ),
               ],
             );
@@ -152,38 +204,59 @@ class _CargoPageState extends State<CargoPage> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
+                Text(
+                  _viewTitle,
+                  style: const TextStyle(
+                    color: Color(0xFF1C2E3D),
+                    fontSize: 16,
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
+                const SizedBox(height: 3),
+                Text(
+                  _viewDescription,
+                  style: const TextStyle(
+                    color: Color(0xFF82909D),
+                    fontSize: 11,
+                  ),
+                ),
+                const SizedBox(height: 14),
                 Wrap(
                   spacing: 8,
                   children: [
+                    if (widget.availableViews.contains(CargoView.overview))
+                      _ViewChip(
+                        label: 'Overview',
+                        selected: _view == CargoView.overview,
+                        onTap: () => _selectView(CargoView.overview),
+                      ),
                     if (widget.availableViews.contains(
                       CargoView.shippingLabels,
                     ))
                       _ViewChip(
-                        label: 'Shipping',
+                        label: 'Shipping labels',
                         selected: _view == CargoView.shippingLabels,
-                        onTap: () =>
-                            setState(() => _view = CargoView.shippingLabels),
+                        onTap: () => _selectView(CargoView.shippingLabels),
                       ),
                     if (widget.availableViews.contains(CargoView.catalogue))
                       _ViewChip(
-                        label: 'Cargo catalogue',
+                        label: 'Cargo records',
                         selected: _view == CargoView.catalogue,
-                        onTap: () =>
-                            setState(() => _view = CargoView.catalogue),
+                        onTap: () => _selectView(CargoView.catalogue),
                       ),
                     if (widget.availableViews.contains(CargoView.containers))
                       _ViewChip(
                         label: 'Containers',
                         selected: _view == CargoView.containers,
-                        onTap: () =>
-                            setState(() => _view = CargoView.containers),
+                        onTap: () => _selectView(CargoView.containers),
                       ),
                     if (widget.availableViews.contains(CargoView.movements))
                       _ViewChip(
-                        label: 'Onloading / unloading',
+                        label: _isCargoDashboard
+                            ? 'Cargo tracking'
+                            : 'Movement records',
                         selected: _view == CargoView.movements,
-                        onTap: () =>
-                            setState(() => _view = CargoView.movements),
+                        onTap: () => _selectView(CargoView.movements),
                       ),
                   ],
                 ),
@@ -196,9 +269,7 @@ class _CargoPageState extends State<CargoPage> {
                     borderRadius: BorderRadius.circular(9),
                   ),
                   child: Text(
-                    widget.availableViews.contains(CargoView.shippingLabels)
-                        ? 'ERD data: shipping labels, ordered routes, cargo list items, and read-only onloading / unloading records.'
-                        : 'ERD data: cargo records, units of measure, dimensions, standardized container sizes, and container-cargo links.',
+                    _scopeMessage,
                     style: const TextStyle(
                       color: Color(0xFF4E6B73),
                       fontSize: 10,
@@ -211,24 +282,26 @@ class _CargoPageState extends State<CargoPage> {
                   runSpacing: 12,
                   crossAxisAlignment: WrapCrossAlignment.center,
                   children: [
-                    SizedBox(
-                      width: 360,
-                      child: TextField(
-                        onChanged: (value) => setState(() => _query = value),
-                        decoration: const InputDecoration(
-                          hintText: 'Search current cargo view',
-                          prefixIcon: Icon(Icons.search_rounded),
+                    if (_view != CargoView.overview) ...[
+                      SizedBox(
+                        width: 360,
+                        child: TextField(
+                          onChanged: (value) => setState(() => _query = value),
+                          decoration: const InputDecoration(
+                            hintText: 'Search this sub-dashboard',
+                            prefixIcon: Icon(Icons.search_rounded),
+                          ),
                         ),
                       ),
-                    ),
-                    if (_view == CargoView.catalogue)
+                    ],
+                    if (_view == CargoView.movements && _isCargoDashboard)
                       SizedBox(
                         width: 240,
                         child: DropdownButtonFormField<String>(
                           initialValue: _movementFilter,
                           isExpanded: true,
                           decoration: const InputDecoration(
-                            labelText: 'Latest movement',
+                            labelText: 'Current cargo status',
                           ),
                           items: const [
                             DropdownMenuItem(
@@ -272,7 +345,58 @@ class _CargoPageState extends State<CargoPage> {
     ),
   );
 
+  bool get _isCargoDashboard =>
+      widget.availableViews.contains(CargoView.overview);
+
+  String get _pageTitle =>
+      _isCargoDashboard ? 'Cargo operations dashboard' : 'Shipping operations';
+
+  String get _pageDescription => _isCargoDashboard
+      ? 'Register cargo first, then link containers and track loading or unloading activity.'
+      : 'Manage shipping labels and review onloading or unloading records.';
+
+  String get _viewTitle => switch (_view) {
+    CargoView.overview => 'Cargo overview',
+    CargoView.shippingLabels => 'Shipping label records',
+    CargoView.catalogue => 'Cargo records',
+    CargoView.containers => 'Container links',
+    CargoView.movements =>
+      _isCargoDashboard
+          ? 'Cargo tracking and history'
+          : 'Loading and unloading records',
+  };
+
+  String get _viewDescription => switch (_view) {
+    CargoView.overview =>
+      'A single operational summary. Open a sub-dashboard below when you need to manage records.',
+    CargoView.shippingLabels =>
+      'Review cargo ownership, shipping companies, routes and label contents.',
+    CargoView.catalogue => 'Create and maintain cargo master information only.',
+    CargoView.containers =>
+      'Register standardized containers and manage their cargo links.',
+    CargoView.movements =>
+      _isCargoDashboard
+          ? 'Track each cargo record by its latest operation and complete movement history.'
+          : 'Review each recorded onloading or unloading operation by shipping label.',
+  };
+
+  String get _scopeMessage => switch (_view) {
+    CargoView.overview =>
+      'Workflow: register cargo → link a container or shipping label → record loading/unloading → review current status and history.',
+    CargoView.shippingLabels =>
+      'Shipping labels connect cargo with companies, ordered routes and later vessel movements.',
+    CargoView.catalogue =>
+      'Cargo records contain name, description, quantity, unit of measure and unit dimensions. Related entities are linked later.',
+    CargoView.containers =>
+      'Containers use standardized sizes; container_cargos stores the cargo links.',
+    CargoView.movements =>
+      _isCargoDashboard
+          ? 'Each row represents one cargo. Current status is derived from its latest movement.'
+          : 'Each row represents one shipping movement and the cargo items recorded in it.',
+  };
+
   String? get _primaryActionLabel => switch (_view) {
+    CargoView.overview => null,
     CargoView.shippingLabels when widget.onCreateShippingLabel != null =>
       'Create shipping label',
     CargoView.catalogue when widget.onCreateCargo != null => 'Register cargo',
@@ -282,6 +406,7 @@ class _CargoPageState extends State<CargoPage> {
   };
 
   IconData get _primaryActionIcon => switch (_view) {
+    CargoView.overview => Icons.dashboard_outlined,
     CargoView.shippingLabels => Icons.add_card_outlined,
     CargoView.catalogue => Icons.add_box_outlined,
     CargoView.containers => Icons.add_to_photos_outlined,
@@ -290,6 +415,8 @@ class _CargoPageState extends State<CargoPage> {
 
   void _openPrimaryAction() {
     switch (_view) {
+      case CargoView.overview:
+        break;
       case CargoView.shippingLabels:
         _openShippingLabelForm();
         break;
@@ -334,6 +461,7 @@ class _CargoPageState extends State<CargoPage> {
 
   Future<void> _openContainerForm([CargoContainer? existing]) async {
     final sizes = <int, ContainerStandardizedSize>{
+      for (final size in widget.containerSizes) size.id: size,
       for (final container in widget.containers)
         container.size.id: container.size,
     }.values.toList();
@@ -347,12 +475,7 @@ class _CargoPageState extends State<CargoPage> {
       ),
     );
     if (container == null || !mounted) return;
-    widget.onSaveContainer?.call(container);
-    _showSessionMessage(
-      existing == null
-          ? 'Container CTR-${container.id} registered in mock data.'
-          : 'Container CTR-${container.id} links updated in mock data.',
-    );
+    await widget.onSaveContainer?.call(container);
   }
 
   Future<void> _openShippingLabelForm() async {
@@ -636,9 +759,214 @@ class _CargoPageState extends State<CargoPage> {
     );
   }
 
+  Widget _overviewDashboard() {
+    final registered = widget.cargos
+        .where((cargo) => _latestMovementFor(cargo.id) == null)
+        .length;
+    final onloading = widget.cargos.where((cargo) {
+      return _latestMovementFor(cargo.id)?.type == CargoMovementType.onloading;
+    }).length;
+    final unloading = widget.cargos.where((cargo) {
+      return _latestMovementFor(cargo.id)?.type == CargoMovementType.unloading;
+    }).length;
+    final recentMovements = [...widget.movements]
+      ..sort((a, b) => b.createdAt.compareTo(a.createdAt));
+
+    void openCargoStatus(String status) {
+      if (widget.onViewSelected != null) {
+        _selectView(CargoView.movements);
+        return;
+      }
+      setState(() {
+        _view = CargoView.movements;
+        _movementFilter = status;
+      });
+    }
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        LayoutBuilder(
+          builder: (context, constraints) {
+            final columns = constraints.maxWidth >= 850 ? 4 : 2;
+            final width =
+                (constraints.maxWidth - ((columns - 1) * 12)) / columns;
+            return Wrap(
+              spacing: 12,
+              runSpacing: 12,
+              children: [
+                _CargoStatusSummary(
+                  width: width,
+                  label: 'Registered',
+                  value: registered,
+                  helper: 'Waiting for a movement record',
+                  icon: Icons.inventory_2_outlined,
+                  color: const Color(0xFF6B7785),
+                  onTap: () => openCargoStatus('Registered'),
+                ),
+                _CargoStatusSummary(
+                  width: width,
+                  label: 'Onloading',
+                  value: onloading,
+                  helper: 'Latest operation is loading',
+                  icon: Icons.upload_rounded,
+                  color: const Color(0xFF397BC5),
+                  onTap: () => openCargoStatus('Onloading'),
+                ),
+                _CargoStatusSummary(
+                  width: width,
+                  label: 'Unloading',
+                  value: unloading,
+                  helper: 'Latest operation is unloading',
+                  icon: Icons.download_rounded,
+                  color: const Color(0xFF0B8D83),
+                  onTap: () => openCargoStatus('Unloading'),
+                ),
+                _CargoStatusSummary(
+                  width: width,
+                  label: 'Linked containers',
+                  value: widget.containers.length,
+                  helper: 'Open the container sub-dashboard',
+                  icon: Icons.view_in_ar_outlined,
+                  color: const Color(0xFF7B6A9D),
+                  onTap: () => _selectView(CargoView.containers),
+                ),
+              ],
+            );
+          },
+        ),
+        const SizedBox(height: 22),
+        const Text(
+          'Recent cargo activity',
+          style: TextStyle(
+            color: Color(0xFF1C2E3D),
+            fontSize: 14,
+            fontWeight: FontWeight.w800,
+          ),
+        ),
+        const SizedBox(height: 4),
+        const Text(
+          'The newest onloading and unloading records across all cargo.',
+          style: TextStyle(color: Color(0xFF82909D), fontSize: 10),
+        ),
+        const SizedBox(height: 10),
+        if (recentMovements.isEmpty)
+          const Padding(
+            padding: EdgeInsets.symmetric(vertical: 28),
+            child: Center(
+              child: Text(
+                'No cargo movement has been recorded yet.',
+                style: TextStyle(color: Color(0xFF82909D)),
+              ),
+            ),
+          )
+        else
+          ...recentMovements
+              .take(5)
+              .map(
+                (movement) => ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  leading: CircleAvatar(
+                    backgroundColor: movement.type.color.withValues(
+                      alpha: 0.11,
+                    ),
+                    child: Icon(
+                      movement.type == CargoMovementType.onloading
+                          ? Icons.upload_rounded
+                          : Icons.download_rounded,
+                      color: movement.type.color,
+                    ),
+                  ),
+                  title: Text(
+                    '${movement.type.label} · ${movement.items.map((item) => item.cargoName).join(', ')}',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                  subtitle: Text(
+                    '${movement.vesselName} · SHP-${movement.shippingLabelId}',
+                  ),
+                  trailing: Text(formatDateTime(movement.createdAt)),
+                  onTap: () => _showMovementDetails(movement),
+                ),
+              ),
+      ],
+    );
+  }
+
+  Widget _cargoTrackingTable(String query) {
+    final cargos = widget.cargos.where((cargo) {
+      final latest = _latestMovementFor(cargo.id);
+      final status = latest?.type.label ?? 'Registered';
+      final matchesStatus =
+          _movementFilter == 'All movements' || status == _movementFilter;
+      final matchesQuery =
+          query.isEmpty ||
+          cargo.id.toString().contains(query) ||
+          cargo.name.toLowerCase().contains(query) ||
+          status.toLowerCase().contains(query) ||
+          (latest?.vesselName.toLowerCase().contains(query) ?? false);
+      return matchesStatus && matchesQuery;
+    });
+
+    return _ScrollableCargoTable(
+      table: DataTable(
+        columns: const [
+          DataColumn(label: Text('CARGO ID')),
+          DataColumn(label: Text('CARGO NAME')),
+          DataColumn(label: Text('CURRENT STATUS')),
+          DataColumn(label: Text('LATEST VESSEL')),
+          DataColumn(label: Text('MOVEMENT RECORDS')),
+          DataColumn(label: Text('LATEST UPDATE')),
+          DataColumn(label: Text('ACTIONS')),
+        ],
+        rows: cargos.map((cargo) {
+          final history = widget.movements
+              .where(
+                (movement) =>
+                    movement.items.any((item) => item.cargoId == cargo.id),
+              )
+              .toList();
+          final latest = _latestMovementFor(cargo.id);
+          final status = latest?.type.label ?? 'Registered';
+          final statusColor = latest?.type.color ?? const Color(0xFF6B7785);
+          return DataRow(
+            cells: [
+              DataCell(Text('CGO-${cargo.id}')),
+              DataCell(
+                Text(
+                  cargo.name,
+                  style: const TextStyle(fontWeight: FontWeight.w700),
+                ),
+              ),
+              DataCell(StatusChip(label: status, color: statusColor)),
+              DataCell(Text(latest?.vesselName ?? 'Not assigned')),
+              DataCell(Text('${history.length}')),
+              DataCell(
+                Text(
+                  latest == null
+                      ? 'No movement recorded'
+                      : formatDateTime(latest.createdAt),
+                ),
+              ),
+              DataCell(
+                TextButton.icon(
+                  onPressed: () => _showCargoDetails(cargo),
+                  icon: const Icon(Icons.history_rounded, size: 18),
+                  label: const Text('View history'),
+                ),
+              ),
+            ],
+          );
+        }).toList(),
+      ),
+    );
+  }
+
   Widget _table() {
     final query = _query.toLowerCase().trim();
     switch (_view) {
+      case CargoView.overview:
+        return _overviewDashboard();
       case CargoView.shippingLabels:
         final labels = widget.labels.where(
           (label) =>
@@ -704,44 +1032,23 @@ class _CargoPageState extends State<CargoPage> {
         );
       case CargoView.catalogue:
         final cargos = widget.cargos.where((cargo) {
-          final latest = _latestMovementFor(cargo.id);
-          final movementLabel = latest?.type.label ?? 'Registered';
-          final containerText = _containersFor(
-            cargo.id,
-          ).map((item) => item.cin).join(' ');
-          final companyText = _companyNamesFor(cargo);
-          final matchesQuery =
-              query.isEmpty ||
+          return query.isEmpty ||
+              cargo.id.toString().contains(query) ||
               cargo.name.toLowerCase().contains(query) ||
               cargo.description.toLowerCase().contains(query) ||
-              companyText.toLowerCase().contains(query) ||
-              containerText.toLowerCase().contains(query) ||
-              (latest?.vesselName.toLowerCase().contains(query) ?? false);
-          final matchesMovement =
-              _movementFilter == 'All movements' ||
-              movementLabel == _movementFilter;
-          return matchesQuery && matchesMovement;
+              cargo.unitAbbreviation.toLowerCase().contains(query);
         });
         return _ScrollableCargoTable(
           table: DataTable(
             columns: const [
               DataColumn(label: Text('CARGO ID')),
               DataColumn(label: Text('NAME')),
-              DataColumn(label: Text('COMPANY')),
-              DataColumn(label: Text('VESSEL')),
-              DataColumn(label: Text('CONTAINERS')),
               DataColumn(label: Text('QUANTITY')),
+              DataColumn(label: Text('UNIT OF MEASURE')),
               DataColumn(label: Text('UNIT SIZE (H × W × L)')),
-              DataColumn(label: Text('LATEST MOVEMENT')),
-              DataColumn(label: Text('LATEST UPDATE')),
               DataColumn(label: Text('ACTIONS')),
             ],
             rows: cargos.map((cargo) {
-              final latest = _latestMovementFor(cargo.id);
-              final containers = _containersFor(cargo.id);
-              final movementLabel = latest?.type.label ?? 'Registered';
-              final movementColor =
-                  latest?.type.color ?? const Color(0xFF6B7785);
               return DataRow(
                 cells: [
                   DataCell(Text('CGO-${cargo.id}')),
@@ -752,39 +1059,14 @@ class _CargoPageState extends State<CargoPage> {
                     ),
                   ),
                   DataCell(
-                    SizedBox(width: 210, child: Text(_companyNamesFor(cargo))),
-                  ),
-                  DataCell(Text(latest?.vesselName ?? 'Not linked')),
-                  DataCell(
-                    SizedBox(
-                      width: 180,
-                      child: Text(
-                        containers.isEmpty
-                            ? 'Not linked'
-                            : containers
-                                  .map((container) => container.cin)
-                                  .join(', '),
-                      ),
-                    ),
-                  ),
-                  DataCell(
                     Text(
                       '${formatNumber(cargo.quantity)} ${cargo.unitAbbreviation}',
                     ),
                   ),
+                  DataCell(Text(cargo.unitAbbreviation)),
                   DataCell(
                     Text(
                       '${cargo.unitHeightM} × ${cargo.unitWidthM} × ${cargo.unitLengthM} m',
-                    ),
-                  ),
-                  DataCell(
-                    StatusChip(label: movementLabel, color: movementColor),
-                  ),
-                  DataCell(
-                    Text(
-                      latest == null
-                          ? 'No movement record'
-                          : formatDateTime(latest.createdAt),
                     ),
                   ),
                   DataCell(
@@ -875,6 +1157,9 @@ class _CargoPageState extends State<CargoPage> {
           ),
         );
       case CargoView.movements:
+        if (_isCargoDashboard) {
+          return _cargoTrackingTable(query);
+        }
         final movements = widget.movements.where(
           (movement) =>
               query.isEmpty ||
@@ -962,6 +1247,81 @@ class _ViewChip extends StatelessWidget {
     onSelected: (_) => onTap(),
     showCheckmark: false,
     selectedColor: const Color(0xFFDAEFEE),
+  );
+}
+
+class _CargoStatusSummary extends StatelessWidget {
+  const _CargoStatusSummary({
+    required this.width,
+    required this.label,
+    required this.value,
+    required this.helper,
+    required this.icon,
+    required this.color,
+    required this.onTap,
+  });
+
+  final double width;
+  final String label;
+  final int value;
+  final String helper;
+  final IconData icon;
+  final Color color;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) => SizedBox(
+    width: width,
+    child: Material(
+      color: color.withValues(alpha: 0.07),
+      borderRadius: BorderRadius.circular(12),
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(12),
+        child: Padding(
+          padding: const EdgeInsets.all(14),
+          child: Row(
+            children: [
+              Container(
+                width: 40,
+                height: 40,
+                decoration: BoxDecoration(
+                  color: color.withValues(alpha: 0.13),
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: Icon(icon, color: color, size: 21),
+              ),
+              const SizedBox(width: 11),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      '$value $label',
+                      style: const TextStyle(
+                        color: Color(0xFF1C2E3D),
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      helper,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        color: Color(0xFF82909D),
+                        fontSize: 9,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              Icon(Icons.chevron_right_rounded, color: color, size: 18),
+            ],
+          ),
+        ),
+      ),
+    ),
   );
 }
 
@@ -1260,9 +1620,9 @@ class _ContainerFormDialogState extends State<_ContainerFormDialog> {
                         counterText: '',
                       ),
                       validator: (value) {
-                        final text = value?.trim() ?? '';
-                        if (text.length != 11) {
-                          return 'CIN must contain 11 characters';
+                        final text = (value?.trim() ?? '').toUpperCase();
+                        if (!RegExp(r'^[A-Z]{4}[0-9]{7}$').hasMatch(text)) {
+                          return 'Use 4 letters followed by 7 digits';
                         }
                         return null;
                       },

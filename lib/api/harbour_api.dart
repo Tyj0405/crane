@@ -17,6 +17,11 @@ import '../gen/harbour/cargo/v1/get_cargo.pb.dart' as cargov1;
 import '../gen/harbour/cargo/v1/service.connect.client.dart';
 import '../gen/harbour/cargo/v1/service.pb.dart' as cargov1;
 import '../gen/harbour/cargo/v1/update_cargo.pb.dart' as cargov1;
+import '../gen/harbour/container/v1/create_container.pb.dart' as containerv1;
+import '../gen/harbour/container/v1/get_container.pb.dart' as containerv1;
+import '../gen/harbour/container/v1/service.connect.client.dart';
+import '../gen/harbour/container/v1/service.pb.dart' as containerv1;
+import '../gen/harbour/container/v1/update_container.pb.dart' as containerv1;
 import '../gen/harbour/file/v1/service.connect.client.dart';
 import '../gen/harbour/file/v1/service.pb.dart' as filev1;
 import '../gen/harbour/file/v1/upload_file.pb.dart' as filev1;
@@ -74,6 +79,7 @@ abstract interface class HarbourGateway {
   IncidentGateway get incidents;
   TaskGateway get tasks;
   CargoGateway get cargo;
+  ContainerGateway get containers;
   NotificationGateway get notifications;
 
   Future<LoginResult> login({
@@ -114,6 +120,14 @@ abstract interface class CargoGateway {
   Future<List<CargoUnitOfMeasure>> listUnitOfMeasures();
 }
 
+abstract interface class ContainerGateway {
+  Future<List<CargoContainer>> listContainers({String query = ''});
+  Future<CargoContainer> getContainer(int containerId);
+  Future<int> createContainer(CargoContainer container);
+  Future<void> updateContainer(CargoContainer container);
+  Future<List<ContainerStandardizedSize>> listContainerSizes();
+}
+
 abstract interface class NotificationGateway {
   Future<List<NotificationRecipientRole>> listNotificationRecipientRoles();
   Future<List<HarbourUserNotification>> listMyNotifications({
@@ -147,6 +161,7 @@ final class HarbourApi implements HarbourGateway {
     );
     tasks = ConnectTaskGateway(TaskServiceClient(_transport));
     cargo = ConnectCargoGateway(CargoServiceClient(_transport));
+    containers = ConnectContainerGateway(ContainerServiceClient(_transport));
     notifications = ConnectNotificationGateway(
       UserNotificationServiceClient(_transport),
       AdminNotificationServiceClient(_transport),
@@ -174,6 +189,9 @@ final class HarbourApi implements HarbourGateway {
 
   @override
   late final CargoGateway cargo;
+
+  @override
+  late final ContainerGateway containers;
 
   @override
   late final NotificationGateway notifications;
@@ -700,6 +718,119 @@ final class ConnectCargoGateway implements CargoGateway {
               id: value.id.toInt(),
               abbreviation: value.abbreviation,
               description: value.description,
+            ),
+          )
+          .toList();
+    } catch (error) {
+      throw HarbourApiException.from(error);
+    }
+  }
+}
+
+final class ConnectContainerGateway implements ContainerGateway {
+  ConnectContainerGateway(this._client);
+
+  final ContainerServiceClient _client;
+
+  @override
+  Future<List<CargoContainer>> listContainers({String query = ''}) async {
+    try {
+      final summaries = <containerv1.CargoContainerSummary>[];
+      var page = 1;
+      var totalPage = 1;
+      do {
+        final response = await _client.listContainers(
+          containerv1.ListContainersRequest(
+            query: query,
+            pagination: typesv1.PaginationRequest(page: page, pageSize: 200),
+          ),
+        );
+        summaries.addAll(response.results);
+        totalPage = response.pagination.totalPage;
+        page++;
+      } while (page <= totalPage);
+
+      return summaries
+          .map(
+            (summary) => _cargoContainerFromProto(
+              summary.info,
+              cargoIds: summary.cargos
+                  .map((cargo) => cargo.id.toInt())
+                  .toList(),
+            ),
+          )
+          .toList();
+    } catch (error) {
+      throw HarbourApiException.from(error);
+    }
+  }
+
+  @override
+  Future<CargoContainer> getContainer(int containerId) async {
+    try {
+      final response = await _client.getContainer(
+        containerv1.GetContainerRequest(containerId: fixnum.Int64(containerId)),
+      );
+      return _cargoContainerFromProto(
+        response.details.info,
+        cargoIds: response.details.cargos
+            .map((cargo) => cargo.cargo.id.toInt())
+            .toList(),
+      );
+    } catch (error) {
+      throw HarbourApiException.from(error);
+    }
+  }
+
+  @override
+  Future<int> createContainer(CargoContainer container) async {
+    try {
+      final response = await _client.createContainer(
+        containerv1.CreateContainerRequest(
+          info: containerv1.CreateContainer(
+            cin: container.cin,
+            sizeId: fixnum.Int64(container.size.id),
+            cargoIds: container.cargoIds.map(fixnum.Int64.new),
+          ),
+        ),
+      );
+      return response.createdId.toInt();
+    } catch (error) {
+      throw HarbourApiException.from(error);
+    }
+  }
+
+  @override
+  Future<void> updateContainer(CargoContainer container) async {
+    try {
+      await _client.updateContainer(
+        containerv1.UpdateContainerRequest(
+          id: fixnum.Int64(container.id),
+          info: containerv1.UpdateContainer(
+            cin: container.cin,
+            sizeId: fixnum.Int64(container.size.id),
+            cargoIds: container.cargoIds.map(fixnum.Int64.new),
+          ),
+        ),
+      );
+    } catch (error) {
+      throw HarbourApiException.from(error);
+    }
+  }
+
+  @override
+  Future<List<ContainerStandardizedSize>> listContainerSizes() async {
+    try {
+      final response = await _client.listContainerSizes(
+        containerv1.ListContainerSizesRequest(),
+      );
+      return response.results
+          .map(
+            (size) => ContainerStandardizedSize(
+              id: size.id.toInt(),
+              widthFt: size.widthFt,
+              lengthFt: size.lengthFt,
+              heightFt: size.heightFt,
             ),
           )
           .toList();
