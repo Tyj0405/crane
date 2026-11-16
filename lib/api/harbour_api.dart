@@ -1365,6 +1365,8 @@ final class HarbourApiException implements Exception {
           'Cannot reach the Harbour server. Check the server address and network.',
         connect.Code.unimplemented =>
           'This server function has not been implemented yet.',
+        connect.Code.resourceExhausted =>
+          'Rate limit reached. Please try again later',
         _ =>
           error.message.isEmpty
               ? 'The Harbour server returned ${error.code.name}.'
