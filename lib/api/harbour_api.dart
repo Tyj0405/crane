@@ -11,7 +11,7 @@ import 'package:protobuf/well_known_types/google/protobuf/timestamp.pb.dart'
 
 import '../gen/harbour/auth/v1/service.connect.client.dart';
 import '../gen/harbour/auth/v1/service.pb.dart' as authv1;
-import '../gen/harbour/auth/v1/two_factor.pb.dart' as authv1;
+import '../gen/harbour/types/v1/two_factor.pb.dart' as typesv1;
 import '../gen/harbour/cargo/v1/create_cargo.pb.dart' as cargov1;
 import '../gen/harbour/cargo/v1/get_cargo.pb.dart' as cargov1;
 import '../gen/harbour/cargo/v1/service.connect.client.dart';
@@ -151,7 +151,7 @@ final class HarbourApi implements HarbourGateway {
       baseUrl: baseUrl,
       codec: const connect_protobuf.ProtoCodec(),
       httpClient: http2.createHttpClient(),
-      interceptors: [_authorizationInterceptor()],
+      interceptors: [_authorizationInterceptor(), _jwtRefreshInterceptor()],
     );
     _authClient = AuthServiceClient(_transport);
     _fileClient = FileServiceClient(_transport);
@@ -199,11 +199,40 @@ final class HarbourApi implements HarbourGateway {
   connect.Interceptor _authorizationInterceptor() {
     return <I extends Object, O extends Object>(connect.AnyFn<I, O> next) {
       return (connect.Request<I, O> request) {
-        final token = _accessToken;
-        if (token != null && token.isNotEmpty) {
-          request.headers['Authorization'] = 'Bearer $token';
+        if (_accessToken != null) {
+          request.headers['Authorization'] = 'Bearer $_accessToken';
         }
         return next(request);
+      };
+    };
+  }
+
+  connect.Interceptor _jwtRefreshInterceptor() {
+    return <I extends Object, O extends Object>(connect.AnyFn<I, O> next) {
+      return (connect.Request<I, O> request) async {
+        try {
+          return await next(request);
+        } catch (error) {
+          if (error is! connect.ConnectException) {
+            rethrow;
+          }
+
+          if (error.code == connect.Code.unauthenticated && error.message == "not authenticated") {
+              try {
+                final response = await _authClient.refreshToken(
+                    authv1.RefreshTokenRequest(refreshToken: _refreshToken));
+
+                _accessToken = response.accessToken;
+                _refreshToken = response.refreshToken;
+              } catch (error) {
+                //
+              }
+
+             return await next(request);
+          }
+
+          rethrow;
+        }
       };
     };
   }
@@ -264,7 +293,7 @@ final class HarbourApi implements HarbourGateway {
     try {
       final response = await _authClient.submitTwoFactor(
         authv1.SubmitTwoFactorRequest(
-          email: authv1.EmailCodeLogin(email: email, code: code),
+          email: typesv1.EmailCodeLogin(email: email, code: code),
         ),
       );
       _accessToken = response.accessToken;
@@ -279,7 +308,7 @@ final class HarbourApi implements HarbourGateway {
     try {
       final response = await _authClient.submitTwoFactor(
         authv1.SubmitTwoFactorRequest(
-          totp: authv1.AuthenticatorAppLogin(code: code),
+          totp: typesv1.AuthenticatorAppLogin(code: code),
         ),
       );
       _accessToken = response.accessToken;
