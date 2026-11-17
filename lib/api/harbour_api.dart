@@ -38,8 +38,18 @@ import '../gen/harbour/notification/v1/service.connect.client.dart';
 import '../gen/harbour/notification/v1/service.pb.dart' as notificationv1;
 import '../gen/harbour/shipping/list/v1/get_shipping_list.pb.dart'
     as shippinglistv1;
+import '../gen/harbour/shipping/list/v1/create_shipping_list.pb.dart'
+    as shippinglistcreatev1;
+import '../gen/harbour/shipping/list/v1/service.connect.client.dart';
+import '../gen/harbour/shipping/list/v1/service.pb.dart'
+    as shippinglistservicev1;
 import '../gen/harbour/shipping/movement/v1/get_shipping_movement.pb.dart'
     as shippingmovementv1;
+import '../gen/harbour/shipping/movement/v1/process_shipping_movement.pb.dart'
+    as shippingmovementprocessv1;
+import '../gen/harbour/shipping/movement/v1/service.connect.client.dart';
+import '../gen/harbour/shipping/movement/v1/service.pb.dart'
+    as shippingmovementservicev1;
 import '../gen/harbour/task/v1/append_task_log.pb.dart' as taskv1;
 import '../gen/harbour/task/v1/create_task.pb.dart' as taskv1;
 import '../gen/harbour/task/v1/service.connect.client.dart';
@@ -80,6 +90,7 @@ abstract interface class HarbourGateway {
   TaskGateway get tasks;
   CargoGateway get cargo;
   ContainerGateway get containers;
+  ShippingGateway get shipping;
   NotificationGateway get notifications;
 
   Future<LoginResult> login({
@@ -128,6 +139,13 @@ abstract interface class ContainerGateway {
   Future<List<ContainerStandardizedSize>> listContainerSizes();
 }
 
+abstract interface class ShippingGateway {
+  Future<List<ShippingLabel>> listShippingLabels();
+  Future<int> createShippingLabel(ShippingLabel label);
+  Future<List<CargoMovement>> listShippingMovements();
+  Future<void> progressShippingMovement(CargoMovement movement);
+}
+
 abstract interface class NotificationGateway {
   Future<List<NotificationRecipientRole>> listNotificationRecipientRoles();
   Future<List<HarbourUserNotification>> listMyNotifications({
@@ -162,6 +180,10 @@ final class HarbourApi implements HarbourGateway {
     tasks = ConnectTaskGateway(TaskServiceClient(_transport));
     cargo = ConnectCargoGateway(CargoServiceClient(_transport));
     containers = ConnectContainerGateway(ContainerServiceClient(_transport));
+    shipping = ConnectShippingGateway(
+      ShippingListServiceClient(_transport),
+      ShippingMovementServiceClient(_transport),
+    );
     notifications = ConnectNotificationGateway(
       UserNotificationServiceClient(_transport),
       AdminNotificationServiceClient(_transport),
@@ -194,6 +216,9 @@ final class HarbourApi implements HarbourGateway {
   late final ContainerGateway containers;
 
   @override
+  late final ShippingGateway shipping;
+
+  @override
   late final NotificationGateway notifications;
 
   connect.Interceptor _authorizationInterceptor() {
@@ -217,18 +242,20 @@ final class HarbourApi implements HarbourGateway {
             rethrow;
           }
 
-          if (error.code == connect.Code.unauthenticated && error.message == "not authenticated") {
-              try {
-                final response = await _authClient.refreshToken(
-                    authv1.RefreshTokenRequest(refreshToken: _refreshToken));
+          if (error.code == connect.Code.unauthenticated &&
+              error.message == "not authenticated") {
+            try {
+              final response = await _authClient.refreshToken(
+                authv1.RefreshTokenRequest(refreshToken: _refreshToken),
+              );
 
-                _accessToken = response.accessToken;
-                _refreshToken = response.refreshToken;
-              } catch (error) {
-                //
-              }
+              _accessToken = response.accessToken;
+              _refreshToken = response.refreshToken;
+            } catch (error) {
+              //
+            }
 
-             return await next(request);
+            return await next(request);
           }
 
           rethrow;
@@ -869,6 +896,113 @@ final class ConnectContainerGateway implements ContainerGateway {
   }
 }
 
+final class ConnectShippingGateway implements ShippingGateway {
+  ConnectShippingGateway(this._listClient, this._movementClient);
+
+  final ShippingListServiceClient _listClient;
+  final ShippingMovementServiceClient _movementClient;
+
+  @override
+  Future<List<ShippingLabel>> listShippingLabels() async {
+    try {
+      final results = <shippinglistv1.ShippingListSummary>[];
+      var page = 1;
+      var totalPage = 1;
+      do {
+        final response = await _listClient.listShippingLists(
+          shippinglistservicev1.ListShippingListsRequest(
+            pagination: typesv1.PaginationRequest(page: page, pageSize: 200),
+          ),
+        );
+        results.addAll(response.results);
+        totalPage = response.pagination.totalPage;
+        page++;
+      } while (page <= totalPage);
+      return results.map(_shippingLabelFromProto).toList();
+    } catch (error) {
+      throw HarbourApiException.from(error);
+    }
+  }
+
+  @override
+  Future<int> createShippingLabel(ShippingLabel label) async {
+    try {
+      final response = await _listClient.createShippingList(
+        shippinglistservicev1.CreateShippingListRequest(
+          info: shippinglistcreatev1.CreateShippingListInfo(
+            portId: fixnum.Int64(label.portId),
+            companyId: fixnum.Int64(label.companyId),
+            shippingCompanyId: fixnum.Int64(label.shippingCompanyId),
+            remarks: label.remarks,
+            routes: label.routes.map(
+              (route) => shippinglistcreatev1.AttachedShippingRoute(
+                orderNo: route.orderNo,
+                addressId: fixnum.Int64(route.addressId),
+                callsign: route.callsign,
+              ),
+            ),
+            items: label.items.map(
+              (item) => shippinglistcreatev1.AttachedShippingListItem(
+                cargoId: fixnum.Int64(item.cargoId),
+                remarks: item.remarks,
+                images: _shippingEvidenceAttachments(item.images),
+              ),
+            ),
+          ),
+        ),
+      );
+      return response.createdId.toInt();
+    } catch (error) {
+      throw HarbourApiException.from(error);
+    }
+  }
+
+  @override
+  Future<List<CargoMovement>> listShippingMovements() async {
+    try {
+      final results = <shippingmovementv1.ShippingMovementSummary>[];
+      var page = 1;
+      var totalPage = 1;
+      do {
+        final response = await _movementClient.listShippingMovements(
+          shippingmovementservicev1.ListShippingMovementsRequest(
+            pagination: typesv1.PaginationRequest(page: page, pageSize: 200),
+          ),
+        );
+        results.addAll(response.results);
+        totalPage = response.pagination.totalPage;
+        page++;
+      } while (page <= totalPage);
+      return results.map(_cargoMovementFromProto).toList();
+    } catch (error) {
+      throw HarbourApiException.from(error);
+    }
+  }
+
+  @override
+  Future<void> progressShippingMovement(CargoMovement movement) async {
+    try {
+      await _movementClient.progressShippingMovement(
+        shippingmovementservicev1.ProgressShippingMovementRequest(
+          shippingListId: fixnum.Int64(movement.shippingLabelId),
+          movementType: _cargoMovementTypeToProto(movement.type),
+          vesselId: fixnum.Int64(movement.vesselId),
+          remarks: movement.remarks,
+          items: movement.items.map(
+            (item) => shippingmovementprocessv1.AttachedShippingMovementItem(
+              cargoId: fixnum.Int64(item.cargoId),
+              remarks: item.remarks,
+              images: _shippingEvidenceAttachments(item.images),
+            ),
+          ),
+        ),
+      );
+    } catch (error) {
+      throw HarbourApiException.from(error);
+    }
+  }
+}
+
 final class ConnectNotificationGateway implements NotificationGateway {
   ConnectNotificationGateway(this._userClient, this._adminClient);
 
@@ -967,11 +1101,13 @@ final class ConnectNotificationGateway implements NotificationGateway {
   @override
   Future<int> createNotification(NotificationDraft draft) async {
     try {
+      final recipients = _recipientsToProto(draft.recipients);
       final response = await _adminClient.createNotification(
         notificationv1.CreateNotificationRequest(
           title: draft.title,
           content: draft.content,
-          recipients: draft.recipients.map(_recipientToProto),
+          recipients: recipients.usersAndRoles,
+          allUsers: recipients.allUsers,
         ),
       );
       return response.createdId.toInt();
@@ -986,10 +1122,12 @@ final class ConnectNotificationGateway implements NotificationGateway {
     List<NotificationRecipientInput> recipients,
   ) async {
     try {
+      final resolvedRecipients = _recipientsToProto(recipients);
       await _adminClient.dispatchNotification(
         notificationv1.DispatchNotificationRequest(
           notificationId: fixnum.Int64(notificationId),
-          recipients: recipients.map(_recipientToProto),
+          recipients: resolvedRecipients.usersAndRoles,
+          allUsers: resolvedRecipients.allUsers,
         ),
       );
     } catch (error) {
@@ -1035,26 +1173,47 @@ HarbourNotificationDispatch _notificationDispatchFromProto(
   readAt: value.hasReadAt() ? value.readAt.toDateTime().toLocal() : null,
 );
 
-notificationv1.NotificationRecipient _recipientToProto(
-  NotificationRecipientInput value,
-) {
-  final userId = value.userId;
-  if (userId != null) {
-    return notificationv1.NotificationRecipient(
-      userId: fixnum.Int64(userId),
-      isImportant: value.isImportant,
-    );
+({
+  List<notificationv1.NotificationRecipient> usersAndRoles,
+  notificationv1.AllUsersNotificationRecipient? allUsers,
+})
+_recipientsToProto(List<NotificationRecipientInput> values) {
+  final usersAndRoles = <notificationv1.NotificationRecipient>[];
+  bool? allUsersIsImportant;
+
+  for (final value in values) {
+    if (value.allUsers) {
+      allUsersIsImportant = (allUsersIsImportant ?? false) || value.isImportant;
+      continue;
+    }
+    final userId = value.userId;
+    if (userId != null) {
+      usersAndRoles.add(
+        notificationv1.NotificationRecipient(
+          userId: fixnum.Int64(userId),
+          isImportant: value.isImportant,
+        ),
+      );
+      continue;
+    }
+    final roleId = value.roleId;
+    if (roleId != null) {
+      usersAndRoles.add(
+        notificationv1.NotificationRecipient(
+          roleId: fixnum.Int64(roleId),
+          isImportant: value.isImportant,
+        ),
+      );
+    }
   }
-  final roleId = value.roleId;
-  if (roleId != null) {
-    return notificationv1.NotificationRecipient(
-      roleId: fixnum.Int64(roleId),
-      isImportant: value.isImportant,
-    );
-  }
-  return notificationv1.NotificationRecipient(
-    allUsers: value.allUsers,
-    isImportant: value.isImportant,
+
+  return (
+    usersAndRoles: usersAndRoles,
+    allUsers: allUsersIsImportant == null
+        ? null
+        : notificationv1.AllUsersNotificationRecipient(
+            isImportant: allUsersIsImportant,
+          ),
   );
 }
 
@@ -1101,6 +1260,30 @@ CargoContainer _cargoContainerFromProto(
   cargoIds: cargoIds,
 );
 
+typesv1.ShippingMovementType _cargoMovementTypeToProto(
+  CargoMovementType type,
+) => switch (type) {
+  CargoMovementType.onloading =>
+    typesv1.ShippingMovementType.SHIPPING_MOVEMENT_TYPE_ONLOADING,
+  CargoMovementType.unloading =>
+    typesv1.ShippingMovementType.SHIPPING_MOVEMENT_TYPE_UNLOADING,
+};
+
+Iterable<typesv1.ImageEvidenceAttachment> _shippingEvidenceAttachments(
+  Iterable<RecordImage> images,
+) => images
+    .where(
+      (image) =>
+          image.file.id > 0 &&
+          !image.file.url.toLowerCase().startsWith('mock:'),
+    )
+    .map(
+      (image) => typesv1.ImageEvidenceAttachment(
+        fileId: fixnum.Int64(image.file.id),
+        remarks: image.remarks,
+      ),
+    );
+
 CargoMovement _cargoMovementFromProto(
   shippingmovementv1.ShippingMovementSummary value,
 ) {
@@ -1141,6 +1324,7 @@ ShippingLabel _shippingLabelFromProto(
   final info = value.info;
   return ShippingLabel(
     id: info.id.toInt(),
+    portId: info.port.id.toInt(),
     companyId: info.company.id.toInt(),
     companyName: info.company.name,
     shippingCompanyId: info.shippingCompany.id.toInt(),

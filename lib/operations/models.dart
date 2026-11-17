@@ -497,6 +497,7 @@ class ShippingListItem {
 class ShippingLabel {
   const ShippingLabel({
     required this.id,
+    this.portId = 1,
     required this.companyId,
     required this.companyName,
     required this.shippingCompanyId,
@@ -509,6 +510,7 @@ class ShippingLabel {
   });
 
   final int id;
+  final int portId;
   final int companyId;
   final String companyName;
   final int shippingCompanyId;

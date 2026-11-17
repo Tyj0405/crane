@@ -157,7 +157,7 @@ class _OperationsShellState extends State<OperationsShell> {
     });
   }
 
-  void _addMovement(CargoMovement movement) {
+  Future<void> _addMovement(CargoMovement movement) async {
     setState(() => _movements = [movement, ..._movements]);
   }
 

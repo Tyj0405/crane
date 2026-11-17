@@ -152,6 +152,12 @@ class _FakeHarbourGateway implements HarbourGateway {
   final CargoGateway cargo = _FakeCargoGateway();
 
   @override
+  final ContainerGateway containers = _FakeContainerGateway();
+
+  @override
+  final ShippingGateway shipping = _FakeShippingGateway();
+
+  @override
   final NotificationGateway notifications = _FakeNotificationGateway();
 
   @override
@@ -190,6 +196,20 @@ class _AuthenticatorOnlyHarbourGateway extends _FakeHarbourGateway {
   @override
   Future<TwoFactorOptions> getTwoFactorOptions() async =>
       const TwoFactorOptions(authenticatorApp: true);
+}
+
+class _FakeShippingGateway implements ShippingGateway {
+  @override
+  Future<int> createShippingLabel(ShippingLabel label) async => 1;
+
+  @override
+  Future<List<ShippingLabel>> listShippingLabels() async => [];
+
+  @override
+  Future<List<CargoMovement>> listShippingMovements() async => [];
+
+  @override
+  Future<void> progressShippingMovement(CargoMovement movement) async {}
 }
 
 class _FakeIncidentGateway implements IncidentGateway {
@@ -246,6 +266,24 @@ class _FakeCargoGateway implements CargoGateway {
 
   @override
   Future<void> updateCargo(Cargo cargo) async {}
+}
+
+class _FakeContainerGateway implements ContainerGateway {
+  @override
+  Future<int> createContainer(CargoContainer container) async => 1;
+
+  @override
+  Future<CargoContainer> getContainer(int containerId) =>
+      throw UnimplementedError();
+
+  @override
+  Future<List<ContainerStandardizedSize>> listContainerSizes() async => [];
+
+  @override
+  Future<List<CargoContainer>> listContainers({String query = ''}) async => [];
+
+  @override
+  Future<void> updateContainer(CargoContainer container) async {}
 }
 
 class _FakeNotificationGateway implements NotificationGateway {
