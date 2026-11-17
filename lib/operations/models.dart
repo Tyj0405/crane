@@ -478,6 +478,18 @@ class ShippingRoute {
   final String? callsign;
 }
 
+class ShippingImageUpload {
+  const ShippingImageUpload({
+    required this.filename,
+    required this.mimetype,
+    required this.bytes,
+  });
+
+  final String filename;
+  final String mimetype;
+  final Uint8List bytes;
+}
+
 class ShippingListItem {
   const ShippingListItem({
     required this.id,
@@ -485,6 +497,7 @@ class ShippingListItem {
     required this.cargoName,
     this.remarks,
     this.images = const [],
+    this.pendingImages = const [],
   });
 
   final int id;
@@ -492,6 +505,14 @@ class ShippingListItem {
   final String cargoName;
   final String? remarks;
   final List<RecordImage> images;
+  final List<ShippingImageUpload> pendingImages;
+}
+
+class ShippingFormOptions {
+  const ShippingFormOptions({required this.companies, required this.addresses});
+
+  final Map<int, String> companies;
+  final Map<int, String> addresses;
 }
 
 class ShippingLabel {

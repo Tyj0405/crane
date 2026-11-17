@@ -1021,15 +1021,9 @@ class _UnifiedHarbourShellState extends State<UnifiedHarbourShell> {
       setState(() => _shippingLabels = [value, ..._shippingLabels]);
       return;
     }
-    try {
-      final createdID = await api.shipping.createShippingLabel(value);
-      await _loadCargos();
-      if (mounted) _showMessage('Shipping label SHP-$createdID created.');
-    } catch (error) {
-      if (mounted) {
-        _showMessage(HarbourApiException.from(error).message, error: true);
-      }
-    }
+    final createdID = await api.shipping.createShippingLabel(value);
+    await _loadCargos();
+    if (mounted) _showMessage('Shipping label SHP-$createdID created.');
   }
 
   Future<void> _recordCargoMovement(CargoMovement value) async {
@@ -1342,6 +1336,9 @@ class _UnifiedHarbourShellState extends State<UnifiedHarbourShell> {
       onRefresh: _loadCargos,
       onGetCargoDetails: _getCargoDetails,
       onCreateShippingLabel: _createShippingLabel,
+      onGetShippingFormOptions: _api?.shipping.getShippingListFormOptions,
+      onGetShippingLabel: _api?.shipping.getShippingLabel,
+      onViewShippingFile: _api?.shipping.viewFile,
       availableViews: const [CargoView.shippingLabels, CargoView.movements],
       initialView: CargoView.shippingLabels,
     ),

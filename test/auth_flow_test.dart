@@ -200,6 +200,17 @@ class _AuthenticatorOnlyHarbourGateway extends _FakeHarbourGateway {
 
 class _FakeShippingGateway implements ShippingGateway {
   @override
+  Future<ShippingLabel> getShippingLabel(int labelId) =>
+      throw UnimplementedError();
+
+  @override
+  Future<Uint8List> viewFile(int fileId) async => Uint8List(0);
+
+  @override
+  Future<ShippingFormOptions> getShippingListFormOptions() async =>
+      const ShippingFormOptions(companies: {}, addresses: {});
+
+  @override
   Future<int> createShippingLabel(ShippingLabel label) async => 1;
 
   @override
