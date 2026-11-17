@@ -1,6 +1,10 @@
+import 'dart:typed_data';
+
 import 'package:flutter/material.dart';
 
+import '../cargo_movement_details_dialog.dart';
 import '../models.dart';
+import '../shipping_photos.dart';
 import 'mobile_common.dart';
 
 class MobileCargoPage extends StatefulWidget {
@@ -11,6 +15,9 @@ class MobileCargoPage extends StatefulWidget {
     required this.movements,
     required this.onCreateMovement,
     this.onGetCargoDetails,
+    this.onListMovementVessels,
+    this.onGetMovementDetails,
+    this.onViewMovementFile,
   });
 
   final List<Cargo> cargos;
@@ -18,6 +25,9 @@ class MobileCargoPage extends StatefulWidget {
   final List<CargoMovement> movements;
   final Future<void> Function(CargoMovement) onCreateMovement;
   final Future<CargoDetailsSnapshot> Function(int cargoId)? onGetCargoDetails;
+  final Future<Map<int, String>> Function()? onListMovementVessels;
+  final Future<CargoMovement> Function(CargoMovement)? onGetMovementDetails;
+  final Future<Uint8List> Function(int)? onViewMovementFile;
 
   @override
   State<MobileCargoPage> createState() => _MobileCargoPageState();
@@ -91,15 +101,72 @@ class _MobileCargoPageState extends State<MobileCargoPage> {
       0,
       (max, item) => item.id > max ? item.id : max,
     );
-    final movement = await showModalBottomSheet<CargoMovement>(
+    await showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
-      showDragHandle: true,
-      builder: (_) =>
-          _CargoUpdateSheet(cargo: cargo, labels: labels, nextId: maxId + 1),
+      isDismissible: false,
+      enableDrag: false,
+      builder: (_) => _CargoUpdateSheet(
+        cargo: cargo,
+        labels: labels,
+        nextId: maxId + 1,
+        loadVessels:
+            widget.onListMovementVessels ??
+            () async => {
+              for (final movement in widget.movements)
+                movement.vesselId: movement.vesselName,
+            },
+        onSubmit: widget.onCreateMovement,
+      ),
     );
-    if (movement == null) return;
-    await widget.onCreateMovement(movement);
+  }
+
+  Future<void> _showMovementHistory(Cargo cargo) async {
+    final history =
+        widget.movements
+            .where(
+              (movement) =>
+                  movement.items.any((item) => item.cargoId == cargo.id),
+            )
+            .toList()
+          ..sort((a, b) => b.createdAt.compareTo(a.createdAt));
+    final selected = await showDialog<CargoMovement>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Movement history'),
+        scrollable: true,
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            for (final movement in history)
+              ListTile(
+                contentPadding: EdgeInsets.zero,
+                title: Text('${movement.type.label} · ${movement.vesselName}'),
+                subtitle: Text(
+                  'SHP-${movement.shippingLabelId} · ${formatDateTime(movement.createdAt)}',
+                ),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: () => Navigator.pop(context, movement),
+              ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('Close'),
+          ),
+        ],
+      ),
+    );
+    if (!mounted || selected == null) return;
+    await showDialog<void>(
+      context: context,
+      builder: (_) => CargoMovementDetailsDialog(
+        movement: selected,
+        loadDetails: widget.onGetMovementDetails,
+        viewFile: widget.onViewMovementFile,
+      ),
+    );
   }
 
   @override
@@ -222,30 +289,6 @@ class _MobileCargoPageState extends State<MobileCargoPage> {
                                 ),
                               ],
                             ),
-                            if (movement != null &&
-                                movement.items
-                                    .expand((item) => item.images)
-                                    .isNotEmpty) ...[
-                              const SizedBox(height: 8),
-                              Row(
-                                children: [
-                                  const Icon(
-                                    Icons.image_outlined,
-                                    color: Color(0xFF0B737A),
-                                    size: 14,
-                                  ),
-                                  const SizedBox(width: 4),
-                                  Text(
-                                    '${movement.items.expand((item) => item.images).length} evidence image(s)',
-                                    style: const TextStyle(
-                                      color: Color(0xFF0B737A),
-                                      fontSize: 9,
-                                      fontWeight: FontWeight.w700,
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ],
                             const SizedBox(height: 11),
                             Row(
                               children: [
@@ -274,6 +317,15 @@ class _MobileCargoPageState extends State<MobileCargoPage> {
                                 label: const Text('Record cargo operation'),
                               ),
                             ),
+                            if (movement != null)
+                              SizedBox(
+                                width: double.infinity,
+                                child: TextButton.icon(
+                                  onPressed: () => _showMovementHistory(cargo),
+                                  icon: const Icon(Icons.history),
+                                  label: const Text('Movement history'),
+                                ),
+                              ),
                           ],
                         ),
                       ),
@@ -332,11 +384,15 @@ class _CargoUpdateSheet extends StatefulWidget {
     required this.cargo,
     required this.labels,
     required this.nextId,
+    required this.loadVessels,
+    required this.onSubmit,
   });
 
   final Cargo cargo;
   final List<ShippingLabel> labels;
   final int nextId;
+  final Future<Map<int, String>> Function() loadVessels;
+  final Future<void> Function(CargoMovement) onSubmit;
 
   @override
   State<_CargoUpdateSheet> createState() => _CargoUpdateSheetState();
@@ -346,8 +402,12 @@ class _CargoUpdateSheetState extends State<_CargoUpdateSheet> {
   final _remarks = TextEditingController();
   CargoMovementType _type = CargoMovementType.onloading;
   late ShippingLabel _label = widget.labels.first;
-  String _vessel = 'MV Ocean Star';
-  bool _includeEvidence = false;
+  int? _vesselId;
+  late Future<Map<int, String>> _vessels = widget.loadVessels();
+  final _photos = <ShippingImageUpload>[];
+  bool _picking = false;
+  bool _submitting = false;
+  String? _error;
 
   @override
   void dispose() {
@@ -355,148 +415,226 @@ class _CargoUpdateSheetState extends State<_CargoUpdateSheet> {
     super.dispose();
   }
 
-  void _submit() {
-    Navigator.pop(
-      context,
-      CargoMovement(
-        id: widget.nextId,
-        type: _type,
-        shippingLabelId: _label.id,
-        vesselId: switch (_vessel) {
-          'MV Ocean Star' => 61,
-          'MV Eastern Crest' => 62,
-          _ => 63,
-        },
-        vesselName: _vessel,
-        remarks: _remarks.text.trim().isEmpty ? null : _remarks.text.trim(),
-        createdAt: DateTime.now(),
-        items: [
-          ShippingListItem(
-            id: 10000 + widget.cargo.id,
-            cargoId: widget.cargo.id,
-            cargoName: widget.cargo.name,
-            images: _includeEvidence
-                ? [
-                    RecordImage(
-                      file: SchemaFile(
-                        id: 60000 + widget.nextId,
-                        filename: '${_type.name}_${widget.nextId}_evidence.jpg',
-                        url:
-                            'mock://files/${_type.name}_${widget.nextId}_evidence.jpg',
-                        sizeKb: 670,
-                        mimetype: 'image/jpeg',
-                        uploaderId: 201,
-                      ),
-                      remarks: 'Mock cargo operation evidence.',
-                    ),
-                  ]
-                : const [],
-          ),
-        ],
-      ),
-    );
+  Future<void> _pickPhotos(
+    Future<List<ShippingImageUpload>> Function() pick,
+  ) async {
+    setState(() {
+      _picking = true;
+      _error = null;
+    });
+    try {
+      final photos = await pick();
+      if (mounted) setState(() => _photos.addAll(photos));
+    } catch (error) {
+      if (mounted) setState(() => _error = 'Could not add photos: $error');
+    } finally {
+      if (mounted) setState(() => _picking = false);
+    }
+  }
+
+  Future<void> _submit(int vesselId, String vesselName) async {
+    setState(() {
+      _submitting = true;
+      _error = null;
+    });
+    try {
+      final remarks = _remarks.text.trim();
+      await widget.onSubmit(
+        CargoMovement(
+          id: widget.nextId,
+          type: _type,
+          shippingLabelId: _label.id,
+          vesselId: vesselId,
+          vesselName: vesselName,
+          remarks: remarks.isEmpty ? null : remarks,
+          createdAt: DateTime.now(),
+          items: [
+            ShippingListItem(
+              id: 10000 + widget.cargo.id,
+              cargoId: widget.cargo.id,
+              cargoName: widget.cargo.name,
+              pendingImages: List.of(_photos),
+            ),
+          ],
+        ),
+      );
+      if (mounted) Navigator.pop(context);
+    } catch (error) {
+      if (mounted) {
+        setState(() {
+          _submitting = false;
+          _error = 'Could not record cargo operation: $error';
+        });
+      }
+    }
   }
 
   @override
-  Widget build(BuildContext context) => Padding(
-    padding: EdgeInsets.fromLTRB(
-      18,
-      0,
-      18,
-      MediaQuery.viewInsetsOf(context).bottom + 20,
-    ),
-    child: SingleChildScrollView(
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          const Text(
-            'Record cargo operation',
-            style: TextStyle(fontSize: 19, fontWeight: FontWeight.w800),
-          ),
-          const SizedBox(height: 5),
-          Text(
-            'CGO-${widget.cargo.id} · ${widget.cargo.name}',
-            style: const TextStyle(color: Color(0xFF6F7F8B), fontSize: 11),
-          ),
-          const SizedBox(height: 14),
-          const MobileMockNotice(
-            message:
-                'The supplied schema represents cargo operations with onloading_labels and unloading_labels, so this form records one of those movement types.',
-          ),
-          const SizedBox(height: 13),
-          DropdownButtonFormField<CargoMovementType>(
-            initialValue: _type,
-            decoration: const InputDecoration(labelText: 'Operation type'),
-            items: CargoMovementType.values
-                .map(
-                  (type) =>
-                      DropdownMenuItem(value: type, child: Text(type.label)),
-                )
-                .toList(),
-            onChanged: (value) => setState(() => _type = value!),
-          ),
-          const SizedBox(height: 12),
-          DropdownButtonFormField<ShippingLabel>(
-            initialValue: _label,
-            isExpanded: true,
-            decoration: const InputDecoration(labelText: 'Shipping label'),
-            items: widget.labels
-                .map(
-                  (label) => DropdownMenuItem(
-                    value: label,
-                    child: Text(
-                      'SHP-${label.id} · ${label.shippingCompanyName}',
-                    ),
-                  ),
-                )
-                .toList(),
-            onChanged: (value) => setState(() => _label = value!),
-          ),
-          const SizedBox(height: 12),
-          DropdownButtonFormField<String>(
-            initialValue: _vessel,
-            decoration: const InputDecoration(labelText: 'Associated vessel'),
-            items: const [
-              DropdownMenuItem(
-                value: 'MV Ocean Star',
-                child: Text('MV Ocean Star'),
-              ),
-              DropdownMenuItem(
-                value: 'MV Eastern Crest',
-                child: Text('MV Eastern Crest'),
-              ),
-              DropdownMenuItem(
-                value: 'MV Straits Pioneer',
-                child: Text('MV Straits Pioneer'),
-              ),
-            ],
-            onChanged: (value) => setState(() => _vessel = value!),
-          ),
-          const SizedBox(height: 12),
-          TextField(
-            controller: _remarks,
-            maxLines: 3,
-            decoration: const InputDecoration(labelText: 'Remarks (optional)'),
-          ),
-          const SizedBox(height: 12),
-          MobileEvidencePlaceholder(
-            selected: _includeEvidence,
-            onChanged: (value) => setState(() => _includeEvidence = value),
-            tableLabel: _type == CargoMovementType.onloading
-                ? 'onloading_list_item_images'
-                : 'unloading_list_item_images',
-          ),
-          const SizedBox(height: 15),
-          SizedBox(
-            width: double.infinity,
-            child: FilledButton.icon(
-              onPressed: _submit,
-              icon: const Icon(Icons.check_circle_outline_rounded),
-              label: const Text('Confirm cargo operation'),
-            ),
-          ),
-        ],
+  Widget build(BuildContext context) => PopScope(
+    canPop: !_submitting && !_picking,
+    child: SafeArea(
+      top: false,
+      child: FutureBuilder<Map<int, String>>(
+        future: _vessels,
+        builder: (context, snapshot) => _form(context, snapshot),
       ),
     ),
   );
+
+  Widget _form(BuildContext context, AsyncSnapshot<Map<int, String>> snapshot) {
+    final vessels = snapshot.data ?? const <int, String>{};
+    final vesselId = _vesselId;
+    final busy = _submitting || _picking;
+    return Padding(
+      padding: EdgeInsets.fromLTRB(
+        18,
+        20,
+        18,
+        MediaQuery.viewInsetsOf(context).bottom + 20,
+      ),
+      child: SingleChildScrollView(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text(
+              'Record cargo operation',
+              style: TextStyle(fontSize: 19, fontWeight: FontWeight.w800),
+            ),
+            const SizedBox(height: 5),
+            Text(
+              'CGO-${widget.cargo.id} · ${widget.cargo.name}',
+              style: const TextStyle(color: Color(0xFF6F7F8B), fontSize: 11),
+            ),
+            const SizedBox(height: 14),
+            DropdownButtonFormField<CargoMovementType>(
+              initialValue: _type,
+              decoration: const InputDecoration(labelText: 'Operation type'),
+              items: CargoMovementType.values
+                  .map(
+                    (type) =>
+                        DropdownMenuItem(value: type, child: Text(type.label)),
+                  )
+                  .toList(),
+              onChanged: busy
+                  ? null
+                  : (value) => setState(() => _type = value!),
+            ),
+            const SizedBox(height: 12),
+            DropdownButtonFormField<ShippingLabel>(
+              initialValue: _label,
+              isExpanded: true,
+              decoration: const InputDecoration(labelText: 'Shipping label'),
+              items: widget.labels
+                  .map(
+                    (label) => DropdownMenuItem(
+                      value: label,
+                      child: Text(
+                        'SHP-${label.id} · ${label.shippingCompanyName}',
+                      ),
+                    ),
+                  )
+                  .toList(),
+              onChanged: busy
+                  ? null
+                  : (value) => setState(() => _label = value!),
+            ),
+            const SizedBox(height: 12),
+            if (snapshot.connectionState != ConnectionState.done)
+              const LinearProgressIndicator(semanticsLabel: 'Loading vessels')
+            else if (snapshot.hasError || vessels.isEmpty)
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      snapshot.hasError
+                          ? 'Could not load vessels: ${snapshot.error}'
+                          : 'No vessels are available.',
+                    ),
+                  ),
+                  TextButton(
+                    onPressed: busy
+                        ? null
+                        : () => setState(() {
+                            _vesselId = null;
+                            _vessels = widget.loadVessels();
+                          }),
+                    child: const Text('Retry'),
+                  ),
+                ],
+              )
+            else
+              DropdownButtonFormField<int>(
+                initialValue: vesselId,
+                isExpanded: true,
+                decoration: const InputDecoration(
+                  labelText: 'Associated vessel',
+                ),
+                items: [
+                  for (final vessel in vessels.entries)
+                    DropdownMenuItem(
+                      value: vessel.key,
+                      child: Text(
+                        '${vessel.value} (VES-${vessel.key})',
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                ],
+                onChanged: busy
+                    ? null
+                    : (value) => setState(() => _vesselId = value),
+              ),
+            const SizedBox(height: 12),
+            TextField(
+              controller: _remarks,
+              enabled: !busy,
+              maxLines: 3,
+              maxLength: 2000,
+              decoration: const InputDecoration(
+                labelText: 'Remarks (optional)',
+              ),
+            ),
+            const SizedBox(height: 12),
+            ShippingPhotoEditor(
+              images: _photos,
+              loading: _picking,
+              onAdd: _submitting ? null : () => _pickPhotos(pickShippingPhotos),
+              onRemove: busy
+                  ? null
+                  : (index) => setState(() => _photos.removeAt(index)),
+            ),
+            TextButton.icon(
+              onPressed: busy ? null : () => _pickPhotos(takeShippingPhoto),
+              icon: const Icon(Icons.photo_camera_outlined),
+              label: const Text('Take photo'),
+            ),
+            if (_error != null)
+              Text(
+                _error!,
+                style: TextStyle(color: Theme.of(context).colorScheme.error),
+              ),
+            const SizedBox(height: 15),
+            SizedBox(
+              width: double.infinity,
+              child: FilledButton.icon(
+                onPressed:
+                    busy || vesselId == null || !vessels.containsKey(vesselId)
+                    ? null
+                    : () => _submit(vesselId, vessels[vesselId]!),
+                icon: const Icon(Icons.check_circle_outline_rounded),
+                label: Text(
+                  _submitting ? 'Saving…' : 'Confirm cargo operation',
+                ),
+              ),
+            ),
+            Center(
+              child: TextButton(
+                onPressed: busy ? null : () => Navigator.pop(context),
+                child: const Text('Cancel'),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
 }

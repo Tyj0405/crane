@@ -515,6 +515,12 @@ class ShippingFormOptions {
   final Map<int, String> addresses;
 }
 
+typedef ShippingLabelEdit = ({
+  int companyId,
+  int shippingCompanyId,
+  String remarks,
+});
+
 class ShippingLabel {
   const ShippingLabel({
     required this.id,

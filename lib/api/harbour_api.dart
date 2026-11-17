@@ -43,6 +43,8 @@ import '../gen/harbour/shipping/list/v1/create_shipping_list.pb.dart'
 import '../gen/harbour/shipping/list/v1/service.connect.client.dart';
 import '../gen/harbour/shipping/list/v1/service.pb.dart'
     as shippinglistservicev1;
+import '../gen/harbour/shipping/list/v1/update_shipping_list_info.pb.dart'
+    as shippinglistservicev1;
 import '../gen/harbour/shipping/movement/v1/get_shipping_movement.pb.dart'
     as shippingmovementv1;
 import '../gen/harbour/shipping/movement/v1/process_shipping_movement.pb.dart'
@@ -145,7 +147,12 @@ abstract interface class ShippingGateway {
   Future<ShippingLabel> getShippingLabel(int labelId);
   Future<Uint8List> viewFile(int fileId);
   Future<int> createShippingLabel(ShippingLabel label);
+  Future<void> updateShippingLabel(int labelId, ShippingLabelEdit edit);
+  Future<void> deleteShippingLabel(int labelId);
+  Future<void> removeShippingLabelPhoto(int itemId, int fileId);
+  Future<Map<int, String>> listMovementVessels();
   Future<List<CargoMovement>> listShippingMovements();
+  Future<CargoMovement> getShippingMovement(CargoMovement movement);
   Future<void> progressShippingMovement(CargoMovement movement);
 }
 
@@ -912,15 +919,21 @@ final class ConnectShippingGateway implements ShippingGateway {
   final FileServiceClient _fileClient;
   final Expando<int> _uploadedPhotoIds = Expando<int>('shipping photo IDs');
 
+  Future<shippinglistv1.ShippingListDetails> _getShippingListDetails(
+    int labelId,
+  ) async {
+    final response = await _listClient.getShippingList(
+      shippinglistservicev1.GetShippingListRequest(
+        shippingListId: fixnum.Int64(labelId),
+      ),
+    );
+    return response.shippingList;
+  }
+
   @override
   Future<ShippingLabel> getShippingLabel(int labelId) async {
     try {
-      final response = await _listClient.getShippingList(
-        shippinglistservicev1.GetShippingListRequest(
-          shippingListId: fixnum.Int64(labelId),
-        ),
-      );
-      final details = response.shippingList;
+      final details = await _getShippingListDetails(labelId);
       return _shippingLabelFromInfo(
         details.info,
         items: details.items
@@ -930,21 +943,7 @@ final class ConnectShippingGateway implements ShippingGateway {
                 cargoId: item.cargo.id.toInt(),
                 cargoName: item.cargo.name,
                 remarks: item.hasRemarks() ? item.remarks : null,
-                images: item.images
-                    .map(
-                      (image) => RecordImage(
-                        file: SchemaFile(
-                          id: image.file.id.toInt(),
-                          filename: image.file.filename,
-                          url: image.file.url,
-                          sizeKb: image.file.sizeKb,
-                          mimetype: image.file.mimetype,
-                          uploaderId: 0,
-                        ),
-                        remarks: image.hasRemarks() ? image.remarks : null,
-                      ),
-                    )
-                    .toList(),
+                images: item.images.map(_shippingPhotoFromProto).toList(),
               ),
             )
             .toList(),
@@ -1054,24 +1053,124 @@ final class ConnectShippingGateway implements ShippingGateway {
   }
 
   @override
+  Future<void> updateShippingLabel(int labelId, ShippingLabelEdit edit) async {
+    try {
+      await _listClient.updateShippingListInfo(
+        shippinglistservicev1.UpdateShippingListInfoRequest(
+          id: fixnum.Int64(labelId),
+          info: shippinglistservicev1.UpdateShippingListInfo(
+            companyId: fixnum.Int64(edit.companyId),
+            shippingCompanyId: fixnum.Int64(edit.shippingCompanyId),
+            remarks: edit.remarks,
+          ),
+        ),
+      );
+    } catch (error) {
+      throw HarbourApiException.from(error);
+    }
+  }
+
+  @override
+  Future<void> deleteShippingLabel(int labelId) async {
+    try {
+      await _listClient.deleteShippingList(
+        shippinglistservicev1.DeleteShippingListRequest(
+          id: fixnum.Int64(labelId),
+        ),
+      );
+    } catch (error) {
+      throw HarbourApiException.from(error);
+    }
+  }
+
+  @override
+  Future<void> removeShippingLabelPhoto(int itemId, int fileId) async {
+    try {
+      await _listClient.removeShippingListItemImage(
+        shippinglistservicev1.RemoveShippingListItemImageRequest(
+          itemId: fixnum.Int64(itemId),
+          fileId: fixnum.Int64(fileId),
+        ),
+      );
+    } catch (error) {
+      throw HarbourApiException.from(error);
+    }
+  }
+
+  @override
+  Future<Map<int, String>> listMovementVessels() async {
+    try {
+      final response = await _movementClient.listShippingMovementVessels(
+        shippingmovementservicev1.ListShippingMovementVesselsRequest(),
+      );
+      return {
+        for (final vessel in response.vessels) vessel.id.toInt(): vessel.name,
+      };
+    } catch (error) {
+      throw HarbourApiException.from(error);
+    }
+  }
+
+  @override
+  Future<CargoMovement> getShippingMovement(CargoMovement movement) async {
+    try {
+      final details = await _getShippingListDetails(movement.shippingLabelId);
+      final movementType = _cargoMovementTypeToProto(movement.type);
+      for (final detail in details.movements) {
+        final info = detail.shippingMovement;
+        if (info.movementType != movementType ||
+            info.id.toInt() != movement.id) {
+          continue;
+        }
+        return _cargoMovementFromInfo(
+          info,
+          items: detail.items
+              .map(
+                (item) => ShippingListItem(
+                  id: item.id.toInt(),
+                  cargoId: item.cargo.id.toInt(),
+                  cargoName: item.cargo.name,
+                  remarks: item.hasRemarks() ? item.remarks : null,
+                  images: item.images.map(_shippingPhotoFromProto).toList(),
+                ),
+              )
+              .toList(),
+          evidenceCount: detail.items.fold(
+            0,
+            (count, item) => count + item.images.length,
+          ),
+        );
+      }
+      throw const HarbourApiException('This cargo operation was not found.');
+    } catch (error) {
+      throw HarbourApiException.from(error);
+    }
+  }
+
+  Future<List<typesv1.ImageEvidenceAttachment>> _uploadItemPhotos(
+    ShippingListItem item,
+  ) async {
+    final images = _shippingEvidenceAttachments(item.images).toList();
+    for (final photo in item.pendingImages) {
+      images.add(
+        typesv1.ImageEvidenceAttachment(
+          fileId: fixnum.Int64(await _uploadPhoto(photo)),
+        ),
+      );
+    }
+    return images;
+  }
+
+  @override
   Future<int> createShippingLabel(ShippingLabel label) async {
     try {
       final items = <shippinglistcreatev1.AttachedShippingListItem>[];
       for (final item in label.items) {
-        final images = _shippingEvidenceAttachments(item.images).toList();
-        for (final photo in item.pendingImages) {
-          images.add(
-            typesv1.ImageEvidenceAttachment(
-              fileId: fixnum.Int64(await _uploadPhoto(photo)),
-            ),
-          );
-        }
         items.add(
           shippinglistcreatev1.AttachedShippingListItem(
-            id: item.id == 0 ? null : fixnum.Int64(item.id),
             cargoId: fixnum.Int64(item.cargoId),
             remarks: item.remarks,
-            images: images,
+            images: await _uploadItemPhotos(item),
           ),
         );
       }
@@ -1124,19 +1223,23 @@ final class ConnectShippingGateway implements ShippingGateway {
   @override
   Future<void> progressShippingMovement(CargoMovement movement) async {
     try {
+      final items = <shippingmovementprocessv1.AttachedShippingMovementItem>[];
+      for (final item in movement.items) {
+        items.add(
+          shippingmovementprocessv1.AttachedShippingMovementItem(
+            cargoId: fixnum.Int64(item.cargoId),
+            remarks: item.remarks,
+            images: await _uploadItemPhotos(item),
+          ),
+        );
+      }
       await _movementClient.progressShippingMovement(
         shippingmovementservicev1.ProgressShippingMovementRequest(
           shippingListId: fixnum.Int64(movement.shippingLabelId),
           movementType: _cargoMovementTypeToProto(movement.type),
           vesselId: fixnum.Int64(movement.vesselId),
           remarks: movement.remarks,
-          items: movement.items.map(
-            (item) => shippingmovementprocessv1.AttachedShippingMovementItem(
-              cargoId: fixnum.Int64(item.cargoId),
-              remarks: item.remarks,
-              images: _shippingEvidenceAttachments(item.images),
-            ),
-          ),
+          items: items,
         ),
       );
     } catch (error) {
@@ -1428,8 +1531,38 @@ Iterable<typesv1.ImageEvidenceAttachment> _shippingEvidenceAttachments(
 
 CargoMovement _cargoMovementFromProto(
   shippingmovementv1.ShippingMovementSummary value,
-) {
-  final info = value.shippingMovement;
+) => _cargoMovementFromInfo(
+  value.shippingMovement,
+  items: value.items
+      .map(
+        (item) => ShippingListItem(
+          id: item.id.toInt(),
+          cargoId: item.id.toInt(),
+          cargoName: item.name,
+        ),
+      )
+      .toList(),
+  evidenceCount: value.evidenceCount,
+);
+
+RecordImage _shippingPhotoFromProto(typesv1.ImageEvidenceReference image) =>
+    RecordImage(
+      file: SchemaFile(
+        id: image.file.id.toInt(),
+        filename: image.file.filename,
+        url: image.file.url,
+        sizeKb: image.file.sizeKb,
+        mimetype: image.file.mimetype,
+        uploaderId: 0,
+      ),
+      remarks: image.hasRemarks() ? image.remarks : null,
+    );
+
+CargoMovement _cargoMovementFromInfo(
+  typesv1.ShippingMovement info, {
+  required List<ShippingListItem> items,
+  required int evidenceCount,
+}) {
   final type = switch (info.movementType) {
     typesv1.ShippingMovementType.SHIPPING_MOVEMENT_TYPE_ONLOADING =>
       CargoMovementType.onloading,
@@ -1447,16 +1580,8 @@ CargoMovement _cargoMovementFromProto(
     vesselName: info.vessel.name,
     remarks: info.hasRemarks() ? info.remarks : null,
     createdAt: info.createdAt.toDateTime().toLocal(),
-    items: value.items
-        .map(
-          (item) => ShippingListItem(
-            id: item.id.toInt(),
-            cargoId: item.id.toInt(),
-            cargoName: item.name,
-          ),
-        )
-        .toList(),
-    evidenceCount: value.evidenceCount,
+    items: items,
+    evidenceCount: evidenceCount,
   );
 }
 

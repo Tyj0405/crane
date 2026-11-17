@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import 'package:flutter/material.dart';
 
 import '../models.dart';
@@ -34,6 +36,9 @@ class MobileOperationsShell extends StatefulWidget {
     required this.onAddTaskLog,
     required this.onCreateMovement,
     this.onGetCargoDetails,
+    this.onListMovementVessels,
+    this.onGetMovementDetails,
+    this.onViewMovementFile,
     this.onRefreshNotifications,
     this.onMarkNotificationRead,
     this.notificationLoading = false,
@@ -54,6 +59,9 @@ class MobileOperationsShell extends StatefulWidget {
   final void Function(PortTask, TaskLog) onAddTaskLog;
   final Future<void> Function(CargoMovement) onCreateMovement;
   final Future<CargoDetailsSnapshot> Function(int cargoId)? onGetCargoDetails;
+  final Future<Map<int, String>> Function()? onListMovementVessels;
+  final Future<CargoMovement> Function(CargoMovement)? onGetMovementDetails;
+  final Future<Uint8List> Function(int fileId)? onViewMovementFile;
   final Future<void> Function()? onRefreshNotifications;
   final Future<void> Function(int notificationId)? onMarkNotificationRead;
   final bool notificationLoading;
@@ -89,6 +97,9 @@ class _MobileOperationsShellState extends State<MobileOperationsShell> {
       movements: widget.movements,
       onCreateMovement: widget.onCreateMovement,
       onGetCargoDetails: widget.onGetCargoDetails,
+      onListMovementVessels: widget.onListMovementVessels,
+      onGetMovementDetails: widget.onGetMovementDetails,
+      onViewMovementFile: widget.onViewMovementFile,
     ),
     MobileSection.incidents => MobileIncidentsPage(
       staffId: widget.staffId,

@@ -1032,15 +1032,36 @@ class _UnifiedHarbourShellState extends State<UnifiedHarbourShell> {
       setState(() => _movements = [value, ..._movements]);
       return;
     }
-    try {
-      await api.shipping.progressShippingMovement(value);
-      await _loadCargos();
-      if (mounted) _showMessage('${value.type.label} operation recorded.');
-    } catch (error) {
-      if (mounted) {
-        _showMessage(HarbourApiException.from(error).message, error: true);
-      }
-    }
+    await api.shipping.progressShippingMovement(value);
+    await _loadCargos();
+    if (mounted) _showMessage('${value.type.label} operation recorded.');
+  }
+
+  Future<void> _editShippingLabel(int labelId, ShippingLabelEdit edit) async {
+    final api = _api!;
+    await api.shipping.updateShippingLabel(labelId, edit);
+    await _loadCargos();
+  }
+
+  Future<void> _deleteShippingLabel(int labelId) async {
+    final api = _api!;
+    await api.shipping.deleteShippingLabel(labelId);
+    if (!mounted || !identical(_api, api)) return;
+    setState(() {
+      _shippingLabels = _shippingLabels
+          .where((label) => label.id != labelId)
+          .toList();
+      _movements = _movements
+          .where((movement) => movement.shippingLabelId != labelId)
+          .toList();
+    });
+    await _loadCargos();
+  }
+
+  Future<void> _removeShippingLabelPhoto(int itemId, int fileId) async {
+    final api = _api!;
+    await api.shipping.removeShippingLabelPhoto(itemId, fileId);
+    await _loadCargos();
   }
 
   void _updateVessel(VesselRecord value) {
@@ -1109,6 +1130,8 @@ class _UnifiedHarbourShellState extends State<UnifiedHarbourShell> {
     errorMessage: _cargoError,
     onRefresh: _loadCargos,
     onGetCargoDetails: _getCargoDetails,
+    onGetMovementDetails: _api?.shipping.getShippingMovement,
+    onViewShippingFile: _api?.shipping.viewFile,
     onCreateCargo: _createCargo,
     onUpdateCargo: _updateCargo,
     onSaveContainer: _saveContainer,
@@ -1338,6 +1361,12 @@ class _UnifiedHarbourShellState extends State<UnifiedHarbourShell> {
       onCreateShippingLabel: _createShippingLabel,
       onGetShippingFormOptions: _api?.shipping.getShippingListFormOptions,
       onGetShippingLabel: _api?.shipping.getShippingLabel,
+      onEditShippingLabel: _api == null ? null : _editShippingLabel,
+      onDeleteShippingLabel: _api == null ? null : _deleteShippingLabel,
+      onRemoveShippingLabelPhoto: _api == null
+          ? null
+          : _removeShippingLabelPhoto,
+      onGetMovementDetails: _api?.shipping.getShippingMovement,
       onViewShippingFile: _api?.shipping.viewFile,
       availableViews: const [CargoView.shippingLabels, CargoView.movements],
       initialView: CargoView.shippingLabels,
@@ -1415,6 +1444,9 @@ class _UnifiedHarbourShellState extends State<UnifiedHarbourShell> {
           onAddIncidentLog: _addIncidentLog,
           onAddTaskLog: _addTaskLog,
           onCreateMovement: _recordCargoMovement,
+          onListMovementVessels: _api?.shipping.listMovementVessels,
+          onGetMovementDetails: _api?.shipping.getShippingMovement,
+          onViewMovementFile: _api?.shipping.viewFile,
           onGetCargoDetails: _api == null ? null : _getCargoDetails,
           onLogout: onLogout,
         );

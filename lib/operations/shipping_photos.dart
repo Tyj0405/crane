@@ -1,7 +1,9 @@
+import 'dart:typed_data';
+
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 
-import '../models.dart';
+import 'models.dart';
 
 Future<List<ShippingImageUpload>> pickShippingPhotos() async {
   final files = await ImagePicker().pickMultiImage(
@@ -9,6 +11,22 @@ Future<List<ShippingImageUpload>> pickShippingPhotos() async {
     maxWidth: 2048,
     requestFullMetadata: false,
   );
+  return _shippingImageUploads(files);
+}
+
+Future<List<ShippingImageUpload>> takeShippingPhoto() async {
+  final file = await ImagePicker().pickImage(
+    source: ImageSource.camera,
+    imageQuality: 85,
+    maxWidth: 2048,
+    requestFullMetadata: false,
+  );
+  return _shippingImageUploads([?file]);
+}
+
+Future<List<ShippingImageUpload>> _shippingImageUploads(
+  List<XFile> files,
+) async {
   final images = <ShippingImageUpload>[];
   for (final file in files) {
     final bytes = await file.readAsBytes();
@@ -34,6 +52,129 @@ Future<List<ShippingImageUpload>> pickShippingPhotos() async {
     );
   }
   return images;
+}
+
+class ShippingAttachmentPhotos extends StatefulWidget {
+  const ShippingAttachmentPhotos({
+    super.key,
+    required this.item,
+    this.viewFile,
+    this.onRemove,
+  });
+
+  final ShippingListItem item;
+  final Future<Uint8List> Function(int fileId)? viewFile;
+  final ValueChanged<RecordImage>? onRemove;
+
+  @override
+  State<ShippingAttachmentPhotos> createState() =>
+      _ShippingAttachmentPhotosState();
+}
+
+class _ShippingAttachmentPhotosState extends State<ShippingAttachmentPhotos> {
+  final Map<int, Future<Uint8List>> _files = {};
+  int? _expandedId;
+
+  Future<Uint8List> _load(int id) =>
+      _files.putIfAbsent(id, () async => widget.viewFile!(id));
+
+  @override
+  Widget build(BuildContext context) {
+    final item = widget.item;
+    final onRemove = widget.onRemove;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        for (final image in item.images) ...[
+          Row(
+            children: [
+              Expanded(
+                child: Align(
+                  alignment: Alignment.centerLeft,
+                  child: ActionChip(
+                    key: ValueKey('shipping-photo-${item.id}-${image.file.id}'),
+                    avatar: Icon(
+                      _expandedId == image.file.id
+                          ? Icons.expand_less
+                          : Icons.image_outlined,
+                      size: 18,
+                    ),
+                    label: Text(
+                      'File #${image.file.id} · ${image.file.filename} · ${image.file.sizeKb} KB',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    onPressed: widget.viewFile == null
+                        ? null
+                        : () => setState(() {
+                            _expandedId = _expandedId == image.file.id
+                                ? null
+                                : image.file.id;
+                          }),
+                  ),
+                ),
+              ),
+              if (onRemove != null)
+                IconButton(
+                  tooltip: 'Remove ${image.file.filename}',
+                  icon: const Icon(Icons.link_off_outlined),
+                  onPressed: () => onRemove(image),
+                ),
+            ],
+          ),
+          if (_expandedId == image.file.id && widget.viewFile != null)
+            _preview(image),
+        ],
+        if (item.pendingImages.isNotEmpty)
+          ShippingPhotoEditor(images: item.pendingImages),
+      ],
+    );
+  }
+
+  Widget _preview(RecordImage image) => FutureBuilder<Uint8List>(
+    future: _load(image.file.id),
+    builder: (context, snapshot) {
+      if (snapshot.connectionState != ConnectionState.done) {
+        return const Padding(
+          padding: EdgeInsets.all(12),
+          child: Center(child: CircularProgressIndicator()),
+        );
+      }
+      if (snapshot.hasError) {
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text('Could not load photo: ${snapshot.error}'),
+            TextButton(
+              onPressed: () => setState(() => _files.remove(image.file.id)),
+              child: const Text('Retry photo'),
+            ),
+          ],
+        );
+      }
+      return Padding(
+        padding: const EdgeInsets.symmetric(vertical: 8),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text('File reference #${image.file.id}'),
+            const SizedBox(height: 8),
+            ConstrainedBox(
+              constraints: const BoxConstraints(maxHeight: 380),
+              child: Image.memory(
+                snapshot.requireData,
+                width: double.infinity,
+                fit: BoxFit.contain,
+                errorBuilder: (_, _, _) =>
+                    const Text('Unable to decode this image.'),
+              ),
+            ),
+            if (image.remarks?.isNotEmpty == true) Text(image.remarks!),
+          ],
+        ),
+      );
+    },
+  );
 }
 
 class ShippingPhotoEditor extends StatelessWidget {

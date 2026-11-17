@@ -3,6 +3,7 @@ import 'dart:convert';
 
 import 'package:crane/operations/desktop/cargo_page.dart';
 import 'package:crane/operations/desktop/shipping_label_details_dialog.dart';
+import 'package:crane/operations/mobile/mobile_cargo_page.dart';
 import 'package:crane/operations/mock_data.dart';
 import 'package:crane/operations/models.dart';
 import 'package:flutter/material.dart';
@@ -123,6 +124,143 @@ void main() {
     },
   );
 
+  testWidgets(
+    'shipping management saves edits and confirms removal and deletion',
+    (tester) async {
+      final removed = <(int, int)>[];
+      final deleted = <int>[];
+      ShippingLabelEdit? edit;
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: Builder(
+              builder: (context) => TextButton(
+                onPressed: () => showDialog<void>(
+                  context: context,
+                  builder: (_) => ShippingLabelDetailsDialog(
+                    label: _label(),
+                    loadDetails: (_) async => _label(
+                      images: [
+                        if (removed.isEmpty)
+                          const RecordImage(
+                            file: SchemaFile(
+                              id: 77,
+                              filename: 'saved.png',
+                              url: 'server-file',
+                              sizeKb: 1,
+                              mimetype: 'image/png',
+                              uploaderId: 1,
+                            ),
+                          ),
+                      ],
+                    ),
+                    loadOptions: () async => _options,
+                    onEdit: (id, value) async {
+                      expect(id, 20);
+                      edit = value;
+                    },
+                    onRemovePhoto: (item, file) async =>
+                        removed.add((item, file)),
+                    onDelete: (id) async => deleted.add(id),
+                  ),
+                ),
+                child: const Text('View label'),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.text('View label'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Edit label'));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(TextFormField), 'Updated remarks');
+      await tester.tap(find.text('Save'));
+      await tester.pumpAndSettle();
+      expect(edit, (
+        companyId: 101,
+        shippingCompanyId: 102,
+        remarks: 'Updated remarks',
+      ));
+
+      await tester.tap(find.byTooltip('Remove saved.png'));
+      await tester.pumpAndSettle();
+      expect(removed, isEmpty);
+      await tester.tap(find.widgetWithText(FilledButton, 'Remove'));
+      await tester.pumpAndSettle();
+      expect(removed, [(91, 77)]);
+      expect(find.byTooltip('Remove saved.png'), findsNothing);
+
+      await tester.tap(find.widgetWithText(TextButton, 'Archive label'));
+      await tester.pumpAndSettle();
+      expect(deleted, isEmpty);
+      expect(
+        find.textContaining('movement history remain stored'),
+        findsOneWidget,
+      );
+      await tester.tap(find.widgetWithText(FilledButton, 'Archive label'));
+      await tester.pumpAndSettle();
+      expect(deleted, [20]);
+      expect(find.byType(AlertDialog), findsNothing);
+    },
+  );
+
+  testWidgets(
+    'mobile movement uses database vessels and keeps an unsuccessful form',
+    (tester) async {
+      final saved = <CargoMovement>[];
+      const cargo = Cargo(
+        id: 5,
+        name: 'Computers',
+        description: '',
+        quantity: 1,
+        unitOfMeasureId: 1,
+        unitAbbreviation: 'unit',
+        unitHeightM: 1,
+        unitWidthM: 1,
+        unitLengthM: 1,
+      );
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: MobileCargoPage(
+              cargos: const [cargo],
+              labels: [_label()],
+              movements: const [],
+              onListMovementVessels: () async => {209: 'Database vessel'},
+              onCreateMovement: (movement) async {
+                saved.add(movement);
+                if (saved.length == 1) throw Exception('Try again');
+              },
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.text('Record cargo operation'));
+      await tester.pumpAndSettle();
+      final confirm = find.widgetWithText(
+        FilledButton,
+        'Confirm cargo operation',
+      );
+      expect(tester.widget<FilledButton>(confirm).onPressed, isNull);
+      await tester.tap(find.text('Associated vessel'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Database vessel (VES-209)').last);
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(confirm);
+      await tester.tap(confirm);
+      await tester.pumpAndSettle();
+      expect(find.textContaining('Try again'), findsOneWidget);
+      expect(saved.single.vesselId, 209);
+      expect(saved.single.items.single.pendingImages, isEmpty);
+      await tester.ensureVisible(confirm);
+      await tester.tap(confirm);
+      await tester.pumpAndSettle();
+      expect(saved.last.vesselId, 209);
+      expect(find.byType(BottomSheet), findsNothing);
+    },
+  );
+
   testWidgets('first shipping label loads options and submits database IDs', (
     tester,
   ) async {
@@ -156,12 +294,6 @@ void main() {
     await tester.ensureVisible(cargo);
     await tester.tap(cargo);
     await tester.pumpAndSettle();
-    final itemId = find.widgetWithText(
-      TextFormField,
-      'Shipping item ID (optional)',
-    );
-    await tester.ensureVisible(itemId);
-    await tester.enterText(itemId, '9100');
     await tester.tap(find.widgetWithText(FilledButton, 'Create label'));
     await tester.pumpAndSettle();
 
@@ -170,7 +302,7 @@ void main() {
     expect(created!.shippingCompanyId, 102);
     expect(created!.routes.map((route) => route.addressId), [201, 202]);
     expect(created!.items.single.cargoId, MockData.cargos.first.id);
-    expect(created!.items.single.id, 9100);
+    expect(created!.items.single.id, 0);
     expect(tester.takeException(), isNull);
   });
 

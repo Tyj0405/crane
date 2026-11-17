@@ -200,6 +200,22 @@ class _AuthenticatorOnlyHarbourGateway extends _FakeHarbourGateway {
 
 class _FakeShippingGateway implements ShippingGateway {
   @override
+  Future<void> updateShippingLabel(int labelId, ShippingLabelEdit edit) async {}
+
+  @override
+  Future<void> deleteShippingLabel(int labelId) async {}
+
+  @override
+  Future<void> removeShippingLabelPhoto(int itemId, int fileId) async {}
+
+  @override
+  Future<Map<int, String>> listMovementVessels() async => {};
+
+  @override
+  Future<CargoMovement> getShippingMovement(CargoMovement movement) async =>
+      movement;
+
+  @override
   Future<ShippingLabel> getShippingLabel(int labelId) =>
       throw UnimplementedError();
 

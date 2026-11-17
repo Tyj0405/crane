@@ -1,13 +1,13 @@
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart' show FilteringTextInputFormatter;
 
 import '../../widgets/harbour_paginated_table.dart';
+import '../cargo_movement_details_dialog.dart';
 import '../models.dart';
+import '../shipping_photos.dart';
 import 'common.dart';
 import 'shipping_label_details_dialog.dart';
-import 'shipping_photos.dart';
 
 enum CargoView { overview, shippingLabels, catalogue, containers, movements }
 
@@ -30,6 +30,10 @@ class CargoPage extends StatefulWidget {
     this.onCreateShippingLabel,
     this.onGetShippingFormOptions,
     this.onGetShippingLabel,
+    this.onEditShippingLabel,
+    this.onDeleteShippingLabel,
+    this.onRemoveShippingLabelPhoto,
+    this.onGetMovementDetails,
     this.onViewShippingFile,
     this.onPickShippingPhotos,
     this.onViewSelected,
@@ -59,6 +63,12 @@ class CargoPage extends StatefulWidget {
   final Future<void> Function(ShippingLabel)? onCreateShippingLabel;
   final Future<ShippingFormOptions> Function()? onGetShippingFormOptions;
   final Future<ShippingLabel> Function(int labelId)? onGetShippingLabel;
+  final Future<void> Function(int labelId, ShippingLabelEdit edit)?
+  onEditShippingLabel;
+  final Future<void> Function(int labelId)? onDeleteShippingLabel;
+  final Future<void> Function(int itemId, int fileId)?
+  onRemoveShippingLabelPhoto;
+  final Future<CargoMovement> Function(CargoMovement)? onGetMovementDetails;
   final Future<Uint8List> Function(int fileId)? onViewShippingFile;
   final Future<List<ShippingImageUpload>> Function()? onPickShippingPhotos;
   final ValueChanged<CargoView>? onViewSelected;
@@ -663,6 +673,7 @@ class _CargoPageState extends State<CargoPage> {
                       trailing: Text(
                         '${_movementEvidenceCount(movement)} image(s)',
                       ),
+                      onTap: () => _showMovementDetails(movement),
                       isThreeLine: true,
                     ),
                   ),
@@ -683,10 +694,15 @@ class _CargoPageState extends State<CargoPage> {
   void _showShippingLabelDetails(ShippingLabel label) {
     showDialog<void>(
       context: context,
+      barrierDismissible: false,
       builder: (context) => ShippingLabelDetailsDialog(
         label: label,
         loadDetails: widget.onGetShippingLabel,
+        loadOptions: widget.onGetShippingFormOptions,
         viewFile: widget.onViewShippingFile,
+        onEdit: widget.onEditShippingLabel,
+        onDelete: widget.onDeleteShippingLabel,
+        onRemovePhoto: widget.onRemoveShippingLabelPhoto,
       ),
     );
   }
@@ -694,42 +710,10 @@ class _CargoPageState extends State<CargoPage> {
   void _showMovementDetails(CargoMovement movement) {
     showDialog<void>(
       context: context,
-      builder: (context) => AlertDialog(
-        title: Text('${movement.type.label} record'),
-        content: SizedBox(
-          width: 620,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              _DetailLine('Record ID', '${movement.id}'),
-              _DetailLine('Shipping label', 'SHP-${movement.shippingLabelId}'),
-              _DetailLine(
-                'Vessel',
-                '${movement.vesselName} (VES-${movement.vesselId})',
-              ),
-              _DetailLine('Created at', formatDateTime(movement.createdAt)),
-              _DetailLine('Remarks', movement.remarks ?? '—'),
-              const SizedBox(height: 16),
-              const _DialogSectionTitle('Cargo items and evidence'),
-              ...movement.items.map(
-                (item) => ListTile(
-                  contentPadding: EdgeInsets.zero,
-                  leading: const Icon(Icons.inventory_2_outlined),
-                  title: Text('CGO-${item.cargoId} · ${item.cargoName}'),
-                  subtitle: Text(item.remarks ?? 'No item remarks'),
-                  trailing: Text('${item.images.length} image(s)'),
-                ),
-              ),
-            ],
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: const Text('Close'),
-          ),
-        ],
+      builder: (context) => CargoMovementDetailsDialog(
+        movement: movement,
+        loadDetails: widget.onGetMovementDetails,
+        viewFile: widget.onViewShippingFile,
       ),
     );
   }
@@ -1701,14 +1685,11 @@ class _ShippingLabelFormDialog extends StatefulWidget {
 }
 
 class _ShippingLabelFormDialogState extends State<_ShippingLabelFormDialog> {
-  static final _maxItemId = BigInt.parse('9223372036854775806');
-
   final _formKey = GlobalKey<FormState>();
   final _remarksController = TextEditingController();
   Map<int, String> _companies = {};
   List<_AddressOption> _addresses = [];
   final Set<int> _cargoIds = {};
-  final Map<int, String> _itemIdInputs = {};
   final Map<int, List<ShippingImageUpload>> _photos = {};
   int? _pickingCargoId;
   bool _submitting = false;
@@ -1823,18 +1804,11 @@ class _ShippingLabelFormDialogState extends State<_ShippingLabelFormDialog> {
   Future<void> _submit() async {
     if (_submitting || _pickingCargoId != null) return;
     final formIsValid = _formKey.currentState!.validate();
-    final itemIds = {
-      for (final cargoId in _cargoIds)
-        if (int.tryParse(_itemIdInputs[cargoId] ?? '') case final int itemId)
-          cargoId: itemId,
-    };
     setState(() {
       if (_cargoIds.isEmpty) {
         _selectionError = 'Select at least one cargo record.';
       } else if (_originAddressId == _destinationAddressId) {
         _selectionError = 'Origin and destination must be different.';
-      } else if (itemIds.values.toSet().length != itemIds.length) {
-        _selectionError = 'Enter a different ID for each shipping item.';
       } else {
         _selectionError = null;
       }
@@ -1876,7 +1850,7 @@ class _ShippingLabelFormDialogState extends State<_ShippingLabelFormDialog> {
       items: [
         for (final cargo in selectedCargos)
           ShippingListItem(
-            id: itemIds[cargo.id] ?? 0,
+            id: 0,
             cargoId: cargo.id,
             cargoName: cargo.name,
             pendingImages: List.of(_photos[cargo.id] ?? []),
@@ -2053,36 +2027,6 @@ class _ShippingLabelFormDialogState extends State<_ShippingLabelFormDialog> {
                                     style: const TextStyle(
                                       fontWeight: FontWeight.w700,
                                     ),
-                                  ),
-                                  const SizedBox(height: 8),
-                                  TextFormField(
-                                    initialValue: _itemIdInputs[cargo.id],
-                                    keyboardType: TextInputType.number,
-                                    inputFormatters: [
-                                      FilteringTextInputFormatter.digitsOnly,
-                                    ],
-                                    decoration: const InputDecoration(
-                                      labelText: 'Shipping item ID (optional)',
-                                      helperText:
-                                          'Leave blank to use automatic numbering.',
-                                    ),
-                                    onChanged: (value) =>
-                                        _itemIdInputs[cargo.id] = value,
-                                    validator: (value) {
-                                      if (value == null || value.isEmpty) {
-                                        return null;
-                                      }
-                                      final id = int.tryParse(value);
-                                      final exactId = BigInt.tryParse(value);
-                                      if (id == null ||
-                                          id <= 0 ||
-                                          exactId == null ||
-                                          exactId > _maxItemId ||
-                                          BigInt.from(id) != exactId) {
-                                        return 'Enter a positive shipping item ID within range.';
-                                      }
-                                      return null;
-                                    },
                                   ),
                                   const SizedBox(height: 8),
                                   ShippingPhotoEditor(
