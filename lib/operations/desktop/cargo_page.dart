@@ -1,8 +1,13 @@
+import 'dart:typed_data';
+
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart' show FilteringTextInputFormatter;
 
 import '../../widgets/harbour_paginated_table.dart';
 import '../models.dart';
 import 'common.dart';
+import 'shipping_label_details_dialog.dart';
+import 'shipping_photos.dart';
 
 enum CargoView { overview, shippingLabels, catalogue, containers, movements }
 
@@ -23,6 +28,10 @@ class CargoPage extends StatefulWidget {
     this.onUpdateCargo,
     this.onSaveContainer,
     this.onCreateShippingLabel,
+    this.onGetShippingFormOptions,
+    this.onGetShippingLabel,
+    this.onViewShippingFile,
+    this.onPickShippingPhotos,
     this.onViewSelected,
     this.availableViews = const [
       CargoView.overview,
@@ -48,6 +57,10 @@ class CargoPage extends StatefulWidget {
   final Future<void> Function(Cargo)? onUpdateCargo;
   final Future<void> Function(CargoContainer)? onSaveContainer;
   final Future<void> Function(ShippingLabel)? onCreateShippingLabel;
+  final Future<ShippingFormOptions> Function()? onGetShippingFormOptions;
+  final Future<ShippingLabel> Function(int labelId)? onGetShippingLabel;
+  final Future<Uint8List> Function(int fileId)? onViewShippingFile;
+  final Future<List<ShippingImageUpload>> Function()? onPickShippingPhotos;
   final ValueChanged<CargoView>? onViewSelected;
   final List<CargoView> availableViews;
   final CargoView initialView;
@@ -479,16 +492,20 @@ class _CargoPageState extends State<CargoPage> {
   }
 
   Future<void> _openShippingLabelForm() async {
-    final label = await showDialog<ShippingLabel>(
+    final onCreate = widget.onCreateShippingLabel;
+    if (onCreate == null) return;
+    await showDialog<void>(
       context: context,
+      barrierDismissible: false,
       builder: (context) => _ShippingLabelFormDialog(
         nextId: _nextId(widget.labels.map((item) => item.id), 701),
         labels: widget.labels,
         cargos: widget.cargos,
+        loadOptions: widget.onGetShippingFormOptions,
+        onCreate: onCreate,
+        onPickPhotos: widget.onPickShippingPhotos ?? pickShippingPhotos,
       ),
     );
-    if (label == null || !mounted) return;
-    await widget.onCreateShippingLabel?.call(label);
   }
 
   void _showSessionMessage(String message) {
@@ -664,53 +681,12 @@ class _CargoPageState extends State<CargoPage> {
   }
 
   void _showShippingLabelDetails(ShippingLabel label) {
-    final routes = [...label.routes]
-      ..sort((a, b) => a.orderNo.compareTo(b.orderNo));
     showDialog<void>(
       context: context,
-      builder: (context) => AlertDialog(
-        title: Text('Shipping label SHP-${label.id}'),
-        content: SizedBox(
-          width: 680,
-          child: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                _DetailLine('Company', label.companyName),
-                _DetailLine('Shipping company', label.shippingCompanyName),
-                _DetailLine(
-                  'Ordered route',
-                  routes
-                      .map(
-                        (route) =>
-                            '${route.orderNo}. ${route.addressLabel}${route.callsign == null ? '' : ' (${route.callsign})'}',
-                      )
-                      .join(' → '),
-                ),
-                _DetailLine('Created at', formatDateTime(label.createdAt)),
-                _DetailLine('Remarks', label.remarks ?? '—'),
-                const SizedBox(height: 16),
-                const _DialogSectionTitle('Cargo list items'),
-                ...label.items.map(
-                  (item) => ListTile(
-                    contentPadding: EdgeInsets.zero,
-                    leading: const Icon(Icons.inventory_2_outlined),
-                    title: Text('CGO-${item.cargoId} · ${item.cargoName}'),
-                    subtitle: Text(item.remarks ?? 'No item remarks'),
-                    trailing: Text('${item.images.length} image(s)'),
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: const Text('Close'),
-          ),
-        ],
+      builder: (context) => ShippingLabelDetailsDialog(
+        label: label,
+        loadDetails: widget.onGetShippingLabel,
+        viewFile: widget.onViewShippingFile,
       ),
     );
   }
@@ -1707,11 +1683,17 @@ class _ShippingLabelFormDialog extends StatefulWidget {
     required this.nextId,
     required this.labels,
     required this.cargos,
+    this.loadOptions,
+    required this.onCreate,
+    required this.onPickPhotos,
   });
 
   final int nextId;
   final List<ShippingLabel> labels;
   final List<Cargo> cargos;
+  final Future<ShippingFormOptions> Function()? loadOptions;
+  final Future<void> Function(ShippingLabel) onCreate;
+  final Future<List<ShippingImageUpload>> Function() onPickPhotos;
 
   @override
   State<_ShippingLabelFormDialog> createState() =>
@@ -1719,20 +1701,33 @@ class _ShippingLabelFormDialog extends StatefulWidget {
 }
 
 class _ShippingLabelFormDialogState extends State<_ShippingLabelFormDialog> {
+  static final _maxItemId = BigInt.parse('9223372036854775806');
+
   final _formKey = GlobalKey<FormState>();
   final _remarksController = TextEditingController();
-  late final Map<int, String> _companies;
-  late final List<_AddressOption> _addresses;
+  Map<int, String> _companies = {};
+  List<_AddressOption> _addresses = [];
   final Set<int> _cargoIds = {};
+  final Map<int, String> _itemIdInputs = {};
+  final Map<int, List<ShippingImageUpload>> _photos = {};
+  int? _pickingCargoId;
+  bool _submitting = false;
+  String? _submitError;
   int? _companyId;
   int? _shippingCompanyId;
   int? _originAddressId;
   int? _destinationAddressId;
   String? _selectionError;
+  bool _loading = false;
+  String? _optionsError;
 
   @override
   void initState() {
     super.initState();
+    if (widget.loadOptions != null) {
+      _loadOptions();
+      return;
+    }
     _companies = {
       for (final label in widget.labels) label.companyId: label.companyName,
       for (final label in widget.labels)
@@ -1749,6 +1744,10 @@ class _ShippingLabelFormDialogState extends State<_ShippingLabelFormDialog> {
       }
     }
     _addresses = addressMap.values.toList();
+    _selectDefaults();
+  }
+
+  void _selectDefaults() {
     if (_companies.isNotEmpty) {
       _companyId = _companies.keys.first;
       _shippingCompanyId = _companies.keys.length > 1
@@ -1763,19 +1762,79 @@ class _ShippingLabelFormDialogState extends State<_ShippingLabelFormDialog> {
     }
   }
 
+  Future<void> _loadOptions() async {
+    setState(() {
+      _loading = true;
+      _optionsError = null;
+    });
+    try {
+      final options = await widget.loadOptions!();
+      if (!mounted) return;
+      setState(() {
+        _companies = options.companies;
+        _addresses = [
+          for (final address in options.addresses.entries)
+            _AddressOption(
+              id: address.key,
+              label: address.value,
+              callsign: null,
+            ),
+        ];
+        _selectDefaults();
+        _loading = false;
+      });
+    } catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _loading = false;
+        _optionsError = error.toString();
+      });
+    }
+  }
+
   @override
   void dispose() {
     _remarksController.dispose();
     super.dispose();
   }
 
-  void _submit() {
+  Future<void> _addPhotos(int cargoId) async {
+    if (_pickingCargoId != null || _submitting) return;
+    setState(() {
+      _pickingCargoId = cargoId;
+      _submitError = null;
+    });
+    try {
+      final photos = await widget.onPickPhotos();
+      if (!mounted) return;
+      setState(() {
+        (_photos[cargoId] ??= []).addAll(photos);
+        _pickingCargoId = null;
+      });
+    } catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _pickingCargoId = null;
+        _submitError = 'Could not select photos: $error';
+      });
+    }
+  }
+
+  Future<void> _submit() async {
+    if (_submitting || _pickingCargoId != null) return;
     final formIsValid = _formKey.currentState!.validate();
+    final itemIds = {
+      for (final cargoId in _cargoIds)
+        if (int.tryParse(_itemIdInputs[cargoId] ?? '') case final int itemId)
+          cargoId: itemId,
+    };
     setState(() {
       if (_cargoIds.isEmpty) {
         _selectionError = 'Select at least one cargo record.';
       } else if (_originAddressId == _destinationAddressId) {
         _selectionError = 'Origin and destination must be different.';
+      } else if (itemIds.values.toSet().length != itemIds.length) {
+        _selectionError = 'Enter a different ID for each shipping item.';
       } else {
         _selectionError = null;
       }
@@ -1790,42 +1849,54 @@ class _ShippingLabelFormDialogState extends State<_ShippingLabelFormDialog> {
     final selectedCargos = widget.cargos
         .where((cargo) => _cargoIds.contains(cargo.id))
         .toList();
-    Navigator.pop(
-      context,
-      ShippingLabel(
-        id: widget.nextId,
-        companyId: _companyId!,
-        companyName: _companies[_companyId]!,
-        shippingCompanyId: _shippingCompanyId!,
-        shippingCompanyName: _companies[_shippingCompanyId]!,
-        createdAt: DateTime.now(),
-        remarks: _remarksController.text.trim().isEmpty
-            ? null
-            : _remarksController.text.trim(),
-        routes: [
-          ShippingRoute(
-            orderNo: 1,
-            addressId: origin.id,
-            addressLabel: origin.label,
-            callsign: origin.callsign,
+    final label = ShippingLabel(
+      id: widget.nextId,
+      companyId: _companyId!,
+      companyName: _companies[_companyId]!,
+      shippingCompanyId: _shippingCompanyId!,
+      shippingCompanyName: _companies[_shippingCompanyId]!,
+      createdAt: DateTime.now(),
+      remarks: _remarksController.text.trim().isEmpty
+          ? null
+          : _remarksController.text.trim(),
+      routes: [
+        ShippingRoute(
+          orderNo: 1,
+          addressId: origin.id,
+          addressLabel: origin.label,
+          callsign: origin.callsign,
+        ),
+        ShippingRoute(
+          orderNo: 2,
+          addressId: destination.id,
+          addressLabel: destination.label,
+          callsign: destination.callsign,
+        ),
+      ],
+      items: [
+        for (final cargo in selectedCargos)
+          ShippingListItem(
+            id: itemIds[cargo.id] ?? 0,
+            cargoId: cargo.id,
+            cargoName: cargo.name,
+            pendingImages: List.of(_photos[cargo.id] ?? []),
           ),
-          ShippingRoute(
-            orderNo: 2,
-            addressId: destination.id,
-            addressLabel: destination.label,
-            callsign: destination.callsign,
-          ),
-        ],
-        items: [
-          for (var index = 0; index < selectedCargos.length; index++)
-            ShippingListItem(
-              id: widget.nextId * 100 + index + 1,
-              cargoId: selectedCargos[index].id,
-              cargoName: selectedCargos[index].name,
-            ),
-        ],
-      ),
+      ],
     );
+    setState(() {
+      _submitting = true;
+      _submitError = null;
+    });
+    try {
+      await widget.onCreate(label);
+      if (mounted) Navigator.pop(context);
+    } catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _submitting = false;
+        _submitError = error.toString();
+      });
+    }
   }
 
   @override
@@ -1833,117 +1904,250 @@ class _ShippingLabelFormDialogState extends State<_ShippingLabelFormDialog> {
     title: const Text('Create shipping label'),
     content: SizedBox(
       width: 760,
-      child: Form(
-        key: _formKey,
-        child: SingleChildScrollView(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              const Text(
-                'Uses shipping_labels, shipping_routes, and shipping_list_items. Vessel is not stored on a shipping label in the ERD.',
-                style: TextStyle(color: Color(0xFF60717F), fontSize: 12),
-              ),
-              const SizedBox(height: 16),
-              Wrap(
-                spacing: 12,
-                runSpacing: 12,
-                children: [
-                  _CompanyDropdown(
-                    width: 330,
-                    label: 'Company',
-                    value: _companyId,
-                    companies: _companies,
-                    onChanged: (value) => setState(() => _companyId = value),
-                  ),
-                  _CompanyDropdown(
-                    width: 330,
-                    label: 'Shipping company',
-                    value: _shippingCompanyId,
-                    companies: _companies,
-                    onChanged: (value) =>
-                        setState(() => _shippingCompanyId = value),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 16),
-              const _DialogSectionTitle('Ordered shipping route'),
-              Wrap(
-                spacing: 12,
-                runSpacing: 12,
-                children: [
-                  _AddressDropdown(
-                    width: 330,
-                    label: '1. Origin address',
-                    value: _originAddressId,
-                    addresses: _addresses,
-                    onChanged: (value) =>
-                        setState(() => _originAddressId = value),
-                  ),
-                  _AddressDropdown(
-                    width: 330,
-                    label: '2. Destination address',
-                    value: _destinationAddressId,
-                    addresses: _addresses,
-                    onChanged: (value) =>
-                        setState(() => _destinationAddressId = value),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 16),
-              const _DialogSectionTitle('Cargo list items'),
-              const Text(
-                'Each selected cargo becomes one shipping_list_items record.',
-                style: TextStyle(color: Color(0xFF60717F), fontSize: 12),
-              ),
-              const SizedBox(height: 10),
-              Wrap(
-                spacing: 8,
-                runSpacing: 8,
-                children: widget.cargos
-                    .map(
-                      (cargo) => FilterChip(
-                        label: Text('CGO-${cargo.id} · ${cargo.name}'),
-                        selected: _cargoIds.contains(cargo.id),
-                        onSelected: (selected) => setState(() {
-                          if (selected) {
-                            _cargoIds.add(cargo.id);
-                          } else {
-                            _cargoIds.remove(cargo.id);
-                          }
-                          _selectionError = null;
-                        }),
+      child: AbsorbPointer(
+        absorbing: _submitting || _pickingCargoId != null,
+        child: Form(
+          key: _formKey,
+          child: SingleChildScrollView(
+            child: _loading
+                ? const SizedBox(
+                    height: 160,
+                    child: Center(child: CircularProgressIndicator()),
+                  )
+                : _optionsError != null
+                ? Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        'Could not load companies and addresses.\n$_optionsError',
+                        style: TextStyle(
+                          color: Theme.of(context).colorScheme.error,
+                        ),
                       ),
-                    )
-                    .toList(),
-              ),
-              if (_selectionError != null) ...[
-                const SizedBox(height: 8),
-                Text(
-                  _selectionError!,
-                  style: TextStyle(color: Theme.of(context).colorScheme.error),
-                ),
-              ],
-              const SizedBox(height: 16),
-              TextFormField(
-                controller: _remarksController,
-                minLines: 2,
-                maxLines: 4,
-                decoration: const InputDecoration(
-                  labelText: 'Shipping label remarks (optional)',
-                ),
-              ),
-            ],
+                      const SizedBox(height: 12),
+                      TextButton.icon(
+                        onPressed: _loadOptions,
+                        icon: const Icon(Icons.refresh),
+                        label: const Text('Retry'),
+                      ),
+                    ],
+                  )
+                : Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const Text(
+                        'Choose companies and addresses, then select the cargo for this shipment.',
+                        style: TextStyle(
+                          color: Color(0xFF60717F),
+                          fontSize: 12,
+                        ),
+                      ),
+                      const SizedBox(height: 16),
+                      if (_companies.isEmpty)
+                        const Text('No companies found for this tenant.'),
+                      if (_addresses.length < 2)
+                        const Text(
+                          'At least two addresses are needed for a route.',
+                        ),
+                      Wrap(
+                        spacing: 12,
+                        runSpacing: 12,
+                        children: [
+                          _CompanyDropdown(
+                            width: 330,
+                            label: 'Company',
+                            value: _companyId,
+                            companies: _companies,
+                            onChanged: (value) =>
+                                setState(() => _companyId = value),
+                          ),
+                          _CompanyDropdown(
+                            width: 330,
+                            label: 'Shipping company',
+                            value: _shippingCompanyId,
+                            companies: _companies,
+                            onChanged: (value) =>
+                                setState(() => _shippingCompanyId = value),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 16),
+                      const _DialogSectionTitle('Ordered shipping route'),
+                      Wrap(
+                        spacing: 12,
+                        runSpacing: 12,
+                        children: [
+                          _AddressDropdown(
+                            width: 330,
+                            label: '1. Origin address',
+                            value: _originAddressId,
+                            addresses: _addresses,
+                            onChanged: (value) =>
+                                setState(() => _originAddressId = value),
+                          ),
+                          _AddressDropdown(
+                            width: 330,
+                            label: '2. Destination address',
+                            value: _destinationAddressId,
+                            addresses: _addresses,
+                            onChanged: (value) =>
+                                setState(() => _destinationAddressId = value),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 16),
+                      const _DialogSectionTitle('Cargo list items'),
+                      const Text(
+                        'Select cargo, then optionally add photos for each item.',
+                        style: TextStyle(
+                          color: Color(0xFF60717F),
+                          fontSize: 12,
+                        ),
+                      ),
+                      const SizedBox(height: 10),
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 8,
+                        children: widget.cargos
+                            .map(
+                              (cargo) => FilterChip(
+                                label: Text('CGO-${cargo.id} · ${cargo.name}'),
+                                selected: _cargoIds.contains(cargo.id),
+                                onSelected: (selected) => setState(() {
+                                  if (selected) {
+                                    _cargoIds.add(cargo.id);
+                                  } else {
+                                    _cargoIds.remove(cargo.id);
+                                  }
+                                  _selectionError = null;
+                                }),
+                              ),
+                            )
+                            .toList(),
+                      ),
+                      if (_selectionError != null) ...[
+                        const SizedBox(height: 8),
+                        Text(
+                          _selectionError!,
+                          style: TextStyle(
+                            color: Theme.of(context).colorScheme.error,
+                          ),
+                        ),
+                      ],
+                      for (final cargo in widget.cargos.where(
+                        (cargo) => _cargoIds.contains(cargo.id),
+                      ))
+                        Card(
+                          key: ValueKey('shipping-item-${cargo.id}'),
+                          margin: const EdgeInsets.only(top: 12),
+                          child: Padding(
+                            padding: const EdgeInsets.all(12),
+                            child: AbsorbPointer(
+                              absorbing: _submitting || _pickingCargoId != null,
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    'CGO-${cargo.id} · ${cargo.name}',
+                                    style: const TextStyle(
+                                      fontWeight: FontWeight.w700,
+                                    ),
+                                  ),
+                                  const SizedBox(height: 8),
+                                  TextFormField(
+                                    initialValue: _itemIdInputs[cargo.id],
+                                    keyboardType: TextInputType.number,
+                                    inputFormatters: [
+                                      FilteringTextInputFormatter.digitsOnly,
+                                    ],
+                                    decoration: const InputDecoration(
+                                      labelText: 'Shipping item ID (optional)',
+                                      helperText:
+                                          'Leave blank to use automatic numbering.',
+                                    ),
+                                    onChanged: (value) =>
+                                        _itemIdInputs[cargo.id] = value,
+                                    validator: (value) {
+                                      if (value == null || value.isEmpty) {
+                                        return null;
+                                      }
+                                      final id = int.tryParse(value);
+                                      final exactId = BigInt.tryParse(value);
+                                      if (id == null ||
+                                          id <= 0 ||
+                                          exactId == null ||
+                                          exactId > _maxItemId ||
+                                          BigInt.from(id) != exactId) {
+                                        return 'Enter a positive shipping item ID within range.';
+                                      }
+                                      return null;
+                                    },
+                                  ),
+                                  const SizedBox(height: 8),
+                                  ShippingPhotoEditor(
+                                    images: _photos[cargo.id] ?? const [],
+                                    loading: _pickingCargoId == cargo.id,
+                                    onAdd: () => _addPhotos(cargo.id),
+                                    onRemove: (index) => setState(
+                                      () => _photos[cargo.id]!.removeAt(index),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ),
+                      if (_submitError != null) ...[
+                        const SizedBox(height: 12),
+                        Text(
+                          _submitError!,
+                          style: TextStyle(
+                            color: Theme.of(context).colorScheme.error,
+                          ),
+                        ),
+                      ],
+                      if (_submitting) ...[
+                        const SizedBox(height: 12),
+                        const LinearProgressIndicator(),
+                        const Text(
+                          'Uploading photos and creating shipping label...',
+                        ),
+                      ],
+                      const SizedBox(height: 16),
+                      TextFormField(
+                        controller: _remarksController,
+                        minLines: 2,
+                        maxLines: 4,
+                        decoration: const InputDecoration(
+                          labelText: 'Shipping label remarks (optional)',
+                        ),
+                      ),
+                    ],
+                  ),
           ),
         ),
       ),
     ),
     actions: [
       TextButton(
-        onPressed: () => Navigator.pop(context),
+        onPressed: _submitting || _pickingCargoId != null
+            ? null
+            : () => Navigator.pop(context),
         child: const Text('Cancel'),
       ),
-      FilledButton(onPressed: _submit, child: const Text('Create label')),
+      FilledButton(
+        onPressed:
+            _loading ||
+                _submitting ||
+                _pickingCargoId != null ||
+                _optionsError != null ||
+                _companies.isEmpty ||
+                _addresses.length < 2
+            ? null
+            : _submit,
+        child: const Text('Create label'),
+      ),
     ],
   );
 }
@@ -1967,13 +2171,18 @@ class _CompanyDropdown extends StatelessWidget {
   Widget build(BuildContext context) => SizedBox(
     width: width,
     child: DropdownButtonFormField<int>(
+      isExpanded: true,
       initialValue: value,
       decoration: InputDecoration(labelText: label),
       items: companies.entries
           .map(
             (entry) => DropdownMenuItem(
               value: entry.key,
-              child: Text('${entry.value} (CMP-${entry.key})'),
+              child: Text(
+                '${entry.value} (CMP-${entry.key})',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
             ),
           )
           .toList(),
@@ -2002,12 +2211,22 @@ class _AddressDropdown extends StatelessWidget {
   Widget build(BuildContext context) => SizedBox(
     width: width,
     child: DropdownButtonFormField<int>(
+      isExpanded: true,
       initialValue: value,
       decoration: InputDecoration(labelText: label),
       items: addresses
           .map(
-            (address) =>
-                DropdownMenuItem(value: address.id, child: Text(address.label)),
+            (address) => DropdownMenuItem(
+              value: address.id,
+              child: Tooltip(
+                message: address.label,
+                child: Text(
+                  address.label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+            ),
           )
           .toList(),
       onChanged: addresses.isEmpty ? null : onChanged,
