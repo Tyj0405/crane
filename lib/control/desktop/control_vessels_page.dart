@@ -25,7 +25,8 @@ class ControlVesselsPage extends StatelessWidget {
       child: Column(
         children: [
           const SchemaGapNotice(
-            message: 'The report requires port entry requests, but the supplied SQL has no port_entry_requests table. Entry requests below are mock workflow records and must not be treated as backend-backed data.',
+            message:
+                'The report requires port entry requests, but the supplied SQL has no port_entry_requests table. Entry requests below are mock workflow records and must not be treated as backend-backed data.',
           ),
           const SizedBox(height: 14),
           Expanded(
@@ -71,10 +72,22 @@ class ControlRegisteredVesselsPage extends StatelessWidget {
     super.key,
     required this.vessels,
     required this.onVesselChanged,
+    this.onCreate,
+    this.onUpdate,
+    this.onDelete,
+    this.onRefresh,
+    this.loading = false,
+    this.errorMessage,
   });
 
   final List<VesselRecord> vessels;
   final ValueChanged<VesselRecord> onVesselChanged;
+  final Future<void> Function(VesselRecord vessel)? onCreate;
+  final Future<void> Function(VesselRecord vessel)? onUpdate;
+  final Future<void> Function(int vesselId)? onDelete;
+  final Future<void> Function()? onRefresh;
+  final bool loading;
+  final String? errorMessage;
 
   @override
   Widget build(BuildContext context) => Padding(
@@ -87,6 +100,12 @@ class ControlRegisteredVesselsPage extends StatelessWidget {
           child: _RegisteredVessels(
             vessels: vessels,
             onChanged: onVesselChanged,
+            onCreate: onCreate,
+            onUpdate: onUpdate,
+            onDelete: onDelete,
+            onRefresh: onRefresh,
+            loading: loading,
+            errorMessage: errorMessage,
           ),
         ),
       ),
@@ -110,7 +129,8 @@ class ControlEntryRequestsPage extends StatelessWidget {
     child: Column(
       children: [
         const SchemaGapNotice(
-          message: 'Port entry requests are required by Project I, but the supplied SQL has no port_entry_requests table. These are mock workflow records until that entity is added.',
+          message:
+              'Port entry requests are required by Project I, but the supplied SQL has no port_entry_requests table. These are mock workflow records until that entity is added.',
         ),
         const SizedBox(height: 14),
         Expanded(
@@ -139,10 +159,25 @@ class ControlShipLogPage extends StatelessWidget {
 }
 
 class _RegisteredVessels extends StatelessWidget {
-  const _RegisteredVessels({required this.vessels, required this.onChanged});
+  const _RegisteredVessels({
+    required this.vessels,
+    required this.onChanged,
+    this.onCreate,
+    this.onUpdate,
+    this.onDelete,
+    this.onRefresh,
+    this.loading = false,
+    this.errorMessage,
+  });
 
   final List<VesselRecord> vessels;
   final ValueChanged<VesselRecord> onChanged;
+  final Future<void> Function(VesselRecord vessel)? onCreate;
+  final Future<void> Function(VesselRecord vessel)? onUpdate;
+  final Future<void> Function(int vesselId)? onDelete;
+  final Future<void> Function()? onRefresh;
+  final bool loading;
+  final String? errorMessage;
 
   @override
   Widget build(BuildContext context) => SingleChildScrollView(
@@ -150,13 +185,35 @@ class _RegisteredVessels extends StatelessWidget {
     child: Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
+        if (loading) const LinearProgressIndicator(),
+        if (errorMessage != null)
+          MaterialBanner(
+            content: Text(errorMessage!),
+            actions: [
+              TextButton(onPressed: onRefresh, child: const Text('Retry')),
+            ],
+          ),
         Align(
           alignment: Alignment.centerRight,
           child: FilledButton.icon(
-            onPressed: () => showMockAction(
-              context,
-              'Create vessel form opened for administrator.',
-            ),
+            onPressed: loading
+                ? null
+                : () async {
+                    if (onCreate == null) {
+                      showMockAction(
+                        context,
+                        'Create vessel form opened for administrator.',
+                      );
+                      return;
+                    }
+                    final vessel = await _vesselEditorDialog(context);
+                    if (vessel == null || !context.mounted) return;
+                    await _runVesselAction(
+                      context,
+                      () => onCreate!(vessel),
+                      'Vessel registered.',
+                    );
+                  },
             icon: const Icon(Icons.add_rounded, size: 17),
             label: const Text('Register vessel'),
           ),
@@ -198,11 +255,65 @@ class _RegisteredVessels extends StatelessWidget {
                       DataCell(Text(vessel.locationLabel)),
                       DataCell(Text(formatControlDateTime(vessel.updatedAt))),
                       DataCell(
-                        IconButton(
-                          tooltip: 'Update status and location',
-                          onPressed: () =>
-                              _vesselDialog(context, vessel, onChanged),
-                          icon: const Icon(Icons.edit_location_alt_outlined),
+                        Row(
+                          children: [
+                            IconButton(
+                              tooltip: 'Edit vessel',
+                              onPressed: () async {
+                                final updated = await _vesselEditorDialog(
+                                  context,
+                                  vessel: vessel,
+                                );
+                                if (updated == null || !context.mounted) return;
+                                if (onUpdate == null) {
+                                  onChanged(updated);
+                                  return;
+                                }
+                                await _runVesselAction(
+                                  context,
+                                  () => onUpdate!(updated),
+                                  'Vessel updated.',
+                                );
+                              },
+                              icon: const Icon(Icons.edit_outlined),
+                            ),
+                            if (onDelete != null)
+                              IconButton(
+                                tooltip: 'Delete vessel',
+                                onPressed: () async {
+                                  final confirmed = await showDialog<bool>(
+                                    context: context,
+                                    builder: (context) => AlertDialog(
+                                      title: const Text('Delete vessel?'),
+                                      content: Text(
+                                        '${vessel.name} will be removed from the active vessel list.',
+                                      ),
+                                      actions: [
+                                        TextButton(
+                                          onPressed: () =>
+                                              Navigator.pop(context, false),
+                                          child: const Text('Cancel'),
+                                        ),
+                                        FilledButton(
+                                          onPressed: () =>
+                                              Navigator.pop(context, true),
+                                          child: const Text('Delete'),
+                                        ),
+                                      ],
+                                    ),
+                                  );
+                                  if (confirmed != true || !context.mounted) {
+                                    return;
+                                  }
+                                  await _runVesselAction(
+                                    context,
+                                    () => onDelete!(vessel.id),
+                                    'Vessel deleted.',
+                                  );
+                                },
+                                icon: const Icon(Icons.delete_outline_rounded),
+                              ),
+                          ],
                         ),
                       ),
                     ],
@@ -401,58 +512,224 @@ class _TrafficBoard extends StatelessWidget {
   );
 }
 
-Future<void> _vesselDialog(
-  BuildContext context,
-  VesselRecord vessel,
-  ValueChanged<VesselRecord> onChanged,
-) async {
-  var status = vessel.status;
-  var location = vessel.locationLabel;
+Future<VesselRecord?> _vesselEditorDialog(
+  BuildContext context, {
+  VesselRecord? vessel,
+}) async {
+  final formKey = GlobalKey<FormState>();
+  final name = TextEditingController(text: vessel?.name);
+  final imo = TextEditingController(text: vessel?.imo);
+  final mmsi = TextEditingController(text: vessel?.mmsi);
+  final callsign = TextEditingController(text: vessel?.callsign);
+  final dwt = TextEditingController(text: vessel?.dwt.toString());
+  final ownerId = TextEditingController(
+    text: vessel == null || vessel.ownerCompanyId <= 0
+        ? ''
+        : vessel.ownerCompanyId.toString(),
+  );
+  final ownerName = TextEditingController(text: vessel?.ownerCompany);
+  final locationId = TextEditingController(
+    text: vessel == null || vessel.locationId <= 0
+        ? ''
+        : vessel.locationId.toString(),
+  );
+  final locationName = TextEditingController(text: vessel?.locationLabel);
+  var type = vessel?.type ?? 'Container';
+  var status = vessel?.status == VesselNavigationStatus.docking
+      ? VesselNavigationStatus.underway
+      : vessel?.status ?? VesselNavigationStatus.underway;
+  var locationKind = vessel?.locationKind ?? VesselLocationKind.berth;
   final result = await showDialog<VesselRecord>(
     context: context,
     builder: (context) => StatefulBuilder(
       builder: (context, setState) => AlertDialog(
-        title: Text('Update ${vessel.name}'),
+        title: Text(vessel == null ? 'Register vessel' : 'Edit ${vessel.name}'),
         content: SizedBox(
-          width: 480,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              DropdownButtonFormField<VesselNavigationStatus>(
-                initialValue: status,
-                decoration: const InputDecoration(labelText: 'Status'),
-                items: VesselNavigationStatus.values
-                    .map(
-                      (item) => DropdownMenuItem(
-                        value: item,
-                        child: Text(item.label),
+          width: 620,
+          child: Form(
+            key: formKey,
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  TextFormField(
+                    controller: name,
+                    decoration: const InputDecoration(labelText: 'Vessel name'),
+                    validator: _requiredVesselField,
+                  ),
+                  const SizedBox(height: 12),
+                  DropdownButtonFormField<String>(
+                    initialValue: type,
+                    decoration: const InputDecoration(labelText: 'Vessel type'),
+                    items:
+                        const [
+                              'Container',
+                              'Breakbulk',
+                              'Bulk',
+                              'Reefer',
+                              'RoRo',
+                              'Cruise',
+                            ]
+                            .map(
+                              (value) => DropdownMenuItem(
+                                value: value,
+                                child: Text(value),
+                              ),
+                            )
+                            .toList(),
+                    onChanged: (value) => setState(() => type = value!),
+                  ),
+                  const SizedBox(height: 12),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: TextFormField(
+                          controller: imo,
+                          decoration: const InputDecoration(
+                            labelText: 'IMO (optional)',
+                          ),
+                          validator: (value) {
+                            final text = value?.trim() ?? '';
+                            if (text.isEmpty) return null;
+                            return text.startsWith('IMO ') && text.length <= 11
+                                ? null
+                                : 'Use format IMO 1234567.';
+                          },
+                        ),
                       ),
-                    )
-                    .toList(),
-                onChanged: (value) => setState(() => status = value!),
-              ),
-              const SizedBox(height: 12),
-              DropdownButtonFormField<String>(
-                initialValue: location,
-                decoration: const InputDecoration(labelText: 'Allocation'),
-                items: const [
-                  DropdownMenuItem(
-                    value: 'En route to Port Klang',
-                    child: Text('En route to Port Klang'),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: TextFormField(
+                          controller: mmsi,
+                          decoration: const InputDecoration(
+                            labelText: 'MMSI (optional)',
+                          ),
+                          validator: (value) {
+                            final text = value?.trim() ?? '';
+                            return text.isEmpty ||
+                                    RegExp(r'^\d{9}$').hasMatch(text)
+                                ? null
+                                : 'MMSI must contain 9 digits.';
+                          },
+                        ),
+                      ),
+                    ],
                   ),
-                  DropdownMenuItem(
-                    value: 'Anchorage A',
-                    child: Text('Anchorage A'),
+                  const SizedBox(height: 12),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: TextFormField(
+                          controller: callsign,
+                          decoration: const InputDecoration(
+                            labelText: 'Callsign (optional)',
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: TextFormField(
+                          controller: dwt,
+                          keyboardType: TextInputType.number,
+                          decoration: const InputDecoration(
+                            labelText: 'Deadweight tonnage',
+                          ),
+                          validator: _positiveId,
+                        ),
+                      ),
+                    ],
                   ),
-                  DropdownMenuItem(
-                    value: 'North Approach Channel',
-                    child: Text('North Approach Channel'),
+                  const SizedBox(height: 12),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: TextFormField(
+                          controller: ownerId,
+                          keyboardType: TextInputType.number,
+                          decoration: const InputDecoration(
+                            labelText: 'Owner company ID',
+                          ),
+                          validator: _positiveId,
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: TextFormField(
+                          controller: ownerName,
+                          decoration: const InputDecoration(
+                            labelText: 'Owner company name',
+                          ),
+                          validator: _requiredVesselField,
+                        ),
+                      ),
+                    ],
                   ),
-                  DropdownMenuItem(value: 'Berth A1', child: Text('Berth A1')),
+                  const Divider(height: 28),
+                  DropdownButtonFormField<VesselNavigationStatus>(
+                    initialValue: status,
+                    decoration: const InputDecoration(
+                      labelText: 'Navigation status',
+                    ),
+                    items:
+                        const [
+                              VesselNavigationStatus.underway,
+                              VesselNavigationStatus.anchored,
+                              VesselNavigationStatus.moored,
+                            ]
+                            .map(
+                              (value) => DropdownMenuItem(
+                                value: value,
+                                child: Text(value.label),
+                              ),
+                            )
+                            .toList(),
+                    onChanged: (value) => setState(() => status = value!),
+                  ),
+                  const SizedBox(height: 12),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: DropdownButtonFormField<VesselLocationKind>(
+                          initialValue: locationKind,
+                          decoration: const InputDecoration(
+                            labelText: 'Location type',
+                          ),
+                          items: VesselLocationKind.values
+                              .map(
+                                (value) => DropdownMenuItem(
+                                  value: value,
+                                  child: Text(value.label),
+                                ),
+                              )
+                              .toList(),
+                          onChanged: (value) =>
+                              setState(() => locationKind = value!),
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: TextFormField(
+                          controller: locationId,
+                          keyboardType: TextInputType.number,
+                          decoration: const InputDecoration(
+                            labelText: 'Location ID',
+                          ),
+                          validator: _positiveId,
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 12),
+                  TextFormField(
+                    controller: locationName,
+                    decoration: const InputDecoration(
+                      labelText: 'Location name',
+                    ),
+                    validator: _requiredVesselField,
+                  ),
                 ],
-                onChanged: (value) => setState(() => location = value!),
               ),
-            ],
+            ),
           ),
         ),
         actions: [
@@ -461,19 +738,73 @@ Future<void> _vesselDialog(
             child: const Text('Cancel'),
           ),
           FilledButton(
-            onPressed: () => Navigator.pop(
-              context,
-              vessel.copyWith(
-                status: status,
-                locationLabel: location,
-                updatedAt: DateTime.now(),
-              ),
-            ),
-            child: const Text('Update locally'),
+            onPressed: () {
+              if (!formKey.currentState!.validate()) return;
+              Navigator.pop(
+                context,
+                VesselRecord(
+                  id: vessel?.id ?? 0,
+                  name: name.text.trim(),
+                  type: type,
+                  imo: imo.text.trim(),
+                  mmsi: mmsi.text.trim(),
+                  callsign: callsign.text.trim(),
+                  dwt: int.parse(dwt.text.trim()),
+                  ownerCompanyId: int.parse(ownerId.text.trim()),
+                  ownerCompany: ownerName.text.trim(),
+                  status: status,
+                  locationId: int.parse(locationId.text.trim()),
+                  locationKind: locationKind,
+                  locationLabel: locationName.text.trim(),
+                  updatedAt: vessel?.updatedAt ?? DateTime.now(),
+                ),
+              );
+            },
+            child: Text(vessel == null ? 'Register vessel' : 'Save changes'),
           ),
         ],
       ),
     ),
   );
-  if (result != null) onChanged(result);
+  name.dispose();
+  imo.dispose();
+  mmsi.dispose();
+  callsign.dispose();
+  dwt.dispose();
+  ownerId.dispose();
+  ownerName.dispose();
+  locationId.dispose();
+  locationName.dispose();
+  return result;
+}
+
+String? _requiredVesselField(String? value) =>
+    value == null || value.trim().isEmpty ? 'This field is required.' : null;
+
+String? _positiveId(String? value) {
+  final number = int.tryParse(value?.trim() ?? '');
+  return number == null || number <= 0
+      ? 'Enter a number greater than zero.'
+      : null;
+}
+
+Future<void> _runVesselAction(
+  BuildContext context,
+  Future<void> Function() action,
+  String successMessage,
+) async {
+  try {
+    await action();
+    if (context.mounted) {
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(successMessage)));
+    }
+  } catch (error) {
+    if (context.mounted) {
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(error.toString())));
+    }
+  }
 }

@@ -1,7 +1,9 @@
 import 'dart:typed_data';
 
 import 'package:crane/api/harbour_api.dart';
+import 'package:crane/account/account_models.dart';
 import 'package:crane/auth/auth_flow.dart';
+import 'package:crane/control/control_models.dart';
 import 'package:crane/operations/models.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -143,6 +145,9 @@ class _FakeHarbourGateway implements HarbourGateway {
   int? get currentUserId => 201;
 
   @override
+  final AccountGateway account = _FakeAccountGateway();
+
+  @override
   final IncidentGateway incidents = _FakeIncidentGateway();
 
   @override
@@ -159,6 +164,9 @@ class _FakeHarbourGateway implements HarbourGateway {
 
   @override
   final NotificationGateway notifications = _FakeNotificationGateway();
+
+  @override
+  final VesselGateway vessels = _FakeVesselGateway();
 
   @override
   Future<LoginResult> login({
@@ -188,6 +196,34 @@ class _FakeHarbourGateway implements HarbourGateway {
     required String email,
     required String code,
   }) async {}
+}
+
+class _FakeAccountGateway implements AccountGateway {
+  @override
+  Future<AccountSnapshot> loadAccount() => throw UnimplementedError();
+
+  @override
+  Future<void> updateAccount(AccountProfile profile) async {}
+
+  @override
+  Future<void> updatePassword(String password) async {}
+}
+
+class _FakeVesselGateway implements VesselGateway {
+  @override
+  Future<int> createVessel(VesselRecord vessel) async => 1;
+
+  @override
+  Future<void> deleteVessel(int vesselId) async {}
+
+  @override
+  Future<VesselRecord> getVessel(int vesselId) => throw UnimplementedError();
+
+  @override
+  Future<List<VesselRecord>> listVessels() async => [];
+
+  @override
+  Future<void> updateVessel(VesselRecord vessel) async {}
 }
 
 class _AuthenticatorOnlyHarbourGateway extends _FakeHarbourGateway {
