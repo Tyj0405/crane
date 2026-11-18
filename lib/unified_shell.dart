@@ -3,6 +3,7 @@ import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 
+import 'account/account_page.dart';
 import 'api/harbour_api.dart';
 import 'auth/auth_flow.dart';
 import 'control/control_mock_data.dart';
@@ -49,6 +50,7 @@ enum HarbourSection {
   cargoContainers,
   cargoTracking,
   companies,
+  account,
   users,
   roles,
   policies,
@@ -81,6 +83,7 @@ extension HarbourSectionUi on HarbourSection {
     HarbourSection.cargoContainers => 'Containers',
     HarbourSection.cargoTracking => 'Cargo Tracking',
     HarbourSection.companies => 'Companies',
+    HarbourSection.account => 'My Account',
     HarbourSection.users => 'Users',
     HarbourSection.roles => 'Roles',
     HarbourSection.policies => 'Policies',
@@ -124,6 +127,7 @@ extension HarbourSectionUi on HarbourSection {
       'Track current cargo status and movement history',
     HarbourSection.companies =>
       'Manage tenant accounts and registered company profiles',
+    HarbourSection.account => 'View and update your personal account',
     HarbourSection.users => 'Manage users and authentication methods',
     HarbourSection.roles => 'Manage roles and user assignments',
     HarbourSection.policies => 'Manage resource access policies',
@@ -155,6 +159,7 @@ extension HarbourSectionUi on HarbourSection {
     HarbourSection.cargoContainers => Icons.view_in_ar_outlined,
     HarbourSection.cargoTracking => Icons.route_outlined,
     HarbourSection.companies => Icons.apartment_rounded,
+    HarbourSection.account => Icons.person_outline_rounded,
     HarbourSection.users => Icons.manage_accounts_outlined,
     HarbourSection.roles => Icons.shield_outlined,
     HarbourSection.policies => Icons.policy_outlined,
@@ -210,6 +215,8 @@ class _UnifiedHarbourShellState extends State<UnifiedHarbourShell> {
   Timer? _cargoPollTimer;
   bool _cargoLoading = false;
   String? _cargoError;
+  bool _vesselLoading = false;
+  String? _vesselError;
 
   @override
   void initState() {
@@ -255,6 +262,7 @@ class _UnifiedHarbourShellState extends State<UnifiedHarbourShell> {
     _containerSizes = [];
     _shippingLabels = [];
     _movements = [];
+    _vessels = [];
     _incidentPollTimer?.cancel();
     _incidentPollTimer = Timer.periodic(
       _incidentPollPeriod,
@@ -281,6 +289,7 @@ class _UnifiedHarbourShellState extends State<UnifiedHarbourShell> {
       unawaited(_loadNotifications());
       unawaited(_loadMyNotifications());
       unawaited(_loadCargos());
+      unawaited(_loadVessels());
     });
   }
 
@@ -315,6 +324,8 @@ class _UnifiedHarbourShellState extends State<UnifiedHarbourShell> {
       HarbourSection.shippingLabels,
     }.contains(value)) {
       unawaited(_loadCargos(silent: true));
+    } else if (value == HarbourSection.vessels) {
+      unawaited(_loadVessels(silent: true));
     }
   }
 
@@ -1032,15 +1043,83 @@ class _UnifiedHarbourShellState extends State<UnifiedHarbourShell> {
       setState(() => _movements = [value, ..._movements]);
       return;
     }
-    try {
-      await api.shipping.progressShippingMovement(value);
-      await _loadCargos();
-      if (mounted) _showMessage('${value.type.label} operation recorded.');
-    } catch (error) {
-      if (mounted) {
-        _showMessage(HarbourApiException.from(error).message, error: true);
-      }
+    await api.shipping.progressShippingMovement(value);
+    await _loadCargos();
+    if (mounted) _showMessage('${value.type.label} operation recorded.');
+  }
+
+  Future<void> _editShippingLabel(int labelId, ShippingLabelEdit edit) async {
+    final api = _api!;
+    await api.shipping.updateShippingLabel(labelId, edit);
+    await _loadCargos();
+  }
+
+  Future<void> _deleteShippingLabel(int labelId) async {
+    final api = _api!;
+    await api.shipping.deleteShippingLabel(labelId);
+    if (!mounted || !identical(_api, api)) return;
+    setState(() {
+      _shippingLabels = _shippingLabels
+          .where((label) => label.id != labelId)
+          .toList();
+      _movements = _movements
+          .where((movement) => movement.shippingLabelId != labelId)
+          .toList();
+    });
+    await _loadCargos();
+  }
+
+  Future<void> _removeShippingLabelPhoto(int itemId, int fileId) async {
+    final api = _api!;
+    await api.shipping.removeShippingLabelPhoto(itemId, fileId);
+    await _loadCargos();
+  }
+
+  Future<void> _loadVessels({bool silent = false}) async {
+    final api = _api;
+    if (api == null || !mounted) return;
+    if (!silent) {
+      setState(() {
+        _vesselLoading = true;
+        _vesselError = null;
+      });
     }
+    try {
+      final vessels = await api.vessels.listVessels();
+      if (!mounted || !identical(api, _api)) return;
+      setState(() {
+        _vessels = vessels;
+        _vesselLoading = false;
+        _vesselError = null;
+      });
+    } catch (error) {
+      if (!mounted || !identical(api, _api) || silent) return;
+      final message = HarbourApiException.from(error).message;
+      setState(() {
+        _vesselLoading = false;
+        _vesselError = message;
+      });
+      _showMessage(message, error: true);
+    }
+  }
+
+  Future<void> _createVessel(VesselRecord vessel) async {
+    final api = _api!;
+    final createdId = await api.vessels.createVessel(vessel);
+    await _loadVessels();
+    if (mounted) _showMessage('Vessel VES-$createdId registered.');
+  }
+
+  Future<void> _updateVesselOnServer(VesselRecord vessel) async {
+    final api = _api!;
+    await api.vessels.updateVessel(vessel);
+    await _loadVessels();
+  }
+
+  Future<void> _deleteVessel(int vesselId) async {
+    final api = _api!;
+    await api.vessels.deleteVessel(vesselId);
+    await _loadVessels();
   }
 
   void _updateVessel(VesselRecord value) {
@@ -1109,6 +1188,8 @@ class _UnifiedHarbourShellState extends State<UnifiedHarbourShell> {
     errorMessage: _cargoError,
     onRefresh: _loadCargos,
     onGetCargoDetails: _getCargoDetails,
+    onGetMovementDetails: _api?.shipping.getShippingMovement,
+    onViewShippingFile: _api?.shipping.viewFile,
     onCreateCargo: _createCargo,
     onUpdateCargo: _updateCargo,
     onSaveContainer: _saveContainer,
@@ -1338,6 +1419,12 @@ class _UnifiedHarbourShellState extends State<UnifiedHarbourShell> {
       onCreateShippingLabel: _createShippingLabel,
       onGetShippingFormOptions: _api?.shipping.getShippingListFormOptions,
       onGetShippingLabel: _api?.shipping.getShippingLabel,
+      onEditShippingLabel: _api == null ? null : _editShippingLabel,
+      onDeleteShippingLabel: _api == null ? null : _deleteShippingLabel,
+      onRemoveShippingLabelPhoto: _api == null
+          ? null
+          : _removeShippingLabelPhoto,
+      onGetMovementDetails: _api?.shipping.getShippingMovement,
       onViewShippingFile: _api?.shipping.viewFile,
       availableViews: const [CargoView.shippingLabels, CargoView.movements],
       initialView: CargoView.shippingLabels,
@@ -1349,6 +1436,12 @@ class _UnifiedHarbourShellState extends State<UnifiedHarbourShell> {
     HarbourSection.vessels => ControlRegisteredVesselsPage(
       vessels: _vessels,
       onVesselChanged: _updateVessel,
+      onCreate: _api == null ? null : _createVessel,
+      onUpdate: _api == null ? null : _updateVesselOnServer,
+      onDelete: _api == null ? null : _deleteVessel,
+      onRefresh: _loadVessels,
+      loading: _vesselLoading,
+      errorMessage: _vesselError,
     ),
     HarbourSection.shipLog => ControlShipLogPage(vessels: _vessels),
     HarbourSection.cargo => _cargoPage(
@@ -1371,6 +1464,7 @@ class _UnifiedHarbourShellState extends State<UnifiedHarbourShell> {
       tenants: ControlMockData.tenants,
       companies: ControlMockData.companies,
     ),
+    HarbourSection.account => AccountPage(gateway: _api?.account),
     HarbourSection.users => ControlAccessPage(
       users: ControlMockData.users,
       roles: ControlMockData.roles,
@@ -1409,12 +1503,16 @@ class _UnifiedHarbourShellState extends State<UnifiedHarbourShell> {
           notifications: _myNotifications,
           notificationLoading: _myNotificationLoading,
           notificationErrorMessage: _myNotificationError,
+          accountGateway: _api?.account,
           onRefreshNotifications: _loadMyNotifications,
           onMarkNotificationRead: _markNotificationRead,
           onCreateIncident: _addIncident,
           onAddIncidentLog: _addIncidentLog,
           onAddTaskLog: _addTaskLog,
           onCreateMovement: _recordCargoMovement,
+          onListMovementVessels: _api?.shipping.listMovementVessels,
+          onGetMovementDetails: _api?.shipping.getShippingMovement,
+          onViewMovementFile: _api?.shipping.viewFile,
           onGetCargoDetails: _api == null ? null : _getCargoDetails,
           onLogout: onLogout,
         );
@@ -1872,6 +1970,7 @@ class _HarbourNavigationState extends State<_HarbourNavigation> {
                     _item(HarbourSection.cargoTracking, nested: true),
                   ],
                   _item(HarbourSection.companies),
+                  _item(HarbourSection.account),
                   _NavigationCategoryLabel(
                     label: 'USERS',
                     icon: Icons.manage_accounts_outlined,
@@ -1888,7 +1987,10 @@ class _HarbourNavigationState extends State<_HarbourNavigation> {
               ),
             ),
           ),
-          _SignedInUser(onLogout: widget.onLogout),
+          _SignedInUser(
+            onAccount: () => widget.onSelected(HarbourSection.account),
+            onLogout: widget.onLogout,
+          ),
         ],
       ),
     ),
@@ -2184,8 +2286,9 @@ class _NavigationItem extends StatelessWidget {
 }
 
 class _SignedInUser extends StatelessWidget {
-  const _SignedInUser({this.onLogout});
+  const _SignedInUser({required this.onAccount, this.onLogout});
 
+  final VoidCallback onAccount;
   final VoidCallback? onLogout;
 
   @override
@@ -2211,20 +2314,27 @@ class _SignedInUser extends StatelessWidget {
           ),
         ),
         const SizedBox(width: 10),
-        const Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                'Port Administrator',
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(color: Colors.white, fontSize: 12),
+        Expanded(
+          child: InkWell(
+            onTap: onAccount,
+            borderRadius: BorderRadius.circular(8),
+            child: const Padding(
+              padding: EdgeInsets.symmetric(vertical: 4),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'My Account',
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(color: Colors.white, fontSize: 12),
+                  ),
+                  Text(
+                    'View personal profile',
+                    style: TextStyle(color: Color(0xFF89A0B3), fontSize: 10),
+                  ),
+                ],
               ),
-              Text(
-                'Westport Terminal',
-                style: TextStyle(color: Color(0xFF89A0B3), fontSize: 10),
-              ),
-            ],
+            ),
           ),
         ),
         if (onLogout != null)

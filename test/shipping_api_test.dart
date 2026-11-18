@@ -9,10 +9,15 @@ import 'package:crane/gen/harbour/shipping/list/v1/get_shipping_list.pb.dart'
 import 'package:crane/gen/harbour/shipping/list/v1/service.connect.client.dart';
 import 'package:crane/gen/harbour/shipping/list/v1/service.pb.dart'
     as shippingv1;
+import 'package:crane/gen/harbour/shipping/movement/v1/get_shipping_movement.pb.dart'
+    as movementv1;
 import 'package:crane/gen/harbour/shipping/movement/v1/service.connect.client.dart';
+import 'package:crane/gen/harbour/shipping/movement/v1/service.pb.dart'
+    as movementv1;
 import 'package:crane/gen/harbour/types/v1/cargo.pb.dart' as typesv1;
 import 'package:crane/gen/harbour/types/v1/file.pb.dart' as typesv1;
 import 'package:crane/gen/harbour/types/v1/shipping.pb.dart' as typesv1;
+import 'package:crane/gen/harbour/types/v1/vessel.pb.dart' as typesv1;
 import 'package:crane/operations/models.dart';
 import 'package:fixnum/fixnum.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -32,7 +37,7 @@ void main() {
           mimetype: 'image/png',
           bytes: bytes,
         ),
-      ], itemId: 9100);
+      ]);
       await expectLater(
         api.createShippingLabel(label),
         throwsA(isA<HarbourApiException>()),
@@ -47,10 +52,8 @@ void main() {
       );
       expect(transport.creates, 2);
       expect(transport.created!.info.items[0].cargoId.toInt(), 5);
-      expect(transport.created!.info.items[0].id.toInt(), 9100);
       expect(transport.created!.info.items[0].images.single.fileId.toInt(), 77);
       expect(transport.created!.info.items[1].images, isEmpty);
-      expect(transport.created!.info.items[1].hasId(), isFalse);
     },
   );
 
@@ -82,6 +85,57 @@ void main() {
       expect(transport.viewedFileId, 77);
     },
   );
+
+  test('movement submits selected vessel and uploaded photos', () async {
+    final transport = _ShippingTransport();
+    final api = _gateway(transport);
+    final vessels = await api.listMovementVessels();
+    expect(vessels, {209: 'Database vessel'});
+    final movement = CargoMovement(
+      id: 20,
+      type: CargoMovementType.unloading,
+      shippingLabelId: 20,
+      vesselId: vessels.keys.single,
+      vesselName: vessels.values.single,
+      createdAt: DateTime(2026, 11, 17),
+      items: _draft([
+        ShippingImageUpload(
+          filename: 'unloading.png',
+          mimetype: 'image/png',
+          bytes: Uint8List.fromList([1, 2, 3]),
+        ),
+      ]).items,
+    );
+    await api.progressShippingMovement(movement);
+    expect(transport.uploads, 1);
+    expect(transport.progressed!.vesselId.toInt(), 209);
+    expect(transport.progressed!.shippingListId.toInt(), 20);
+    expect(transport.progressed!.items.first.images.single.fileId.toInt(), 77);
+    expect(transport.progressed!.items.last.images, isEmpty);
+
+    final details = await api.getShippingMovement(movement);
+    expect(details.type, CargoMovementType.unloading);
+    expect(details.items.single.images.single.file.id, 77);
+  });
+
+  test('shipping management passes label, item and file IDs', () async {
+    final transport = _ShippingTransport();
+    final api = _gateway(transport);
+    await api.updateShippingLabel(20, (
+      companyId: 101,
+      shippingCompanyId: 102,
+      remarks: '',
+    ));
+    expect(transport.updated!.id.toInt(), 20);
+    expect(transport.updated!.info.companyId.toInt(), 101);
+    expect(transport.updated!.info.shippingCompanyId.toInt(), 102);
+    expect(transport.updated!.info.hasRemarks(), isTrue);
+    await api.removeShippingLabelPhoto(91, 77);
+    expect(transport.removedPhoto!.itemId.toInt(), 91);
+    expect(transport.removedPhoto!.fileId.toInt(), 77);
+    await api.deleteShippingLabel(20);
+    expect(transport.deleted!.id.toInt(), 20);
+  });
 }
 
 ConnectShippingGateway _gateway(connect.Transport transport) =>
@@ -91,25 +145,24 @@ ConnectShippingGateway _gateway(connect.Transport transport) =>
       FileServiceClient(transport),
     );
 
-ShippingLabel _draft(List<ShippingImageUpload> photos, {int itemId = 0}) =>
-    ShippingLabel(
+ShippingLabel _draft(List<ShippingImageUpload> photos) => ShippingLabel(
+  id: 0,
+  companyId: 101,
+  companyName: 'Cargo Company',
+  shippingCompanyId: 102,
+  shippingCompanyName: 'Shipping Company',
+  createdAt: DateTime(2026, 11, 17),
+  routes: const [],
+  items: [
+    ShippingListItem(
       id: 0,
-      companyId: 101,
-      companyName: 'Cargo Company',
-      shippingCompanyId: 102,
-      shippingCompanyName: 'Shipping Company',
-      createdAt: DateTime(2026, 11, 17),
-      routes: const [],
-      items: [
-        ShippingListItem(
-          id: itemId,
-          cargoId: 5,
-          cargoName: 'Computers',
-          pendingImages: photos,
-        ),
-        const ShippingListItem(id: 0, cargoId: 6, cargoName: 'Chairs'),
-      ],
-    );
+      cargoId: 5,
+      cargoName: 'Computers',
+      pendingImages: photos,
+    ),
+    const ShippingListItem(id: 0, cargoId: 6, cargoName: 'Chairs'),
+  ],
+);
 
 class _ShippingTransport implements connect.Transport {
   var uploads = 0;
@@ -117,6 +170,10 @@ class _ShippingTransport implements connect.Transport {
   var failFirstCreate = false;
   int? viewedFileId;
   shippingv1.CreateShippingListRequest? created;
+  shippingv1.UpdateShippingListInfoRequest? updated;
+  shippingv1.RemoveShippingListItemImageRequest? removedPhoto;
+  shippingv1.DeleteShippingListRequest? deleted;
+  movementv1.ProgressShippingMovementRequest? progressed;
   List<filev1.UploadFileRequest> uploadChunks = [];
 
   @override
@@ -133,10 +190,56 @@ class _ShippingTransport implements connect.Transport {
         throw const HarbourApiException('Create failed');
       }
       response = shippingv1.CreateShippingListResponse(createdId: Int64(20));
+    } else if (input is shippingv1.UpdateShippingListInfoRequest) {
+      updated = input;
+      response = shippingv1.UpdateShippingListInfoResponse();
+    } else if (input is shippingv1.RemoveShippingListItemImageRequest) {
+      removedPhoto = input;
+      response = shippingv1.RemoveShippingListItemImageResponse();
+    } else if (input is shippingv1.DeleteShippingListRequest) {
+      deleted = input;
+      response = shippingv1.DeleteShippingListResponse();
+    } else if (input is movementv1.ListShippingMovementVesselsRequest) {
+      response = movementv1.ListShippingMovementVesselsResponse(
+        vessels: [
+          typesv1.VesselReference(id: Int64(209), name: 'Database vessel'),
+        ],
+      );
+    } else if (input is movementv1.ProgressShippingMovementRequest) {
+      progressed = input;
+      response = movementv1.ProgressShippingMovementResponse();
     } else if (input is shippingv1.GetShippingListRequest) {
       response = shippingv1.GetShippingListResponse(
         shippingList: shippingget.ShippingListDetails(
           info: typesv1.ShippingList(id: Int64(20)),
+          movements: [
+            for (final type in [
+              typesv1.ShippingMovementType.SHIPPING_MOVEMENT_TYPE_ONLOADING,
+              typesv1.ShippingMovementType.SHIPPING_MOVEMENT_TYPE_UNLOADING,
+            ])
+              movementv1.ShippingMovementDetails(
+                shippingMovement: typesv1.ShippingMovement(
+                  id: Int64(20),
+                  shippingLabelId: Int64(20),
+                  movementType: type,
+                ),
+                items: [
+                  if (type ==
+                      typesv1
+                          .ShippingMovementType
+                          .SHIPPING_MOVEMENT_TYPE_UNLOADING)
+                    typesv1.ShippingMovementItem(
+                      id: Int64(91),
+                      cargo: typesv1.CargoReference(id: Int64(5)),
+                      images: [
+                        typesv1.ImageEvidenceReference(
+                          file: typesv1.FileReference(id: Int64(77)),
+                        ),
+                      ],
+                    ),
+                ],
+              ),
+          ],
           items: [
             typesv1.ShippingListItem(
               id: Int64(91),

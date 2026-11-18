@@ -1,5 +1,9 @@
+import 'dart:typed_data';
+
 import 'package:flutter/material.dart';
 
+import '../../account/account_page.dart';
+import '../../api/harbour_api.dart';
 import '../models.dart';
 import 'mobile_cargo_page.dart';
 import 'mobile_home_page.dart';
@@ -7,7 +11,7 @@ import 'mobile_incidents_page.dart';
 import 'mobile_notifications_page.dart';
 import 'mobile_tasks_page.dart';
 
-enum MobileSection { home, tasks, cargo, incidents, notifications }
+enum MobileSection { home, tasks, cargo, incidents, notifications, account }
 
 extension MobileSectionUi on MobileSection {
   String get label => switch (this) {
@@ -16,6 +20,7 @@ extension MobileSectionUi on MobileSection {
     MobileSection.cargo => 'Registered Cargo',
     MobileSection.incidents => 'Incident Reports',
     MobileSection.notifications => 'Notifications',
+    MobileSection.account => 'My Account',
   };
 }
 
@@ -34,10 +39,14 @@ class MobileOperationsShell extends StatefulWidget {
     required this.onAddTaskLog,
     required this.onCreateMovement,
     this.onGetCargoDetails,
+    this.onListMovementVessels,
+    this.onGetMovementDetails,
+    this.onViewMovementFile,
     this.onRefreshNotifications,
     this.onMarkNotificationRead,
     this.notificationLoading = false,
     this.notificationErrorMessage,
+    this.accountGateway,
     this.onSwitchWorkspace,
     this.onLogout,
   });
@@ -54,10 +63,14 @@ class MobileOperationsShell extends StatefulWidget {
   final void Function(PortTask, TaskLog) onAddTaskLog;
   final Future<void> Function(CargoMovement) onCreateMovement;
   final Future<CargoDetailsSnapshot> Function(int cargoId)? onGetCargoDetails;
+  final Future<Map<int, String>> Function()? onListMovementVessels;
+  final Future<CargoMovement> Function(CargoMovement)? onGetMovementDetails;
+  final Future<Uint8List> Function(int fileId)? onViewMovementFile;
   final Future<void> Function()? onRefreshNotifications;
   final Future<void> Function(int notificationId)? onMarkNotificationRead;
   final bool notificationLoading;
   final String? notificationErrorMessage;
+  final AccountGateway? accountGateway;
   final VoidCallback? onSwitchWorkspace;
   final VoidCallback? onLogout;
 
@@ -89,6 +102,9 @@ class _MobileOperationsShellState extends State<MobileOperationsShell> {
       movements: widget.movements,
       onCreateMovement: widget.onCreateMovement,
       onGetCargoDetails: widget.onGetCargoDetails,
+      onListMovementVessels: widget.onListMovementVessels,
+      onGetMovementDetails: widget.onGetMovementDetails,
+      onViewMovementFile: widget.onViewMovementFile,
     ),
     MobileSection.incidents => MobileIncidentsPage(
       staffId: widget.staffId,
@@ -103,6 +119,7 @@ class _MobileOperationsShellState extends State<MobileOperationsShell> {
       onRefresh: widget.onRefreshNotifications,
       onMarkRead: widget.onMarkNotificationRead,
     ),
+    MobileSection.account => AccountPage(gateway: widget.accountGateway),
   };
 
   @override
@@ -222,6 +239,12 @@ class _MobileOperationsShellState extends State<MobileOperationsShell> {
           icon: Icon(Icons.notifications_none_rounded),
           selectedIcon: Icon(Icons.notifications_rounded),
           label: 'Notices',
+        ),
+        NavigationDestination(
+          key: ValueKey('mobile-nav-account'),
+          icon: Icon(Icons.person_outline_rounded),
+          selectedIcon: Icon(Icons.person_rounded),
+          label: 'Account',
         ),
       ],
     ),

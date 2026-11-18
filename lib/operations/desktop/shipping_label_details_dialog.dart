@@ -3,7 +3,8 @@ import 'dart:typed_data';
 import 'package:flutter/material.dart';
 
 import '../models.dart';
-import 'shipping_photos.dart';
+import '../shipping_photos.dart';
+import 'edit_shipping_label_dialog.dart';
 
 class ShippingLabelDetailsDialog extends StatefulWidget {
   const ShippingLabelDetailsDialog({
@@ -11,11 +12,20 @@ class ShippingLabelDetailsDialog extends StatefulWidget {
     required this.label,
     this.loadDetails,
     this.viewFile,
+    this.loadOptions,
+    this.onEdit,
+    this.onDelete,
+    this.onRemovePhoto,
   });
 
   final ShippingLabel label;
   final Future<ShippingLabel> Function(int labelId)? loadDetails;
   final Future<Uint8List> Function(int fileId)? viewFile;
+
+  final Future<ShippingFormOptions> Function()? loadOptions;
+  final Future<void> Function(int labelId, ShippingLabelEdit edit)? onEdit;
+  final Future<void> Function(int labelId)? onDelete;
+  final Future<void> Function(int itemId, int fileId)? onRemovePhoto;
 
   @override
   State<ShippingLabelDetailsDialog> createState() =>
@@ -25,8 +35,8 @@ class ShippingLabelDetailsDialog extends StatefulWidget {
 class _ShippingLabelDetailsDialogState
     extends State<ShippingLabelDetailsDialog> {
   late Future<ShippingLabel> _details;
-  final Map<int, Future<Uint8List>> _files = {};
-  String? _expandedPhoto;
+  bool _busy = false;
+  String? _actionError;
 
   @override
   void initState() {
@@ -38,72 +48,82 @@ class _ShippingLabelDetailsDialogState
       ? widget.label
       : await widget.loadDetails!(widget.label.id);
 
-  Future<Uint8List> _viewFile(int fileId) =>
-      _files.putIfAbsent(fileId, () async {
-        final viewFile = widget.viewFile;
-        if (viewFile == null) {
-          throw StateError('Connect to the server to view this photo.');
-        }
-        return viewFile(fileId);
+  void _reload() => setState(() {
+    _actionError = null;
+    _details = _loadDetails();
+  });
+
+  Future<void> _edit(ShippingLabel label) async {
+    final updated = await showDialog<bool>(
+      context: context,
+      barrierDismissible: false,
+      builder: (context) => EditShippingLabelDialog(
+        label: label,
+        loadOptions: widget.loadOptions!,
+        onSave: widget.onEdit!,
+      ),
+    );
+    if (mounted && updated == true) _reload();
+  }
+
+  Future<void> _confirmAction({
+    required String title,
+    required String message,
+    required String actionText,
+    required Future<void> Function() action,
+    bool closeAfter = false,
+  }) async {
+    if (_busy) return;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text(title),
+        content: Text(message),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            style: FilledButton.styleFrom(
+              backgroundColor: Theme.of(context).colorScheme.error,
+            ),
+            onPressed: () => Navigator.pop(context, true),
+            child: Text(actionText),
+          ),
+        ],
+      ),
+    );
+    if (!mounted || confirmed != true || _busy) return;
+    setState(() {
+      _busy = true;
+      _actionError = null;
+    });
+    try {
+      await action();
+      if (!mounted) return;
+      if (closeAfter) {
+        Navigator.pop(context);
+      } else {
+        setState(() => _busy = false);
+        _reload();
+      }
+    } catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _busy = false;
+        _actionError = error.toString();
       });
+    }
+  }
 
   Widget _detail(String label, String value) => Padding(
     padding: const EdgeInsets.only(bottom: 8),
     child: Text('$label: $value'),
   );
 
-  Widget _image(RecordImage image) => FutureBuilder<Uint8List>(
-    future: _viewFile(image.file.id),
-    builder: (context, snapshot) {
-      if (snapshot.connectionState != ConnectionState.done) {
-        return const SizedBox(
-          height: 120,
-          child: Center(child: CircularProgressIndicator()),
-        );
-      }
-      if (snapshot.hasError) {
-        return Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              'Could not load photo: ${snapshot.error}',
-              style: TextStyle(color: Theme.of(context).colorScheme.error),
-            ),
-            TextButton.icon(
-              onPressed: () => setState(() => _files.remove(image.file.id)),
-              icon: const Icon(Icons.refresh),
-              label: const Text('Retry photo'),
-            ),
-          ],
-        );
-      }
-      return Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            'File reference #${image.file.id}',
-            style: const TextStyle(fontSize: 12),
-          ),
-          const SizedBox(height: 8),
-          ConstrainedBox(
-            constraints: const BoxConstraints(maxHeight: 380),
-            child: Image.memory(
-              snapshot.requireData,
-              width: double.infinity,
-              fit: BoxFit.contain,
-              errorBuilder: (_, _, _) => const SizedBox(
-                height: 100,
-                child: Center(child: Text('Unable to decode this image.')),
-              ),
-            ),
-          ),
-          if (image.remarks?.isNotEmpty == true) Text(image.remarks!),
-        ],
-      );
-    },
-  );
-
   Widget _item(ShippingListItem item) => Padding(
+    key: ValueKey(item.id),
     padding: const EdgeInsets.only(bottom: 12),
     child: Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -117,38 +137,19 @@ class _ShippingLabelDetailsDialogState
             '${item.images.length + item.pendingImages.length} image(s)',
           ),
         ),
-        for (final image in item.images) ...[
-          Align(
-            alignment: Alignment.centerLeft,
-            child: ActionChip(
-              key: ValueKey('shipping-photo-${item.id}-${image.file.id}'),
-              avatar: Icon(
-                _expandedPhoto == '${item.id}:${image.file.id}'
-                    ? Icons.expand_less
-                    : Icons.image_outlined,
-                size: 18,
-              ),
-              label: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 460),
-                child: Text(
-                  'File #${image.file.id} · ${image.file.filename} · ${image.file.sizeKb} KB',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
+        ShippingAttachmentPhotos(
+          item: item,
+          viewFile: widget.viewFile,
+          onRemove: widget.onRemovePhoto == null || _busy
+              ? null
+              : (image) => _confirmAction(
+                  title: 'Remove attachment?',
+                  message:
+                      'Remove "${image.file.filename}" from cargo CGO-${item.cargoId}? The uploaded file stays in the file library.',
+                  actionText: 'Remove',
+                  action: () => widget.onRemovePhoto!(item.id, image.file.id),
                 ),
-              ),
-              onPressed: () => setState(() {
-                final key = '${item.id}:${image.file.id}';
-                _expandedPhoto = _expandedPhoto == key ? null : key;
-              }),
-            ),
-          ),
-          if (_expandedPhoto == '${item.id}:${image.file.id}') ...[
-            const SizedBox(height: 8),
-            _image(image),
-          ],
-        ],
-        if (item.pendingImages.isNotEmpty)
-          ShippingPhotoEditor(images: item.pendingImages),
+        ),
       ],
     ),
   );
@@ -173,7 +174,10 @@ class _ShippingLabelDetailsDialogState
                 .join(' → '),
           ),
           _detail('Created at', formatDateTime(label.createdAt)),
-          _detail('Remarks', label.remarks ?? '—'),
+          _detail(
+            'Remarks',
+            label.remarks?.isNotEmpty == true ? label.remarks! : '—',
+          ),
           const SizedBox(height: 16),
           const Text(
             'Cargo list items and photos',
@@ -186,41 +190,93 @@ class _ShippingLabelDetailsDialogState
   }
 
   @override
-  Widget build(BuildContext context) => AlertDialog(
-    title: Text('Shipping label SHP-${widget.label.id}'),
-    content: SizedBox(
-      width: 680,
-      child: FutureBuilder<ShippingLabel>(
-        future: _details,
-        builder: (context, snapshot) {
-          if (snapshot.connectionState != ConnectionState.done) {
-            return const SizedBox(
-              height: 160,
-              child: Center(child: CircularProgressIndicator()),
-            );
-          }
-          if (snapshot.hasError) {
-            return Column(
+  Widget build(BuildContext context) => PopScope(
+    canPop: !_busy,
+    child: FutureBuilder<ShippingLabel>(
+      future: _details,
+      builder: (context, snapshot) {
+        final ready =
+            snapshot.connectionState == ConnectionState.done &&
+            snapshot.hasData;
+        return AlertDialog(
+          title: Text('Shipping label SHP-${widget.label.id}'),
+          content: SizedBox(
+            width: 680,
+            child: Column(
               mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                Text('Could not load shipping label: ${snapshot.error}'),
-                TextButton.icon(
-                  onPressed: () => setState(() => _details = _loadDetails()),
-                  icon: const Icon(Icons.refresh),
-                  label: const Text('Retry'),
+                if (_busy) const LinearProgressIndicator(),
+                if (_actionError != null)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 8),
+                    child: Text(
+                      _actionError!,
+                      style: TextStyle(
+                        color: Theme.of(context).colorScheme.error,
+                      ),
+                    ),
+                  ),
+                Flexible(
+                  child: AbsorbPointer(
+                    absorbing: _busy,
+                    child: ready
+                        ? _content(snapshot.requireData)
+                        : snapshot.hasError
+                        ? Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Text(
+                                'Could not load shipping label: ${snapshot.error}',
+                              ),
+                              TextButton.icon(
+                                onPressed: _reload,
+                                icon: const Icon(Icons.refresh),
+                                label: const Text('Retry'),
+                              ),
+                            ],
+                          )
+                        : const SizedBox(
+                            height: 160,
+                            child: Center(child: CircularProgressIndicator()),
+                          ),
+                  ),
                 ),
               ],
-            );
-          }
-          return _content(snapshot.requireData);
-        },
-      ),
+            ),
+          ),
+          actions: [
+            if (ready && widget.onDelete != null)
+              TextButton.icon(
+                onPressed: _busy
+                    ? null
+                    : () => _confirmAction(
+                        title: 'Archive shipping label?',
+                        message:
+                            'Archive SHP-${widget.label.id}? It will disappear from active lists while its routes, cargo links, attachments and movement history remain stored.',
+                        actionText: 'Archive label',
+                        action: () => widget.onDelete!(widget.label.id),
+                        closeAfter: true,
+                      ),
+                icon: const Icon(Icons.delete_outline),
+                style: TextButton.styleFrom(
+                  foregroundColor: Theme.of(context).colorScheme.error,
+                ),
+                label: const Text('Archive label'),
+              ),
+            if (ready && widget.onEdit != null && widget.loadOptions != null)
+              OutlinedButton.icon(
+                onPressed: _busy ? null : () => _edit(snapshot.requireData),
+                icon: const Icon(Icons.edit_outlined),
+                label: const Text('Edit label'),
+              ),
+            TextButton(
+              onPressed: _busy ? null : () => Navigator.pop(context),
+              child: const Text('Close'),
+            ),
+          ],
+        );
+      },
     ),
-    actions: [
-      TextButton(
-        onPressed: () => Navigator.pop(context),
-        child: const Text('Close'),
-      ),
-    ],
   );
 }

@@ -8,7 +8,11 @@ import 'package:connectrpc/protocol/connect.dart' as connect_protocol;
 import 'package:fixnum/fixnum.dart' as fixnum;
 import 'package:protobuf/well_known_types/google/protobuf/timestamp.pb.dart'
     as protobuf;
+import 'package:protobuf/well_known_types/google/protobuf/field_mask.pb.dart'
+    as protobuf;
 
+import '../gen/harbour/account/v1/service.connect.client.dart';
+import '../gen/harbour/account/v1/service.pb.dart' as accountv1;
 import '../gen/harbour/auth/v1/service.connect.client.dart';
 import '../gen/harbour/auth/v1/service.pb.dart' as authv1;
 import '../gen/harbour/types/v1/two_factor.pb.dart' as typesv1;
@@ -43,6 +47,8 @@ import '../gen/harbour/shipping/list/v1/create_shipping_list.pb.dart'
 import '../gen/harbour/shipping/list/v1/service.connect.client.dart';
 import '../gen/harbour/shipping/list/v1/service.pb.dart'
     as shippinglistservicev1;
+import '../gen/harbour/shipping/list/v1/update_shipping_list_info.pb.dart'
+    as shippinglistservicev1;
 import '../gen/harbour/shipping/movement/v1/get_shipping_movement.pb.dart'
     as shippingmovementv1;
 import '../gen/harbour/shipping/movement/v1/process_shipping_movement.pb.dart'
@@ -54,14 +60,22 @@ import '../gen/harbour/task/v1/append_task_log.pb.dart' as taskv1;
 import '../gen/harbour/task/v1/create_task.pb.dart' as taskv1;
 import '../gen/harbour/task/v1/service.connect.client.dart';
 import '../gen/harbour/task/v1/service.pb.dart' as taskv1;
+import '../gen/harbour/vessel/v1/service.connect.client.dart';
+import '../gen/harbour/vessel/v1/service.pb.dart' as vesselv1;
+import '../gen/harbour/types/v1/company.pb.dart' as typesv1;
 import '../gen/harbour/types/v1/file.pb.dart' as typesv1;
 import '../gen/harbour/types/v1/cargo.pb.dart' as typesv1;
 import '../gen/harbour/types/v1/container.pb.dart' as typesv1;
 import '../gen/harbour/types/v1/incident.pb.dart' as typesv1;
 import '../gen/harbour/types/v1/notification.pb.dart' as typesv1;
 import '../gen/harbour/types/v1/pagination.pb.dart' as typesv1;
+import '../gen/harbour/types/v1/location.pb.dart' as typesv1;
 import '../gen/harbour/types/v1/task.pb.dart' as typesv1;
 import '../gen/harbour/types/v1/shipping.pb.dart' as typesv1;
+import '../gen/harbour/types/v1/user.pb.dart' as typesv1;
+import '../gen/harbour/types/v1/vessel.pb.dart' as typesv1;
+import '../account/account_models.dart';
+import '../control/control_models.dart';
 import '../operations/models.dart';
 
 typedef HarbourGatewayFactory = HarbourGateway Function(String serverAddress);
@@ -86,12 +100,14 @@ class TwoFactorOptions {
 abstract interface class HarbourGateway {
   String get baseUrl;
   int? get currentUserId;
+  AccountGateway get account;
   IncidentGateway get incidents;
   TaskGateway get tasks;
   CargoGateway get cargo;
   ContainerGateway get containers;
   ShippingGateway get shipping;
   NotificationGateway get notifications;
+  VesselGateway get vessels;
 
   Future<LoginResult> login({
     required String tenantId,
@@ -104,6 +120,12 @@ abstract interface class HarbourGateway {
   Future<void> submitEmailCode({required String email, required String code});
   Future<void> submitAuthenticatorCode(String code);
   Future<void> logout();
+}
+
+abstract interface class AccountGateway {
+  Future<AccountSnapshot> loadAccount();
+  Future<void> updateAccount(AccountProfile profile);
+  Future<void> updatePassword(String password);
 }
 
 abstract interface class IncidentGateway {
@@ -145,7 +167,12 @@ abstract interface class ShippingGateway {
   Future<ShippingLabel> getShippingLabel(int labelId);
   Future<Uint8List> viewFile(int fileId);
   Future<int> createShippingLabel(ShippingLabel label);
+  Future<void> updateShippingLabel(int labelId, ShippingLabelEdit edit);
+  Future<void> deleteShippingLabel(int labelId);
+  Future<void> removeShippingLabelPhoto(int itemId, int fileId);
+  Future<Map<int, String>> listMovementVessels();
   Future<List<CargoMovement>> listShippingMovements();
+  Future<CargoMovement> getShippingMovement(CargoMovement movement);
   Future<void> progressShippingMovement(CargoMovement movement);
 }
 
@@ -165,6 +192,14 @@ abstract interface class NotificationGateway {
   );
 }
 
+abstract interface class VesselGateway {
+  Future<List<VesselRecord>> listVessels();
+  Future<VesselRecord> getVessel(int vesselId);
+  Future<int> createVessel(VesselRecord vessel);
+  Future<void> updateVessel(VesselRecord vessel);
+  Future<void> deleteVessel(int vesselId);
+}
+
 final class HarbourApi implements HarbourGateway {
   HarbourApi(String serverAddress)
     : baseUrl = normalizeHarbourServerAddress(serverAddress) {
@@ -176,6 +211,13 @@ final class HarbourApi implements HarbourGateway {
     );
     _authClient = AuthServiceClient(_transport);
     _fileClient = FileServiceClient(_transport);
+    account = ConnectAccountGateway(AccountServiceClient(_transport), (
+      accessToken,
+      refreshToken,
+    ) {
+      _accessToken = accessToken;
+      _refreshToken = refreshToken;
+    });
     incidents = ConnectIncidentGateway(
       IncidentServiceClient(_transport),
       _fileClient,
@@ -192,6 +234,7 @@ final class HarbourApi implements HarbourGateway {
       UserNotificationServiceClient(_transport),
       AdminNotificationServiceClient(_transport),
     );
+    vessels = ConnectVesselGateway(VesselServiceClient(_transport));
   }
 
   @override
@@ -206,6 +249,9 @@ final class HarbourApi implements HarbourGateway {
 
   @override
   int? get currentUserId => _userIdFromAccessToken(_accessToken);
+
+  @override
+  late final AccountGateway account;
 
   @override
   late final IncidentGateway incidents;
@@ -224,6 +270,9 @@ final class HarbourApi implements HarbourGateway {
 
   @override
   late final NotificationGateway notifications;
+
+  @override
+  late final VesselGateway vessels;
 
   connect.Interceptor _authorizationInterceptor() {
     return <I extends Object, O extends Object>(connect.AnyFn<I, O> next) {
@@ -363,6 +412,95 @@ final class HarbourApi implements HarbourGateway {
     } finally {
       _accessToken = null;
       _refreshToken = null;
+    }
+  }
+}
+
+final class ConnectAccountGateway implements AccountGateway {
+  ConnectAccountGateway(this._client, this._updateTokens);
+
+  final AccountServiceClient _client;
+  final void Function(String accessToken, String refreshToken) _updateTokens;
+
+  @override
+  Future<AccountSnapshot> loadAccount() async {
+    try {
+      final account = await _client.viewAccount(accountv1.ViewAccountRequest());
+      final history = await _client.viewAccountLoginHistory(
+        accountv1.ViewAccountLoginHistoryRequest(),
+      );
+      final twoFactor = await _client.viewAccountTwoFactor(
+        accountv1.ViewAccountTwoFactorRequest(),
+      );
+      final info = account.info;
+      return AccountSnapshot(
+        profile: AccountProfile(
+          id: info.id.toInt(),
+          username: info.username,
+          email: info.email,
+          displayName: info.hasDisplayName() ? info.displayName : null,
+          phoneNumber: info.hasPhoneNumber() ? info.phoneNumber : null,
+          createdAt: info.createdAt.toDateTime().toLocal(),
+          lastLoggedIn: account.hasLastLoggedIn()
+              ? account.lastLoggedIn.toDateTime().toLocal()
+              : null,
+        ),
+        loginHistory: history.history
+            .map(
+              (item) => AccountLoginRecord(
+                loggedInAt: item.loggedInAt.toDateTime().toLocal(),
+                ipAddress: item.ipAddress,
+              ),
+            )
+            .toList(),
+        twoFactor: AccountTwoFactorStatus(
+          emailEnabled: twoFactor.hasEmail(),
+          authenticatorEnabled: twoFactor.hasTotp(),
+          smsEnabled: twoFactor.hasSms(),
+          authenticatorName: twoFactor.hasTotp() ? twoFactor.totp.name : null,
+        ),
+      );
+    } catch (error) {
+      throw HarbourApiException.from(error);
+    }
+  }
+
+  @override
+  Future<void> updateAccount(AccountProfile profile) async {
+    try {
+      final info = typesv1.User(
+        id: fixnum.Int64(profile.id),
+        username: profile.username,
+        email: profile.email,
+      );
+      if (profile.displayName case final String value) {
+        info.displayName = value;
+      }
+      if (profile.phoneNumber case final String value) {
+        info.phoneNumber = value;
+      }
+      await _client.updateAccount(
+        accountv1.UpdateAccountRequest(
+          info: info,
+          updateMask: protobuf.FieldMask(
+            paths: const ['username', 'display_name', 'email', 'phone_number'],
+          ),
+        ),
+      );
+    } catch (error) {
+      throw HarbourApiException.from(error);
+    }
+  }
+
+  @override
+  Future<void> updatePassword(String password) async {
+    try {
+      final response = await _client.updateAccountPassword(
+        accountv1.UpdateAccountPasswordRequest(password: password),
+      );
+      _updateTokens(response.accessToken, response.refreshToken);
+    } catch (error) {
+      throw HarbourApiException.from(error);
     }
   }
 }
@@ -912,15 +1050,21 @@ final class ConnectShippingGateway implements ShippingGateway {
   final FileServiceClient _fileClient;
   final Expando<int> _uploadedPhotoIds = Expando<int>('shipping photo IDs');
 
+  Future<shippinglistv1.ShippingListDetails> _getShippingListDetails(
+    int labelId,
+  ) async {
+    final response = await _listClient.getShippingList(
+      shippinglistservicev1.GetShippingListRequest(
+        shippingListId: fixnum.Int64(labelId),
+      ),
+    );
+    return response.shippingList;
+  }
+
   @override
   Future<ShippingLabel> getShippingLabel(int labelId) async {
     try {
-      final response = await _listClient.getShippingList(
-        shippinglistservicev1.GetShippingListRequest(
-          shippingListId: fixnum.Int64(labelId),
-        ),
-      );
-      final details = response.shippingList;
+      final details = await _getShippingListDetails(labelId);
       return _shippingLabelFromInfo(
         details.info,
         items: details.items
@@ -930,21 +1074,7 @@ final class ConnectShippingGateway implements ShippingGateway {
                 cargoId: item.cargo.id.toInt(),
                 cargoName: item.cargo.name,
                 remarks: item.hasRemarks() ? item.remarks : null,
-                images: item.images
-                    .map(
-                      (image) => RecordImage(
-                        file: SchemaFile(
-                          id: image.file.id.toInt(),
-                          filename: image.file.filename,
-                          url: image.file.url,
-                          sizeKb: image.file.sizeKb,
-                          mimetype: image.file.mimetype,
-                          uploaderId: 0,
-                        ),
-                        remarks: image.hasRemarks() ? image.remarks : null,
-                      ),
-                    )
-                    .toList(),
+                images: item.images.map(_shippingPhotoFromProto).toList(),
               ),
             )
             .toList(),
@@ -1054,24 +1184,124 @@ final class ConnectShippingGateway implements ShippingGateway {
   }
 
   @override
+  Future<void> updateShippingLabel(int labelId, ShippingLabelEdit edit) async {
+    try {
+      await _listClient.updateShippingListInfo(
+        shippinglistservicev1.UpdateShippingListInfoRequest(
+          id: fixnum.Int64(labelId),
+          info: shippinglistservicev1.UpdateShippingListInfo(
+            companyId: fixnum.Int64(edit.companyId),
+            shippingCompanyId: fixnum.Int64(edit.shippingCompanyId),
+            remarks: edit.remarks,
+          ),
+        ),
+      );
+    } catch (error) {
+      throw HarbourApiException.from(error);
+    }
+  }
+
+  @override
+  Future<void> deleteShippingLabel(int labelId) async {
+    try {
+      await _listClient.deleteShippingList(
+        shippinglistservicev1.DeleteShippingListRequest(
+          id: fixnum.Int64(labelId),
+        ),
+      );
+    } catch (error) {
+      throw HarbourApiException.from(error);
+    }
+  }
+
+  @override
+  Future<void> removeShippingLabelPhoto(int itemId, int fileId) async {
+    try {
+      await _listClient.removeShippingListItemImage(
+        shippinglistservicev1.RemoveShippingListItemImageRequest(
+          itemId: fixnum.Int64(itemId),
+          fileId: fixnum.Int64(fileId),
+        ),
+      );
+    } catch (error) {
+      throw HarbourApiException.from(error);
+    }
+  }
+
+  @override
+  Future<Map<int, String>> listMovementVessels() async {
+    try {
+      final response = await _movementClient.listShippingMovementVessels(
+        shippingmovementservicev1.ListShippingMovementVesselsRequest(),
+      );
+      return {
+        for (final vessel in response.vessels) vessel.id.toInt(): vessel.name,
+      };
+    } catch (error) {
+      throw HarbourApiException.from(error);
+    }
+  }
+
+  @override
+  Future<CargoMovement> getShippingMovement(CargoMovement movement) async {
+    try {
+      final details = await _getShippingListDetails(movement.shippingLabelId);
+      final movementType = _cargoMovementTypeToProto(movement.type);
+      for (final detail in details.movements) {
+        final info = detail.shippingMovement;
+        if (info.movementType != movementType ||
+            info.id.toInt() != movement.id) {
+          continue;
+        }
+        return _cargoMovementFromInfo(
+          info,
+          items: detail.items
+              .map(
+                (item) => ShippingListItem(
+                  id: item.id.toInt(),
+                  cargoId: item.cargo.id.toInt(),
+                  cargoName: item.cargo.name,
+                  remarks: item.hasRemarks() ? item.remarks : null,
+                  images: item.images.map(_shippingPhotoFromProto).toList(),
+                ),
+              )
+              .toList(),
+          evidenceCount: detail.items.fold(
+            0,
+            (count, item) => count + item.images.length,
+          ),
+        );
+      }
+      throw const HarbourApiException('This cargo operation was not found.');
+    } catch (error) {
+      throw HarbourApiException.from(error);
+    }
+  }
+
+  Future<List<typesv1.ImageEvidenceAttachment>> _uploadItemPhotos(
+    ShippingListItem item,
+  ) async {
+    final images = _shippingEvidenceAttachments(item.images).toList();
+    for (final photo in item.pendingImages) {
+      images.add(
+        typesv1.ImageEvidenceAttachment(
+          fileId: fixnum.Int64(await _uploadPhoto(photo)),
+        ),
+      );
+    }
+    return images;
+  }
+
+  @override
   Future<int> createShippingLabel(ShippingLabel label) async {
     try {
       final items = <shippinglistcreatev1.AttachedShippingListItem>[];
       for (final item in label.items) {
-        final images = _shippingEvidenceAttachments(item.images).toList();
-        for (final photo in item.pendingImages) {
-          images.add(
-            typesv1.ImageEvidenceAttachment(
-              fileId: fixnum.Int64(await _uploadPhoto(photo)),
-            ),
-          );
-        }
         items.add(
           shippinglistcreatev1.AttachedShippingListItem(
-            id: item.id == 0 ? null : fixnum.Int64(item.id),
             cargoId: fixnum.Int64(item.cargoId),
             remarks: item.remarks,
-            images: images,
+            images: await _uploadItemPhotos(item),
           ),
         );
       }
@@ -1124,20 +1354,119 @@ final class ConnectShippingGateway implements ShippingGateway {
   @override
   Future<void> progressShippingMovement(CargoMovement movement) async {
     try {
+      final items = <shippingmovementprocessv1.AttachedShippingMovementItem>[];
+      for (final item in movement.items) {
+        items.add(
+          shippingmovementprocessv1.AttachedShippingMovementItem(
+            cargoId: fixnum.Int64(item.cargoId),
+            remarks: item.remarks,
+            images: await _uploadItemPhotos(item),
+          ),
+        );
+      }
       await _movementClient.progressShippingMovement(
         shippingmovementservicev1.ProgressShippingMovementRequest(
           shippingListId: fixnum.Int64(movement.shippingLabelId),
           movementType: _cargoMovementTypeToProto(movement.type),
           vesselId: fixnum.Int64(movement.vesselId),
           remarks: movement.remarks,
-          items: movement.items.map(
-            (item) => shippingmovementprocessv1.AttachedShippingMovementItem(
-              cargoId: fixnum.Int64(item.cargoId),
-              remarks: item.remarks,
-              images: _shippingEvidenceAttachments(item.images),
-            ),
+          items: items,
+        ),
+      );
+    } catch (error) {
+      throw HarbourApiException.from(error);
+    }
+  }
+}
+
+final class ConnectVesselGateway implements VesselGateway {
+  ConnectVesselGateway(this._client);
+
+  final VesselServiceClient _client;
+
+  @override
+  Future<List<VesselRecord>> listVessels() async {
+    try {
+      final vessels = <VesselRecord>[];
+      var page = 1;
+      var totalPage = 1;
+      do {
+        final response = await _client.listVessels(
+          vesselv1.ListVesselsRequest(
+            pagination: typesv1.PaginationRequest(page: page, pageSize: 200),
+          ),
+        );
+        vessels.addAll(response.results.map(_vesselFromProto));
+        totalPage = response.pagination.totalPage;
+        page++;
+      } while (page <= totalPage);
+      return vessels;
+    } catch (error) {
+      throw HarbourApiException.from(error);
+    }
+  }
+
+  @override
+  Future<VesselRecord> getVessel(int vesselId) async {
+    try {
+      final response = await _client.getVessel(
+        vesselv1.GetVesselRequest(id: fixnum.Int64(vesselId)),
+      );
+      return _vesselFromProto(response.info);
+    } catch (error) {
+      throw HarbourApiException.from(error);
+    }
+  }
+
+  @override
+  Future<int> createVessel(VesselRecord vessel) async {
+    try {
+      final response = await _client.createVessel(
+        vesselv1.CreateVesselRequest(info: _vesselCreateToProto(vessel)),
+      );
+      return response.createdId.toInt();
+    } catch (error) {
+      throw HarbourApiException.from(error);
+    }
+  }
+
+  @override
+  Future<void> updateVessel(VesselRecord vessel) async {
+    try {
+      final locationPath = switch (vessel.locationKind) {
+        VesselLocationKind.anchorage => 'navigation.anchorage.id',
+        VesselLocationKind.channel => 'navigation.channel.id',
+        VesselLocationKind.berth => 'navigation.berth.id',
+        null => null,
+      };
+      await _client.updateVessel(
+        vesselv1.UpdateVesselRequest(
+          info: _vesselToProto(vessel),
+          updateMask: protobuf.FieldMask(
+            paths: [
+              'name',
+              'type',
+              'imo',
+              'mmsi',
+              'callsign',
+              'dwt',
+              'navigation.status',
+              'owner_company.id',
+              ?locationPath,
+            ],
           ),
         ),
+      );
+    } catch (error) {
+      throw HarbourApiException.from(error);
+    }
+  }
+
+  @override
+  Future<void> deleteVessel(int vesselId) async {
+    try {
+      await _client.deleteVessel(
+        vesselv1.DeleteVesselRequest(id: fixnum.Int64(vesselId)),
       );
     } catch (error) {
       throw HarbourApiException.from(error);
@@ -1277,6 +1606,151 @@ final class ConnectNotificationGateway implements NotificationGateway {
     }
   }
 }
+
+VesselRecord _vesselFromProto(typesv1.Vessel value) {
+  final navigation = value.navigation;
+  final (locationId, locationName, locationKind) = navigation.hasAnchorage()
+      ? (
+          navigation.anchorage.id.toInt(),
+          navigation.anchorage.name,
+          VesselLocationKind.anchorage,
+        )
+      : navigation.hasChannel()
+      ? (
+          navigation.channel.id.toInt(),
+          navigation.channel.name,
+          VesselLocationKind.channel,
+        )
+      : navigation.hasBerth()
+      ? (
+          navigation.berth.id.toInt(),
+          navigation.berth.name,
+          VesselLocationKind.berth,
+        )
+      : (0, 'Not allocated', null);
+  return VesselRecord(
+    id: value.id.toInt(),
+    name: value.name,
+    type: _vesselTypeFromProto(value.type),
+    imo: value.hasImo() ? value.imo : '',
+    mmsi: value.hasMmsi() ? value.mmsi : '',
+    callsign: value.hasCallsign() ? value.callsign : '',
+    dwt: value.dwt,
+    ownerCompanyId: value.hasOwnerCompany() ? value.ownerCompany.id.toInt() : 0,
+    ownerCompany: value.hasOwnerCompany()
+        ? value.ownerCompany.name
+        : 'Not linked',
+    status: _vesselStatusFromProto(navigation.status),
+    locationId: locationId,
+    locationKind: locationKind,
+    locationLabel: locationName,
+    updatedAt: value.hasCreatedAt()
+        ? value.createdAt.toDateTime().toLocal()
+        : DateTime.now(),
+  );
+}
+
+typesv1.VesselCreate _vesselCreateToProto(VesselRecord value) {
+  final result = typesv1.VesselCreate(
+    name: value.name,
+    type: _vesselTypeToProto(value.type),
+    dwt: value.dwt,
+    navigation: _vesselNavigationToProto(value),
+    ownerCompany: typesv1.CompanyReference(
+      id: fixnum.Int64(value.ownerCompanyId),
+      name: value.ownerCompany,
+    ),
+  );
+  if (value.imo.trim().isNotEmpty) result.imo = value.imo.trim();
+  if (value.mmsi.trim().isNotEmpty) result.mmsi = value.mmsi.trim();
+  if (value.callsign.trim().isNotEmpty) {
+    result.callsign = value.callsign.trim();
+  }
+  return result;
+}
+
+typesv1.Vessel _vesselToProto(VesselRecord value) {
+  final result = typesv1.Vessel(
+    id: fixnum.Int64(value.id),
+    name: value.name,
+    type: _vesselTypeToProto(value.type),
+    dwt: value.dwt,
+    createdAt: protobuf.Timestamp.fromDateTime(value.updatedAt.toUtc()),
+    navigation: _vesselNavigationToProto(value),
+    ownerCompany: typesv1.CompanyReference(
+      id: fixnum.Int64(value.ownerCompanyId),
+      name: value.ownerCompany,
+    ),
+  );
+  if (value.imo.trim().isNotEmpty) result.imo = value.imo.trim();
+  if (value.mmsi.trim().isNotEmpty) result.mmsi = value.mmsi.trim();
+  if (value.callsign.trim().isNotEmpty) {
+    result.callsign = value.callsign.trim();
+  }
+  return result;
+}
+
+typesv1.VesselNavigation _vesselNavigationToProto(VesselRecord value) {
+  final navigation = typesv1.VesselNavigation(
+    status: _vesselStatusToProto(value.status),
+  );
+  final location = typesv1.LocationReference(
+    id: fixnum.Int64(value.locationId),
+    name: value.locationLabel,
+  );
+  switch (value.locationKind) {
+    case VesselLocationKind.anchorage:
+      navigation.anchorage = location;
+    case VesselLocationKind.channel:
+      navigation.channel = location;
+    case VesselLocationKind.berth:
+      navigation.berth = location;
+    case null:
+      break;
+  }
+  return navigation;
+}
+
+String _vesselTypeFromProto(typesv1.VesselType value) => switch (value) {
+  typesv1.VesselType.VESSEL_TYPE_CONTAINER => 'Container',
+  typesv1.VesselType.VESSEL_TYPE_BREAKBULK => 'Breakbulk',
+  typesv1.VesselType.VESSEL_TYPE_BULK => 'Bulk',
+  typesv1.VesselType.VESSEL_TYPE_REEFER => 'Reefer',
+  typesv1.VesselType.VESSEL_TYPE_RORO => 'RoRo',
+  typesv1.VesselType.VESSEL_TYPE_CRUISE => 'Cruise',
+  _ => 'Container',
+};
+
+typesv1.VesselType _vesselTypeToProto(String value) =>
+    switch (value.trim().toLowerCase()) {
+      'breakbulk' => typesv1.VesselType.VESSEL_TYPE_BREAKBULK,
+      'bulk' => typesv1.VesselType.VESSEL_TYPE_BULK,
+      'reefer' => typesv1.VesselType.VESSEL_TYPE_REEFER,
+      'roro' => typesv1.VesselType.VESSEL_TYPE_RORO,
+      'cruise' => typesv1.VesselType.VESSEL_TYPE_CRUISE,
+      _ => typesv1.VesselType.VESSEL_TYPE_CONTAINER,
+    };
+
+VesselNavigationStatus _vesselStatusFromProto(
+  typesv1.VesselNavigationStatus value,
+) => switch (value) {
+  typesv1.VesselNavigationStatus.VESSEL_NAVIGATION_STATUS_ANCHORED =>
+    VesselNavigationStatus.anchored,
+  typesv1.VesselNavigationStatus.VESSEL_NAVIGATION_STATUS_MOORED =>
+    VesselNavigationStatus.moored,
+  _ => VesselNavigationStatus.underway,
+};
+
+typesv1.VesselNavigationStatus _vesselStatusToProto(
+  VesselNavigationStatus value,
+) => switch (value) {
+  VesselNavigationStatus.anchored =>
+    typesv1.VesselNavigationStatus.VESSEL_NAVIGATION_STATUS_ANCHORED,
+  VesselNavigationStatus.moored =>
+    typesv1.VesselNavigationStatus.VESSEL_NAVIGATION_STATUS_MOORED,
+  VesselNavigationStatus.underway || VesselNavigationStatus.docking =>
+    typesv1.VesselNavigationStatus.VESSEL_NAVIGATION_STATUS_UNDERWAY,
+};
 
 HarbourNotification _notificationFromProto(typesv1.Notification value) =>
     HarbourNotification(
@@ -1428,8 +1902,38 @@ Iterable<typesv1.ImageEvidenceAttachment> _shippingEvidenceAttachments(
 
 CargoMovement _cargoMovementFromProto(
   shippingmovementv1.ShippingMovementSummary value,
-) {
-  final info = value.shippingMovement;
+) => _cargoMovementFromInfo(
+  value.shippingMovement,
+  items: value.items
+      .map(
+        (item) => ShippingListItem(
+          id: item.id.toInt(),
+          cargoId: item.id.toInt(),
+          cargoName: item.name,
+        ),
+      )
+      .toList(),
+  evidenceCount: value.evidenceCount,
+);
+
+RecordImage _shippingPhotoFromProto(typesv1.ImageEvidenceReference image) =>
+    RecordImage(
+      file: SchemaFile(
+        id: image.file.id.toInt(),
+        filename: image.file.filename,
+        url: image.file.url,
+        sizeKb: image.file.sizeKb,
+        mimetype: image.file.mimetype,
+        uploaderId: 0,
+      ),
+      remarks: image.hasRemarks() ? image.remarks : null,
+    );
+
+CargoMovement _cargoMovementFromInfo(
+  typesv1.ShippingMovement info, {
+  required List<ShippingListItem> items,
+  required int evidenceCount,
+}) {
   final type = switch (info.movementType) {
     typesv1.ShippingMovementType.SHIPPING_MOVEMENT_TYPE_ONLOADING =>
       CargoMovementType.onloading,
@@ -1447,16 +1951,8 @@ CargoMovement _cargoMovementFromProto(
     vesselName: info.vessel.name,
     remarks: info.hasRemarks() ? info.remarks : null,
     createdAt: info.createdAt.toDateTime().toLocal(),
-    items: value.items
-        .map(
-          (item) => ShippingListItem(
-            id: item.id.toInt(),
-            cargoId: item.id.toInt(),
-            cargoName: item.name,
-          ),
-        )
-        .toList(),
-    evidenceCount: value.evidenceCount,
+    items: items,
+    evidenceCount: evidenceCount,
   );
 }
 

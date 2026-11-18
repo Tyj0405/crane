@@ -2,6 +2,16 @@ import 'package:flutter/material.dart';
 
 enum VesselNavigationStatus { underway, docking, anchored, moored }
 
+enum VesselLocationKind { anchorage, channel, berth }
+
+extension VesselLocationKindUi on VesselLocationKind {
+  String get label => switch (this) {
+    VesselLocationKind.anchorage => 'Anchorage',
+    VesselLocationKind.channel => 'Channel',
+    VesselLocationKind.berth => 'Berth',
+  };
+}
+
 extension VesselNavigationStatusUi on VesselNavigationStatus {
   String get label => switch (this) {
     VesselNavigationStatus.underway => 'Underway',
@@ -144,6 +154,9 @@ class VesselRecord {
     required this.status,
     required this.locationLabel,
     required this.updatedAt,
+    this.ownerCompanyId = 0,
+    this.locationId = 0,
+    this.locationKind,
   });
 
   final int id;
@@ -154,24 +167,41 @@ class VesselRecord {
   final String callsign;
   final int dwt;
   final String ownerCompany;
+  final int ownerCompanyId;
   final VesselNavigationStatus status;
   final String locationLabel;
+  final int locationId;
+  final VesselLocationKind? locationKind;
   final DateTime updatedAt;
 
   VesselRecord copyWith({
+    int? id,
+    String? name,
+    String? type,
+    String? imo,
+    String? mmsi,
+    String? callsign,
+    int? dwt,
+    int? ownerCompanyId,
+    String? ownerCompany,
     VesselNavigationStatus? status,
+    int? locationId,
+    VesselLocationKind? locationKind,
     String? locationLabel,
     DateTime? updatedAt,
   }) => VesselRecord(
-    id: id,
-    name: name,
-    type: type,
-    imo: imo,
-    mmsi: mmsi,
-    callsign: callsign,
-    dwt: dwt,
-    ownerCompany: ownerCompany,
+    id: id ?? this.id,
+    name: name ?? this.name,
+    type: type ?? this.type,
+    imo: imo ?? this.imo,
+    mmsi: mmsi ?? this.mmsi,
+    callsign: callsign ?? this.callsign,
+    dwt: dwt ?? this.dwt,
+    ownerCompanyId: ownerCompanyId ?? this.ownerCompanyId,
+    ownerCompany: ownerCompany ?? this.ownerCompany,
     status: status ?? this.status,
+    locationId: locationId ?? this.locationId,
+    locationKind: locationKind ?? this.locationKind,
     locationLabel: locationLabel ?? this.locationLabel,
     updatedAt: updatedAt ?? this.updatedAt,
   );
