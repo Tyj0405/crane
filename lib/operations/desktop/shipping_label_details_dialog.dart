@@ -1,3 +1,4 @@
+import 'edit_shipping_item_dialog.dart';
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
@@ -16,8 +17,22 @@ class ShippingLabelDetailsDialog extends StatefulWidget {
     this.onEdit,
     this.onDelete,
     this.onRemovePhoto,
+    this.cargos = const [],
+    this.onUpdateItem,
+    this.onRemoveItem,
+    this.pickPhotos,
   });
 
+  final List<Cargo> cargos;
+  final Future<void> Function(
+    int, {
+    int? cargoId,
+    String? remarks,
+    List<ShippingImageUpload> photos,
+  })?
+  onUpdateItem;
+  final Future<void> Function(int)? onRemoveItem;
+  final Future<List<ShippingImageUpload>> Function()? pickPhotos;
   final ShippingLabel label;
   final Future<ShippingLabel> Function(int labelId)? loadDetails;
   final Future<Uint8List> Function(int fileId)? viewFile;
@@ -117,6 +132,42 @@ class _ShippingLabelDetailsDialogState
     }
   }
 
+  Future<void> _editItem(
+    ShippingListItem item, {
+    bool photosOnly = false,
+  }) async {
+    final label = await _details;
+    if (!mounted) return;
+    final used = label.items
+        .where((other) => other.id != item.id)
+        .map((other) => other.cargoId)
+        .toSet();
+    final options = <int, String>{
+      item.cargoId: item.cargoName,
+      for (final cargo in widget.cargos.where(
+        (cargo) => !used.contains(cargo.id),
+      ))
+        cargo.id: cargo.name,
+    };
+    final saved = await showDialog<bool>(
+      context: context,
+      barrierDismissible: false,
+      builder: (_) => EditShippingItemDialog(
+        item: item,
+        cargoOptions: options,
+        photosOnly: photosOnly,
+        pickPhotos: widget.pickPhotos ?? pickShippingPhotos,
+        onSave: (cargoId, remarks, photos) => widget.onUpdateItem!(
+          item.id,
+          cargoId: photosOnly ? null : cargoId,
+          remarks: photosOnly ? null : remarks,
+          photos: photos,
+        ),
+      ),
+    );
+    if (mounted && saved == true) _reload();
+  }
+
   Widget _detail(String label, String value) => Padding(
     padding: const EdgeInsets.only(bottom: 8),
     child: Text('$label: $value'),
@@ -131,11 +182,41 @@ class _ShippingLabelDetailsDialogState
         ListTile(
           contentPadding: EdgeInsets.zero,
           leading: const Icon(Icons.inventory_2_outlined),
-          title: Text('CGO-${item.cargoId} · ${item.cargoName}'),
+          title: Text('CGO-${item.cargoId} Â· ${item.cargoName}'),
           subtitle: Text(item.remarks ?? 'No item remarks'),
           trailing: Text(
             '${item.images.length + item.pendingImages.length} image(s)',
           ),
+        ),
+        Wrap(
+          spacing: 8,
+          children: [
+            if (widget.onUpdateItem != null) ...[
+              TextButton(
+                onPressed: _busy ? null : () => _editItem(item),
+                child: const Text('Edit item'),
+              ),
+              TextButton(
+                onPressed: _busy
+                    ? null
+                    : () => _editItem(item, photosOnly: true),
+                child: const Text('Add photos'),
+              ),
+            ],
+            if (widget.onRemoveItem != null)
+              TextButton(
+                onPressed: _busy
+                    ? null
+                    : () => _confirmAction(
+                        title: 'Remove shipping item?',
+                        message:
+                            'Remove CGO-${item.cargoId} and its attachment links from this shipping label?',
+                        actionText: 'Remove item',
+                        action: () => widget.onRemoveItem!(item.id),
+                      ),
+                child: const Text('Remove item'),
+              ),
+          ],
         ),
         ShippingAttachmentPhotos(
           item: item,
@@ -171,12 +252,12 @@ class _ShippingLabelDetailsDialogState
                   (route) =>
                       '${route.orderNo}. ${route.addressLabel}${route.callsign == null ? '' : ' (${route.callsign})'}',
                 )
-                .join(' → '),
+                .join(' â†’ '),
           ),
           _detail('Created at', formatDateTime(label.createdAt)),
           _detail(
             'Remarks',
-            label.remarks?.isNotEmpty == true ? label.remarks! : '—',
+            label.remarks?.isNotEmpty == true ? label.remarks! : 'â€”',
           ),
           const SizedBox(height: 16),
           const Text(

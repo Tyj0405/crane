@@ -24,6 +24,114 @@ import 'package:flutter_test/flutter_test.dart';
 
 void main() {
   test(
+    'shipping item edit, photo append and removal preserve optional fields',
+    () async {
+      final transport = _ShippingTransport();
+      final api = _gateway(transport);
+      await api.updateShippingItem(91, cargoId: 5, remarks: '');
+      final edit =
+          transport.mutations.last as shippingv1.UpdateShippingListItemRequest;
+      expect(edit.id.toInt(), 91);
+      expect(edit.item.cargoId.toInt(), 5);
+      expect(edit.item.hasRemarks(), true);
+      expect(edit.item.remarks, '');
+      final photo = ShippingImageUpload(
+        filename: 'test.jpg',
+        mimetype: 'image/jpeg',
+        bytes: Uint8List.fromList([1, 2, 3]),
+      );
+      await api.updateShippingItem(91, photos: [photo]);
+      final append =
+          transport.mutations.last as shippingv1.UpdateShippingListItemRequest;
+      expect(append.item.hasCargoId(), false);
+      expect(append.item.hasRemarks(), false);
+      expect(append.item.images.single.fileId.toInt(), 77);
+      await api.removeShippingItem(91);
+      expect(
+        (transport.mutations.last as shippingv1.RemoveShippingListItemRequest)
+            .id
+            .toInt(),
+        91,
+      );
+    },
+  );
+
+  test(
+    'movement management sends correct IDs, type and uploaded file references',
+    () async {
+      final transport = _ShippingTransport();
+      final api = _gateway(transport);
+      for (final type in CargoMovementType.values) {
+        final movement = CargoMovement(
+          id: 20,
+          type: type,
+          shippingLabelId: 20,
+          vesselId: 209,
+          vesselName: 'Vessel',
+          createdAt: DateTime(2026),
+          items: [],
+        );
+        await api.updateMovement(movement, 210, '');
+        final update =
+            transport.mutations.last
+                as movementv1.UpdateShippingMovementInfoRequest;
+        expect(update.shippingListId.toInt(), 20);
+        expect(update.info.vesselId.toInt(), 210);
+        expect(update.info.hasRemarks(), true);
+        expect(
+          update.movementType.value,
+          type == CargoMovementType.onloading ? 1 : 2,
+        );
+        await api.updateMovementItem(
+          movement,
+          ShippingListItem(
+            id: 91,
+            cargoId: 5,
+            cargoName: 'Cargo',
+            remarks: 'updated',
+            pendingImages: [
+              ShippingImageUpload(
+                filename: 'photo.jpg',
+                mimetype: 'image/jpeg',
+                bytes: Uint8List.fromList([1, 2, 3]),
+              ),
+            ],
+          ),
+        );
+        final item =
+            transport.mutations.last
+                as movementv1.UpdateShippingMovementItemRequest;
+        expect(item.id.toInt(), 91);
+        expect(item.item.cargoId.toInt(), 5);
+        expect(item.item.images.single.fileId.toInt(), 77);
+        await api.removeMovementPhoto(movement, 91, 77);
+        expect(
+          (transport.mutations.last
+                  as movementv1.RemoveShippingMovementItemImageRequest)
+              .fileId
+              .toInt(),
+          77,
+        );
+        await api.removeMovementItem(movement, 91);
+        expect(
+          (transport.mutations.last
+                  as movementv1.RemoveShippingMovementItemRequest)
+              .id
+              .toInt(),
+          91,
+        );
+        await api.removeMovement(movement);
+        expect(
+          (transport.mutations.last as movementv1.RemoveShippingMovementRequest)
+              .shippingListId
+              .toInt(),
+          20,
+        );
+      }
+    },
+  );
+
+  test(
     'shipping uploads photos, attaches real IDs, and reuses uploads on retry',
     () async {
       final transport = _ShippingTransport()..failFirstCreate = true;
@@ -165,6 +273,7 @@ ShippingLabel _draft(List<ShippingImageUpload> photos) => ShippingLabel(
 );
 
 class _ShippingTransport implements connect.Transport {
+  final mutations = <Object>[];
   var uploads = 0;
   var creates = 0;
   var failFirstCreate = false;
@@ -199,6 +308,27 @@ class _ShippingTransport implements connect.Transport {
     } else if (input is shippingv1.DeleteShippingListRequest) {
       deleted = input;
       response = shippingv1.DeleteShippingListResponse();
+    } else if (input is shippingv1.UpdateShippingListItemRequest) {
+      mutations.add(input);
+      response = shippingv1.UpdateShippingListItemResponse();
+    } else if (input is shippingv1.RemoveShippingListItemRequest) {
+      mutations.add(input);
+      response = shippingv1.RemoveShippingListItemResponse();
+    } else if (input is movementv1.UpdateShippingMovementInfoRequest) {
+      mutations.add(input);
+      response = movementv1.UpdateShippingMovementInfoResponse();
+    } else if (input is movementv1.UpdateShippingMovementItemRequest) {
+      mutations.add(input);
+      response = movementv1.UpdateShippingMovementItemResponse();
+    } else if (input is movementv1.RemoveShippingMovementRequest) {
+      mutations.add(input);
+      response = movementv1.RemoveShippingMovementResponse();
+    } else if (input is movementv1.RemoveShippingMovementItemRequest) {
+      mutations.add(input);
+      response = movementv1.RemoveShippingMovementItemResponse();
+    } else if (input is movementv1.RemoveShippingMovementItemImageRequest) {
+      mutations.add(input);
+      response = movementv1.RemoveShippingMovementItemImageResponse();
     } else if (input is movementv1.ListShippingMovementVesselsRequest) {
       response = movementv1.ListShippingMovementVesselsResponse(
         vessels: [

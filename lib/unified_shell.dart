@@ -13,6 +13,7 @@ import 'control/desktop/control_infrastructure_page.dart';
 import 'control/desktop/control_organization_page.dart';
 import 'control/desktop/control_vessels_page.dart';
 import 'operations/desktop/cargo_page.dart';
+import 'operations/desktop/cargo_request_history_page.dart';
 import 'operations/desktop/dashboard_page.dart';
 import 'operations/desktop/incident_page.dart';
 import 'operations/desktop/notifications_page.dart';
@@ -49,6 +50,7 @@ enum HarbourSection {
   cargoRecords,
   cargoContainers,
   cargoTracking,
+  cargoRequestHistory,
   companies,
   account,
   users,
@@ -82,6 +84,7 @@ extension HarbourSectionUi on HarbourSection {
     HarbourSection.cargoRecords => 'Cargo Records',
     HarbourSection.cargoContainers => 'Containers',
     HarbourSection.cargoTracking => 'Cargo Tracking',
+    HarbourSection.cargoRequestHistory => 'Request History',
     HarbourSection.companies => 'Companies',
     HarbourSection.account => 'My Account',
     HarbourSection.users => 'Users',
@@ -125,6 +128,8 @@ extension HarbourSectionUi on HarbourSection {
       'Manage containers and their linked cargo records',
     HarbourSection.cargoTracking =>
       'Track current cargo status and movement history',
+    HarbourSection.cargoRequestHistory =>
+      'Review previous shipping requests and cargo operations',
     HarbourSection.companies =>
       'Manage tenant accounts and registered company profiles',
     HarbourSection.account => 'View and update your personal account',
@@ -158,6 +163,7 @@ extension HarbourSectionUi on HarbourSection {
     HarbourSection.cargoRecords => Icons.inventory_2_outlined,
     HarbourSection.cargoContainers => Icons.view_in_ar_outlined,
     HarbourSection.cargoTracking => Icons.route_outlined,
+    HarbourSection.cargoRequestHistory => Icons.history_outlined,
     HarbourSection.companies => Icons.apartment_rounded,
     HarbourSection.account => Icons.person_outline_rounded,
     HarbourSection.users => Icons.manage_accounts_outlined,
@@ -321,6 +327,7 @@ class _UnifiedHarbourShellState extends State<UnifiedHarbourShell> {
       HarbourSection.cargoRecords,
       HarbourSection.cargoContainers,
       HarbourSection.cargoTracking,
+      HarbourSection.cargoRequestHistory,
       HarbourSection.shippingLabels,
     }.contains(value)) {
       unawaited(_loadCargos(silent: true));
@@ -955,15 +962,9 @@ class _UnifiedHarbourShellState extends State<UnifiedHarbourShell> {
       setState(() => _cargos = [value, ..._cargos]);
       return;
     }
-    try {
-      final createdID = await api.cargo.createCargo(value);
-      await _loadCargos();
-      if (mounted) _showMessage('Cargo CGO-$createdID registered.');
-    } catch (error) {
-      if (mounted) {
-        _showMessage(HarbourApiException.from(error).message, error: true);
-      }
-    }
+    final createdID = await api.cargo.createCargo(value);
+    await _loadCargos();
+    if (mounted) _showMessage('Cargo CGO-$createdID registered.');
   }
 
   Future<void> _updateCargo(Cargo value) async {
@@ -975,15 +976,9 @@ class _UnifiedHarbourShellState extends State<UnifiedHarbourShell> {
       }
       return;
     }
-    try {
-      await api.cargo.updateCargo(value);
-      await _loadCargos();
-      if (mounted) _showMessage('Cargo CGO-${value.id} updated.');
-    } catch (error) {
-      if (mounted) {
-        _showMessage(HarbourApiException.from(error).message, error: true);
-      }
-    }
+    await api.cargo.updateCargo(value);
+    await _loadCargos();
+    if (mounted) _showMessage('Cargo CGO-${value.id} updated.');
   }
 
   Future<CargoDetailsSnapshot> _getCargoDetails(int cargoID) {
@@ -1009,20 +1004,14 @@ class _UnifiedHarbourShellState extends State<UnifiedHarbourShell> {
       });
       return;
     }
-    try {
-      if (index < 0) {
-        final createdID = await api.containers.createContainer(value);
-        await _loadCargos();
-        if (mounted) _showMessage('Container CTR-$createdID registered.');
-      } else {
-        await api.containers.updateContainer(value);
-        await _loadCargos();
-        if (mounted) _showMessage('Container CTR-${value.id} updated.');
-      }
-    } catch (error) {
-      if (mounted) {
-        _showMessage(HarbourApiException.from(error).message, error: true);
-      }
+    if (index < 0) {
+      final createdID = await api.containers.createContainer(value);
+      await _loadCargos();
+      if (mounted) _showMessage('Container CTR-$createdID registered.');
+    } else {
+      await api.containers.updateContainer(value);
+      await _loadCargos();
+      if (mounted) _showMessage('Container CTR-${value.id} updated.');
     }
   }
 
@@ -1189,6 +1178,8 @@ class _UnifiedHarbourShellState extends State<UnifiedHarbourShell> {
     onRefresh: _loadCargos,
     onGetCargoDetails: _getCargoDetails,
     onGetMovementDetails: _api?.shipping.getShippingMovement,
+    movementGateway: _api?.shipping,
+    onMovementChanged: () => _loadCargos(silent: true),
     onViewShippingFile: _api?.shipping.viewFile,
     onCreateCargo: _createCargo,
     onUpdateCargo: _updateCargo,
@@ -1419,12 +1410,31 @@ class _UnifiedHarbourShellState extends State<UnifiedHarbourShell> {
       onCreateShippingLabel: _createShippingLabel,
       onGetShippingFormOptions: _api?.shipping.getShippingListFormOptions,
       onGetShippingLabel: _api?.shipping.getShippingLabel,
+      onUpdateShippingItem: _api == null
+          ? null
+          : (id, {cargoId, remarks, photos = const []}) async {
+              await _api!.shipping.updateShippingItem(
+                id,
+                cargoId: cargoId,
+                remarks: remarks,
+                photos: photos,
+              );
+              await _loadCargos(silent: true);
+            },
+      onRemoveShippingItem: _api == null
+          ? null
+          : (id) async {
+              await _api!.shipping.removeShippingItem(id);
+              await _loadCargos(silent: true);
+            },
       onEditShippingLabel: _api == null ? null : _editShippingLabel,
       onDeleteShippingLabel: _api == null ? null : _deleteShippingLabel,
       onRemoveShippingLabelPhoto: _api == null
           ? null
           : _removeShippingLabelPhoto,
       onGetMovementDetails: _api?.shipping.getShippingMovement,
+      movementGateway: _api?.shipping,
+      onMovementChanged: () => _loadCargos(silent: true),
       onViewShippingFile: _api?.shipping.viewFile,
       availableViews: const [CargoView.shippingLabels, CargoView.movements],
       initialView: CargoView.shippingLabels,
@@ -1444,6 +1454,16 @@ class _UnifiedHarbourShellState extends State<UnifiedHarbourShell> {
       errorMessage: _vesselError,
     ),
     HarbourSection.shipLog => ControlShipLogPage(vessels: _vessels),
+    HarbourSection.cargoRequestHistory => CargoRequestHistoryPage(
+      labels: _shippingLabels,
+      movements: _movements,
+      loading: _cargoLoading,
+      errorMessage: _cargoError,
+      onRefresh: _loadCargos,
+      loadLabel: _api?.shipping.getShippingLabel,
+      loadMovement: _api?.shipping.getShippingMovement,
+      viewFile: _api?.shipping.viewFile,
+    ),
     HarbourSection.cargo => _cargoPage(
       pageKey: 'cargo-overview-page',
       initialView: CargoView.overview,
@@ -1512,6 +1532,8 @@ class _UnifiedHarbourShellState extends State<UnifiedHarbourShell> {
           onCreateMovement: _recordCargoMovement,
           onListMovementVessels: _api?.shipping.listMovementVessels,
           onGetMovementDetails: _api?.shipping.getShippingMovement,
+          movementGateway: _api?.shipping,
+          onMovementChanged: () => _loadCargos(silent: true),
           onViewMovementFile: _api?.shipping.viewFile,
           onGetCargoDetails: _api == null ? null : _getCargoDetails,
           onLogout: onLogout,
@@ -1628,7 +1650,7 @@ class _ActivitiesTaskCalendarState extends State<_ActivitiesTaskCalendar> {
                     ),
                     const SizedBox(height: 3),
                     Text(
-                      '${widget.tasks.length} operational tasks · select a task to open the full task workspace',
+                      '${widget.tasks.length} operational tasks Â· select a task to open the full task workspace',
                       style: const TextStyle(
                         color: Color(0xFF74848F),
                         fontSize: 11,
@@ -1790,7 +1812,7 @@ class _NavigationOverviewPage extends StatelessWidget {
                                       ),
                                       const SizedBox(height: 3),
                                       Text(
-                                        '${link.value} · ${link.helper}',
+                                        '${link.value} Â· ${link.helper}',
                                         style: const TextStyle(
                                           color: Color(0xFF74848F),
                                           fontSize: 10,
@@ -1870,6 +1892,7 @@ class _HarbourNavigationState extends State<_HarbourNavigation> {
       HarbourSection.cargoRecords,
       HarbourSection.cargoContainers,
       HarbourSection.cargoTracking,
+      HarbourSection.cargoRequestHistory,
     }.contains(widget.selected)) {
       _cargoExpanded = true;
     } else if ({
@@ -1968,9 +1991,9 @@ class _HarbourNavigationState extends State<_HarbourNavigation> {
                     _item(HarbourSection.cargoRecords, nested: true),
                     _item(HarbourSection.cargoContainers, nested: true),
                     _item(HarbourSection.cargoTracking, nested: true),
+                    _item(HarbourSection.cargoRequestHistory, nested: true),
                   ],
                   _item(HarbourSection.companies),
-                  _item(HarbourSection.account),
                   _NavigationCategoryLabel(
                     label: 'USERS',
                     icon: Icons.manage_accounts_outlined,
@@ -2413,7 +2436,7 @@ class _PageHeader extends StatelessWidget {
               ),
               SizedBox(width: 6),
               Text(
-                'Port Klang · PKG',
+                'Port Klang Â· PKG',
                 style: TextStyle(fontWeight: FontWeight.w600, fontSize: 12),
               ),
             ],

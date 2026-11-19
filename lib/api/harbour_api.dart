@@ -1,3 +1,7 @@
+import '../gen/harbour/shipping/common/v1/update_shipping_item.pb.dart'
+    as shippingedit;
+import '../gen/harbour/shipping/movement/v1/update_shipping_movement_info.pb.dart'
+    as movementedit;
 import 'dart:convert';
 import 'dart:typed_data';
 
@@ -162,6 +166,31 @@ abstract interface class ContainerGateway {
 }
 
 abstract interface class ShippingGateway {
+  Future<void> updateShippingItem(
+    int itemId, {
+    int? cargoId,
+    String? remarks,
+    List<ShippingImageUpload> photos = const [],
+  });
+  Future<void> removeShippingItem(int itemId);
+
+  Future<void> updateMovement(
+    CargoMovement movement,
+    int vesselId,
+    String remarks,
+  );
+  Future<void> removeMovement(CargoMovement movement);
+  Future<void> updateMovementItem(
+    CargoMovement movement,
+    ShippingListItem item,
+  );
+  Future<void> removeMovementItem(CargoMovement movement, int itemId);
+  Future<void> removeMovementPhoto(
+    CargoMovement movement,
+    int itemId,
+    int fileId,
+  );
+
   Future<ShippingFormOptions> getShippingListFormOptions();
   Future<List<ShippingLabel>> listShippingLabels();
   Future<ShippingLabel> getShippingLabel(int labelId);
@@ -1039,6 +1068,141 @@ final class ConnectContainerGateway implements ContainerGateway {
 }
 
 final class ConnectShippingGateway implements ShippingGateway {
+  @override
+  Future<void> updateShippingItem(
+    int itemId, {
+    int? cargoId,
+    String? remarks,
+    List<ShippingImageUpload> photos = const [],
+  }) async {
+    try {
+      final attachments = await _uploadItemPhotos(
+        ShippingListItem(
+          id: itemId,
+          cargoId: cargoId ?? 0,
+          cargoName: '',
+          pendingImages: photos,
+        ),
+      );
+      await _listClient.updateShippingListItem(
+        shippinglistservicev1.UpdateShippingListItemRequest(
+          id: fixnum.Int64(itemId),
+          item: shippingedit.UpdateShippingItem(
+            cargoId: cargoId == null ? null : fixnum.Int64(cargoId),
+            remarks: remarks,
+            images: attachments,
+          ),
+        ),
+      );
+    } catch (error) {
+      throw HarbourApiException.from(error);
+    }
+  }
+
+  @override
+  Future<void> removeShippingItem(int itemId) async {
+    try {
+      await _listClient.removeShippingListItem(
+        shippinglistservicev1.RemoveShippingListItemRequest(
+          id: fixnum.Int64(itemId),
+        ),
+      );
+    } catch (error) {
+      throw HarbourApiException.from(error);
+    }
+  }
+
+  @override
+  Future<void> updateMovement(
+    CargoMovement movement,
+    int vesselId,
+    String remarks,
+  ) async {
+    try {
+      await _movementClient.updateShippingMovementInfo(
+        shippingmovementservicev1.UpdateShippingMovementInfoRequest(
+          movementType: _cargoMovementTypeToProto(movement.type),
+          shippingListId: fixnum.Int64(movement.shippingLabelId),
+          info: movementedit.UpdateShippingMovementInfo(
+            vesselId: fixnum.Int64(vesselId),
+            remarks: remarks,
+          ),
+        ),
+      );
+    } catch (error) {
+      throw HarbourApiException.from(error);
+    }
+  }
+
+  @override
+  Future<void> removeMovement(CargoMovement movement) async {
+    try {
+      await _movementClient.removeShippingMovement(
+        shippingmovementservicev1.RemoveShippingMovementRequest(
+          movementType: _cargoMovementTypeToProto(movement.type),
+          shippingListId: fixnum.Int64(movement.shippingLabelId),
+        ),
+      );
+    } catch (error) {
+      throw HarbourApiException.from(error);
+    }
+  }
+
+  @override
+  Future<void> updateMovementItem(
+    CargoMovement movement,
+    ShippingListItem item,
+  ) async {
+    try {
+      await _movementClient.updateShippingMovementItem(
+        shippingmovementservicev1.UpdateShippingMovementItemRequest(
+          movementType: _cargoMovementTypeToProto(movement.type),
+          id: fixnum.Int64(item.id),
+          item: shippingedit.UpdateShippingItem(
+            cargoId: fixnum.Int64(item.cargoId),
+            remarks: item.remarks,
+            images: await _uploadItemPhotos(item),
+          ),
+        ),
+      );
+    } catch (error) {
+      throw HarbourApiException.from(error);
+    }
+  }
+
+  @override
+  Future<void> removeMovementItem(CargoMovement movement, int itemId) async {
+    try {
+      await _movementClient.removeShippingMovementItem(
+        shippingmovementservicev1.RemoveShippingMovementItemRequest(
+          movementType: _cargoMovementTypeToProto(movement.type),
+          id: fixnum.Int64(itemId),
+        ),
+      );
+    } catch (error) {
+      throw HarbourApiException.from(error);
+    }
+  }
+
+  @override
+  Future<void> removeMovementPhoto(
+    CargoMovement movement,
+    int itemId,
+    int fileId,
+  ) async {
+    try {
+      await _movementClient.removeShippingMovementItemImage(
+        shippingmovementservicev1.RemoveShippingMovementItemImageRequest(
+          movementType: _cargoMovementTypeToProto(movement.type),
+          itemId: fixnum.Int64(itemId),
+          fileId: fixnum.Int64(fileId),
+        ),
+      );
+    } catch (error) {
+      throw HarbourApiException.from(error);
+    }
+  }
+
   ConnectShippingGateway(
     this._listClient,
     this._movementClient,

@@ -236,6 +236,38 @@ class _AuthenticatorOnlyHarbourGateway extends _FakeHarbourGateway {
 
 class _FakeShippingGateway implements ShippingGateway {
   @override
+  Future<void> updateShippingItem(
+    int itemId, {
+    int? cargoId,
+    String? remarks,
+    List<ShippingImageUpload> photos = const [],
+  }) async {}
+  @override
+  Future<void> removeShippingItem(int itemId) async {}
+
+  @override
+  Future<void> updateMovement(
+    CargoMovement movement,
+    int vesselId,
+    String remarks,
+  ) async {}
+  @override
+  Future<void> removeMovement(CargoMovement movement) async {}
+  @override
+  Future<void> updateMovementItem(
+    CargoMovement movement,
+    ShippingListItem item,
+  ) async {}
+  @override
+  Future<void> removeMovementItem(CargoMovement movement, int itemId) async {}
+  @override
+  Future<void> removeMovementPhoto(
+    CargoMovement movement,
+    int itemId,
+    int fileId,
+  ) async {}
+
+  @override
   Future<void> updateShippingLabel(int labelId, ShippingLabelEdit edit) async {}
 
   @override
