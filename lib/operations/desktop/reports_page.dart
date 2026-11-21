@@ -1,7 +1,13 @@
+import '../report_pdf.dart';
 import 'package:flutter/material.dart';
-
-import '../models.dart';
+import 'package:protobuf/well_known_types/google/protobuf/timestamp.pb.dart'
+    as pb;
+import '../../api/harbour_api.dart';
+import '../../gen/harbour/report/v1/service.pb.dart' as report;
+import '../../gen/harbour/report/v1/operational_report.pb.dart' as report;
+import '../../gen/harbour/types/v1/pagination.pb.dart' as pb;
 import 'common.dart';
+import '../models.dart' show formatDateTime;
 
 enum OperationalReportType { dailySummary, activityDetail }
 
@@ -10,128 +16,564 @@ extension OperationalReportTypeUi on OperationalReportType {
     OperationalReportType.dailySummary => 'Daily Operational Summary',
     OperationalReportType.activityDetail => 'Daily Operational Activity Detail',
   };
-
   String get title => '$label Report';
 }
 
 class ReportsPage extends StatefulWidget {
-  const ReportsPage({
-    super.key,
-    required this.incidents,
-    required this.tasks,
-    required this.cargos,
-    required this.movements,
-  });
-
-  final List<Incident> incidents;
-  final List<PortTask> tasks;
-  final List<Cargo> cargos;
-  final List<CargoMovement> movements;
-
+  const ReportsPage({super.key, this.gateway, this.savePdf = saveReportPdf});
+  final ReportGateway? gateway;
+  final ReportPdfSaver savePdf;
   @override
   State<ReportsPage> createState() => _ReportsPageState();
 }
 
 class _ReportsPageState extends State<ReportsPage> {
   OperationalReportType _type = OperationalReportType.dailySummary;
-  DateTime _startDate = DateTime(2026, 11, 1);
-  DateTime _endDate = DateTime(2026, 11, 3);
-  DateTime _generatedAt = DateTime.now();
+  late DateTime _startDate;
+  late DateTime _endDate;
+  report.OperationalRecordType? _recordType;
+  report.OperationalReport? _summary;
+  report.ListOperationalRecordsResponse? _details;
+  bool _loading = false;
+  bool _downloadingPdf = false;
+  String? _pdfError;
+  String? _error;
+  int _generation = 0;
+  int _requestedPage = 1;
 
-  DateTime get _inclusiveEnd =>
-      DateTime(_endDate.year, _endDate.month, _endDate.day, 23, 59, 59);
-
-  bool _inPeriod(DateTime value) =>
-      !value.isBefore(_startDate) && !value.isAfter(_inclusiveEnd);
-
-  List<Incident> get _incidents =>
-      widget.incidents.where((item) => _inPeriod(item.createdAt)).toList();
-
-  List<PortTask> get _tasks =>
-      widget.tasks.where((item) => _inPeriod(item.createdAt)).toList();
-
-  List<CargoMovement> get _movements =>
-      widget.movements.where((item) => _inPeriod(item.createdAt)).toList();
-
-  Set<int> get _cargoIds => _movements
-      .expand((movement) => movement.items)
-      .map((item) => item.cargoId)
-      .toSet();
-
-  Future<void> _pickStartDate() async {
-    final value = await showDatePicker(
-      context: context,
-      initialDate: _startDate,
-      firstDate: DateTime(2020),
-      lastDate: DateTime(2035),
-    );
-    if (value == null) return;
-    setState(() {
-      _startDate = value;
-      if (_endDate.isBefore(value)) _endDate = value;
-    });
-  }
-
-  Future<void> _pickEndDate() async {
-    final value = await showDatePicker(
-      context: context,
-      initialDate: _endDate,
-      firstDate: _startDate,
-      lastDate: DateTime(2035),
-    );
-    if (value != null) setState(() => _endDate = value);
-  }
-
-  void _generate() {
-    setState(() => _generatedAt = DateTime.now());
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text('${_type.label} report generated from local mock data.'),
-      ),
-    );
+  @override
+  void initState() {
+    super.initState();
+    final now = DateTime.now();
+    _startDate = DateTime(now.year, now.month, 1);
+    _endDate = DateTime(now.year, now.month, now.day);
   }
 
   @override
-  Widget build(BuildContext context) => SingleChildScrollView(
-    padding: const EdgeInsets.all(24),
-    child: Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        _ReportControls(
-          type: _type,
-          startDate: _startDate,
-          endDate: _endDate,
-          onTypeChanged: (value) => setState(() => _type = value),
-          onPickStart: _pickStartDate,
-          onPickEnd: _pickEndDate,
-          onGenerate: _generate,
-        ),
-        const SizedBox(height: 18),
-        _ReportHeader(
-          title: _type.title,
-          startDate: _startDate,
-          endDate: _endDate,
-          generatedAt: _generatedAt,
-        ),
-        const SizedBox(height: 14),
-        if (_type == OperationalReportType.dailySummary)
-          _SummaryReport(
-            incidents: _incidents,
-            tasks: _tasks,
-            movements: _movements,
-            cargoCount: _cargoIds.length,
-          )
-        else
-          _DetailReport(
-            incidents: _incidents,
-            tasks: _tasks,
-            movements: _movements,
+  void didUpdateWidget(covariant ReportsPage oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.gateway != widget.gateway) _invalidate();
+  }
+
+  void _invalidate() {
+    _generation++;
+    _loading = false;
+    _summary = null;
+    _details = null;
+    _error = null;
+    _pdfError = null;
+    _requestedPage = 1;
+  }
+
+  Future<void> _pickDate(bool start) async {
+    final value = await showDatePicker(
+      context: context,
+      initialDate: start ? _startDate : _endDate,
+      firstDate: start ? DateTime(2020) : _startDate,
+      lastDate: DateTime(DateTime.now().year + 5, 12, 31),
+    );
+    if (value == null || !mounted) return;
+    setState(() {
+      _invalidate();
+      if (start) {
+        _startDate = value;
+        if (_endDate.isBefore(value)) _endDate = value;
+      } else {
+        _endDate = value;
+      }
+    });
+  }
+
+  Future<void> _generate({int page = 1}) async {
+    final gateway = widget.gateway;
+    if (gateway == null || _loading || _downloadingPdf) return;
+    final generation = ++_generation;
+    final rangeStart = pb.Timestamp.fromDateTime(_startDate.toUtc());
+    // Calendar arithmetic preserves the inclusive end date across DST changes.
+    final rangeEnd = pb.Timestamp.fromDateTime(
+      DateTime(_endDate.year, _endDate.month, _endDate.day + 1).toUtc(),
+    );
+    setState(() {
+      _loading = true;
+      _pdfError = null;
+      _error = null;
+      _summary = null;
+      _details = null;
+      _requestedPage = page;
+    });
+    try {
+      if (_type == OperationalReportType.dailySummary) {
+        final response = await gateway.generateOperationalReport(
+          report.GenerateOperationalReportRequest(
+            rangeStart: rangeStart,
+            rangeEnd: rangeEnd,
           ),
-        const SizedBox(height: 12),
-        const _SchemaNotice(),
-      ],
-    ),
+        );
+        if (!mounted || generation != _generation) return;
+        if (!response.hasReport()) {
+          throw const HarbourApiException(
+            'The server returned an incomplete report. Please retry.',
+          );
+        }
+        setState(() => _summary = response.report);
+      } else {
+        final response = await gateway.listOperationalRecords(
+          report.ListOperationalRecordsRequest(
+            rangeStart: rangeStart,
+            rangeEnd: rangeEnd,
+            recordType: _recordType == null ? [] : [_recordType!],
+            pagination: pb.PaginationRequest(page: page, pageSize: 20),
+          ),
+        );
+        if (!mounted || generation != _generation) return;
+        setState(() => _details = response);
+      }
+    } catch (error) {
+      if (!mounted || generation != _generation) return;
+      setState(() => _error = HarbourApiException.from(error).message);
+    } finally {
+      if (mounted && generation == _generation) {
+        setState(() => _loading = false);
+      }
+    }
+  }
+
+  Future<void> _downloadPdf() async {
+    final gateway = widget.gateway;
+    if (gateway == null ||
+        _loading ||
+        _downloadingPdf ||
+        (_summary == null && _details == null)) {
+      return;
+    }
+    final generation = _generation;
+    final start = _startDate, end = _endDate;
+    final summary = _summary;
+    setState(() {
+      _downloadingPdf = true;
+      _pdfError = null;
+    });
+    try {
+      final records = summary != null
+          ? <report.OperationalRecord>[]
+          : await loadReportPdfRecords(
+              gateway,
+              report.ListOperationalRecordsRequest(
+                rangeStart: pb.Timestamp.fromDateTime(start.toUtc()),
+                rangeEnd: pb.Timestamp.fromDateTime(
+                  DateTime(end.year, end.month, end.day + 1).toUtc(),
+                ),
+                recordType: _recordType == null ? [] : [_recordType!],
+              ),
+            );
+      if (!mounted || generation != _generation) return;
+      final bytes = await buildReportPdf(
+        start: start,
+        end: end,
+        generatedAt:
+            summary?.generatedAt.toDateTime().toLocal() ?? DateTime.now(),
+        summary: summary,
+        records: records,
+        category: _recordType == null
+            ? 'All categories'
+            : _statusLabel(_recordType!.name, 'OPERATIONAL_RECORD_TYPE_'),
+      );
+      if (!mounted || generation != _generation) return;
+      final saved = await widget.savePdf(
+        bytes,
+        reportPdfFilename(detail: summary == null, start: start, end: end),
+      );
+      if (saved && mounted && generation == _generation) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(const SnackBar(content: Text('PDF saved.')));
+      }
+    } catch (error) {
+      if (mounted && generation == _generation) {
+        setState(
+          () => _pdfError =
+              'Could not download PDF: ${error is HarbourApiException ? error.message : error}',
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _downloadingPdf = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final generated = _summary?.generatedAt ?? _details?.generatedAt;
+    final pagination = _details?.pagination;
+    return AbsorbPointer(
+      absorbing: _downloadingPdf,
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.all(24),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            _ReportControls(
+              type: _type,
+              startDate: _startDate,
+              endDate: _endDate,
+              loading: _loading || widget.gateway == null,
+              onTypeChanged: (value) => setState(() {
+                _invalidate();
+                _type = value;
+              }),
+              onPickStart: () => _pickDate(true),
+              onPickEnd: () => _pickDate(false),
+              onGenerate: () => _generate(),
+            ),
+            if (_type == OperationalReportType.activityDetail) ...[
+              const SizedBox(height: 12),
+              SizedBox(
+                width: 280,
+                child: DropdownButtonFormField<report.OperationalRecordType>(
+                  key: ValueKey(_recordType),
+                  initialValue:
+                      _recordType ??
+                      report
+                          .OperationalRecordType
+                          .OPERATIONAL_RECORD_TYPE_UNSPECIFIED,
+                  decoration: const InputDecoration(
+                    labelText: 'Record category',
+                  ),
+                  items: [
+                    const DropdownMenuItem(
+                      value: report
+                          .OperationalRecordType
+                          .OPERATIONAL_RECORD_TYPE_UNSPECIFIED,
+                      child: Text('All categories'),
+                    ),
+                    const DropdownMenuItem(
+                      value: report
+                          .OperationalRecordType
+                          .OPERATIONAL_RECORD_TYPE_CARGO_MOVEMENT,
+                      child: Text('Cargo movements'),
+                    ),
+                    const DropdownMenuItem(
+                      value: report
+                          .OperationalRecordType
+                          .OPERATIONAL_RECORD_TYPE_TASK,
+                      child: Text('Tasks'),
+                    ),
+                    const DropdownMenuItem(
+                      value: report
+                          .OperationalRecordType
+                          .OPERATIONAL_RECORD_TYPE_INCIDENT,
+                      child: Text('Incidents'),
+                    ),
+                  ],
+                  onChanged: (value) => setState(() {
+                    _invalidate();
+                    _recordType =
+                        value ==
+                            report
+                                .OperationalRecordType
+                                .OPERATIONAL_RECORD_TYPE_UNSPECIFIED
+                        ? null
+                        : value;
+                  }),
+                ),
+              ),
+            ],
+            const SizedBox(height: 18),
+            if (widget.gateway == null)
+              const Text('Sign in to load operational reports.')
+            else if (_loading)
+              const Center(child: CircularProgressIndicator())
+            else if (_error != null)
+              Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    _error!,
+                    style: TextStyle(
+                      color: Theme.of(context).colorScheme.error,
+                    ),
+                  ),
+                  TextButton.icon(
+                    onPressed: () => _generate(page: _requestedPage),
+                    icon: const Icon(Icons.refresh),
+                    label: const Text('Retry'),
+                  ),
+                ],
+              )
+            else if (generated == null)
+              const Text('Choose a period and select Generate report.')
+            else ...[
+              Align(
+                alignment: Alignment.centerRight,
+                child: FilledButton.icon(
+                  key: const ValueKey('download-report-pdf'),
+                  onPressed: _downloadingPdf ? null : _downloadPdf,
+                  icon: const Icon(Icons.picture_as_pdf_outlined),
+                  label: Text(
+                    _downloadingPdf ? 'Preparing PDF…' : 'Download PDF',
+                  ),
+                ),
+              ),
+              if (_pdfError != null)
+                Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 8),
+                  child: Text(
+                    _pdfError!,
+                    style: TextStyle(
+                      color: Theme.of(context).colorScheme.error,
+                    ),
+                  ),
+                ),
+              const SizedBox(height: 12),
+              _ReportHeader(
+                title: _type.title,
+                startDate: _startDate,
+                endDate: _endDate,
+                generatedAt: generated.toDateTime().toLocal(),
+              ),
+              const SizedBox(height: 12),
+              const Text(
+                'All ports in your organization. Records are selected by creation date; task and incident statuses reflect their latest updates.',
+                style: TextStyle(color: Color(0xFF758391), fontSize: 12),
+              ),
+              const SizedBox(height: 14),
+              if (_summary != null) _SummaryReport(data: _summary!),
+              if (_details != null) ...[
+                _DetailReport(records: _details!.results),
+                const SizedBox(height: 12),
+                Wrap(
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  spacing: 12,
+                  children: [
+                    Text(
+                      '${pagination!.totalCount} records · Page ${pagination.currentPage} of ${pagination.totalPage}',
+                    ),
+                    IconButton(
+                      tooltip: 'Previous page',
+                      onPressed: pagination.currentPage > 1
+                          ? () => _generate(page: pagination.currentPage - 1)
+                          : null,
+                      icon: const Icon(Icons.chevron_left),
+                    ),
+                    IconButton(
+                      tooltip: 'Next page',
+                      onPressed: pagination.currentPage < pagination.totalPage
+                          ? () => _generate(page: pagination.currentPage + 1)
+                          : null,
+                      icon: const Icon(Icons.chevron_right),
+                    ),
+                  ],
+                ),
+              ],
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _SummaryReport extends StatelessWidget {
+  const _SummaryReport({required this.data});
+  final report.OperationalReport data;
+
+  @override
+  Widget build(BuildContext context) => Column(
+    children: [
+      LayoutBuilder(
+        builder: (context, constraints) {
+          final columns = constraints.maxWidth >= 980
+              ? 4
+              : constraints.maxWidth >= 480
+              ? 2
+              : 1;
+          final width = (constraints.maxWidth - (columns - 1) * 12) / columns;
+          return Wrap(
+            spacing: 12,
+            runSpacing: 12,
+            children: [
+              _ReportMetric(
+                width: width,
+                label: 'Cargo involved',
+                value: '${data.cargoCount}',
+                icon: Icons.inventory_2_outlined,
+                color: const Color(0xFF397BC5),
+              ),
+              _ReportMetric(
+                width: width,
+                label: 'Total tasks',
+                value: '${data.taskCount}',
+                icon: Icons.task_alt_outlined,
+                color: const Color(0xFF0B8D83),
+              ),
+              _ReportMetric(
+                width: width,
+                label: 'Total incidents',
+                value: '${data.incidentCount}',
+                icon: Icons.warning_amber_rounded,
+                color: const Color(0xFFF09A36),
+              ),
+              _ReportMetric(
+                width: width,
+                label: 'Cargo movements',
+                value: '${data.movementCount}',
+                icon: Icons.directions_boat_outlined,
+                color: const Color(0xFFAA5B8D),
+              ),
+            ],
+          );
+        },
+      ),
+      const SizedBox(height: 14),
+      _StatusSummary(
+        title: 'Cargo movement summary',
+        values: {
+          for (final item in data.movementTypeCounts)
+            _statusLabel(item.movementType.name, 'SHIPPING_MOVEMENT_TYPE_'):
+                item.count.toInt(),
+        },
+        colors: const [Color(0xFF397BC5), Color(0xFF0B8D83)],
+      ),
+      const SizedBox(height: 12),
+      _StatusSummary(
+        title: 'Task status summary',
+        values: {
+          for (final item in data.taskStatusCounts)
+            _statusLabel(item.status.name, 'TASK_STATUS_'): item.count.toInt(),
+        },
+        colors: const [
+          Color(0xFFF09A36),
+          Color(0xFF397BC5),
+          Color(0xFF0B8D83),
+          Color(0xFFAA5B8D),
+        ],
+      ),
+      const SizedBox(height: 12),
+      _StatusSummary(
+        title: 'Incident status summary',
+        values: {
+          for (final item in data.incidentStatusCounts)
+            _statusLabel(item.status.name, 'INCIDENT_STATUS_'): item.count
+                .toInt(),
+        },
+        colors: const [
+          Color(0xFFF09A36),
+          Color(0xFF397BC5),
+          Color(0xFF0B8D83),
+          Color(0xFFAA5B8D),
+          Color(0xFF758391),
+        ],
+      ),
+    ],
   );
+}
+
+class _DetailReport extends StatelessWidget {
+  const _DetailReport({required this.records});
+  final List<report.OperationalRecord> records;
+
+  @override
+  Widget build(BuildContext context) => SectionCard(
+    title: 'Operational activity records',
+    subtitle: 'Cargo movements, tasks and incidents in the selected period',
+    child: records.isEmpty
+        ? const Padding(
+            padding: EdgeInsets.all(24),
+            child: Text('No records in this period.'),
+          )
+        : SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            child: DataTable(
+              columns: const [
+                DataColumn(label: Text('CREATED AT')),
+                DataColumn(label: Text('REFERENCE')),
+                DataColumn(label: Text('DETAILS')),
+                DataColumn(label: Text('STATUS / OPERATION')),
+                DataColumn(label: Text('LOCATION / VESSEL')),
+                DataColumn(label: Text('PEOPLE')),
+                DataColumn(label: Text('PHOTOS')),
+              ],
+              rows: records.map((record) {
+                var reference = '',
+                    details = '',
+                    status = '',
+                    location = '',
+                    people = '—',
+                    evidence = '—';
+                if (record.hasCargoMovement()) {
+                  final summary = record.cargoMovement,
+                      movement = summary.shippingMovement;
+                  final loading = movement.movementType.value == 1;
+                  reference =
+                      '${loading ? 'ONL' : 'UNL'}-${movement.id}\nSHP-${movement.shippingLabelId}';
+                  details =
+                      '${summary.items.map((item) => 'CGO-${item.id} · ${item.name}').join('\n')}\n${movement.remarks}'
+                          .trim();
+                  status = _statusLabel(
+                    movement.movementType.name,
+                    'SHIPPING_MOVEMENT_TYPE_',
+                  );
+                  location = movement.vessel.name;
+                  evidence = '${summary.evidenceCount}';
+                } else if (record.hasTask()) {
+                  final summary = record.task, task = summary.info;
+                  reference = 'TSK-${task.id}';
+                  details =
+                      '${task.name}\n${task.description}\nDue: ${formatDateTime(task.endAt.toDateTime().toLocal())}';
+                  status = _statusLabel(
+                    summary.latestStatus.name,
+                    'TASK_STATUS_',
+                  );
+                  location = task.port.name;
+                  people =
+                      'Assigned: ${task.assignedUser.username}\nCreated: ${task.createdBy.username}';
+                } else if (record.hasIncident()) {
+                  final summary = record.incident, incident = summary.info;
+                  reference = 'INC-${incident.id}';
+                  details = incident.description;
+                  status = _statusLabel(
+                    summary.latestStatus.name,
+                    'INCIDENT_STATUS_',
+                  );
+                  location = [
+                    incident.port.name,
+                    if (incident.hasBerth()) incident.berth.name,
+                    if (incident.hasWharf()) incident.wharf.name,
+                    if (incident.hasTerminal()) incident.terminal.name,
+                  ].join(' · ');
+                  people = incident.createdBy.username;
+                  evidence = '${summary.evidenceCount}';
+                }
+                return DataRow(
+                  cells: [
+                    DataCell(
+                      Text(
+                        formatDateTime(
+                          record.occurredAt.toDateTime().toLocal(),
+                        ),
+                      ),
+                    ),
+                    DataCell(Text(reference)),
+                    DataCell(SizedBox(width: 300, child: Text(details))),
+                    DataCell(Text(status)),
+                    DataCell(Text(location)),
+                    DataCell(Text(people)),
+                    DataCell(Text(evidence)),
+                  ],
+                );
+              }).toList(),
+              dataRowMinHeight: 60,
+              dataRowMaxHeight: double.infinity,
+            ),
+          ),
+  );
+}
+
+String _statusLabel(String name, String prefix) {
+  final label = name
+      .replaceFirst(prefix, '')
+      .toLowerCase()
+      .replaceAll('_', ' ');
+  return label.isEmpty ? '—' : '${label[0].toUpperCase()}${label.substring(1)}';
 }
 
 class _ReportControls extends StatelessWidget {
@@ -143,6 +585,7 @@ class _ReportControls extends StatelessWidget {
     required this.onPickStart,
     required this.onPickEnd,
     required this.onGenerate,
+    required this.loading,
   });
 
   final OperationalReportType type;
@@ -152,6 +595,7 @@ class _ReportControls extends StatelessWidget {
   final VoidCallback onPickStart;
   final VoidCallback onPickEnd;
   final VoidCallback onGenerate;
+  final bool loading;
 
   @override
   Widget build(BuildContext context) => Card(
@@ -166,7 +610,7 @@ class _ReportControls extends StatelessWidget {
           ),
           const SizedBox(height: 4),
           const Text(
-            'Choose a preliminary report design and reporting period.',
+            'Choose a report type and reporting period.',
             style: TextStyle(color: Color(0xFF758391), fontSize: 11),
           ),
           const SizedBox(height: 16),
@@ -208,9 +652,9 @@ class _ReportControls extends StatelessWidget {
                 onPressed: onPickEnd,
               ),
               FilledButton.icon(
-                onPressed: onGenerate,
+                onPressed: loading ? null : onGenerate,
                 icon: const Icon(Icons.auto_graph_rounded),
-                label: const Text('Generate report'),
+                label: Text(loading ? 'Generating…' : 'Generate report'),
                 style: FilledButton.styleFrom(
                   padding: const EdgeInsets.symmetric(
                     horizontal: 18,
@@ -337,153 +781,6 @@ class _ReportHeader extends StatelessWidget {
   );
 }
 
-class _SummaryReport extends StatelessWidget {
-  const _SummaryReport({
-    required this.incidents,
-    required this.tasks,
-    required this.movements,
-    required this.cargoCount,
-  });
-
-  final List<Incident> incidents;
-  final List<PortTask> tasks;
-  final List<CargoMovement> movements;
-  final int cargoCount;
-
-  @override
-  Widget build(BuildContext context) {
-    final activities = buildActivities(incidents, tasks, movements);
-    return Column(
-      children: [
-        LayoutBuilder(
-          builder: (context, constraints) {
-            final columns = constraints.maxWidth >= 980 ? 4 : 2;
-            final width =
-                (constraints.maxWidth - ((columns - 1) * 12)) / columns;
-            return Wrap(
-              spacing: 12,
-              runSpacing: 12,
-              children: [
-                _ReportMetric(
-                  width: width,
-                  label: 'Cargo involved',
-                  value: '$cargoCount',
-                  icon: Icons.inventory_2_outlined,
-                  color: const Color(0xFF397BC5),
-                ),
-                _ReportMetric(
-                  width: width,
-                  label: 'Total tasks',
-                  value: '${tasks.length}',
-                  icon: Icons.task_alt_outlined,
-                  color: const Color(0xFF0B8D83),
-                ),
-                _ReportMetric(
-                  width: width,
-                  label: 'Total incidents',
-                  value: '${incidents.length}',
-                  icon: Icons.warning_amber_rounded,
-                  color: const Color(0xFFF09A36),
-                ),
-                _ReportMetric(
-                  width: width,
-                  label: 'Cargo movements',
-                  value: '${movements.length}',
-                  icon: Icons.directions_boat_outlined,
-                  color: const Color(0xFFAA5B8D),
-                ),
-              ],
-            );
-          },
-        ),
-        const SizedBox(height: 14),
-        LayoutBuilder(
-          builder: (context, constraints) {
-            final cards = [
-              _StatusSummary(
-                title: 'Cargo movement summary',
-                values: {
-                  for (final type in CargoMovementType.values)
-                    type.label: movements
-                        .where((item) => item.type == type)
-                        .length,
-                },
-                colors: CargoMovementType.values
-                    .map((item) => item.color)
-                    .toList(),
-              ),
-              _StatusSummary(
-                title: 'Task status summary',
-                values: {
-                  for (final status in TaskStatus.values)
-                    status.label: tasks
-                        .where((item) => item.currentStatus == status)
-                        .length,
-                },
-                colors: TaskStatus.values.map((item) => item.color).toList(),
-              ),
-              _StatusSummary(
-                title: 'Incident status summary',
-                values: {
-                  for (final status in IncidentStatus.values)
-                    status.label: incidents
-                        .where((item) => item.currentStatus == status)
-                        .length,
-                },
-                colors: IncidentStatus.values
-                    .map((item) => item.color)
-                    .toList(),
-              ),
-            ];
-            if (constraints.maxWidth < 900) {
-              return Column(
-                children: cards
-                    .map(
-                      (card) => Padding(
-                        padding: const EdgeInsets.only(bottom: 12),
-                        child: card,
-                      ),
-                    )
-                    .toList(),
-              );
-            }
-            return Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children:
-                  cards
-                      .expand(
-                        (card) => [
-                          Expanded(child: card),
-                          const SizedBox(width: 12),
-                        ],
-                      )
-                      .toList()
-                    ..removeLast(),
-            );
-          },
-        ),
-        const SizedBox(height: 14),
-        SectionCard(
-          title: 'Recent operational activities',
-          subtitle: 'Cargo movement, task and incident records in the period',
-          child: activities.isEmpty
-              ? const SizedBox(
-                  height: 130,
-                  child: EmptyState(
-                    icon: Icons.event_busy_outlined,
-                    title: 'No activity in this period',
-                    message: 'Choose another date range and generate again.',
-                  ),
-                )
-              : HorizontalTable(
-                  table: activityTable(activities.take(10).toList()),
-                ),
-        ),
-      ],
-    );
-  }
-}
-
 class _ReportMetric extends StatelessWidget {
   const _ReportMetric({
     required this.width,
@@ -584,7 +881,7 @@ class _StatusSummary extends StatelessWidget {
                 ),
                 const SizedBox(width: 9),
                 SizedBox(
-                  width: 18,
+                  width: 60,
                   child: Text(
                     '${item.value}',
                     textAlign: TextAlign.end,
@@ -602,233 +899,6 @@ class _StatusSummary extends StatelessWidget {
     );
   }
 }
-
-class _DetailReport extends StatelessWidget {
-  const _DetailReport({
-    required this.incidents,
-    required this.tasks,
-    required this.movements,
-  });
-
-  final List<Incident> incidents;
-  final List<PortTask> tasks;
-  final List<CargoMovement> movements;
-
-  @override
-  Widget build(BuildContext context) => Column(
-    children: [
-      SectionCard(
-        title: 'Cargo movement activities',
-        subtitle: 'Onloading and unloading labels created in the period',
-        child: HorizontalTable(
-          table: DataTable(
-            columns: const [
-              DataColumn(label: Text('DATE / TIME')),
-              DataColumn(label: Text('MOVEMENT')),
-              DataColumn(label: Text('VESSEL')),
-              DataColumn(label: Text('SHIPPING LABEL')),
-              DataColumn(label: Text('CARGO ITEMS')),
-              DataColumn(label: Text('REMARKS')),
-            ],
-            rows: movements
-                .map(
-                  (item) => DataRow(
-                    cells: [
-                      DataCell(Text(formatDateTime(item.createdAt))),
-                      DataCell(
-                        StatusChip(
-                          label: item.type.label,
-                          color: item.type.color,
-                        ),
-                      ),
-                      DataCell(Text(item.vesselName)),
-                      DataCell(Text('SHP-${item.shippingLabelId}')),
-                      DataCell(
-                        Text(
-                          item.items.map((cargo) => cargo.cargoName).join(', '),
-                        ),
-                      ),
-                      DataCell(Text(item.remarks ?? '—')),
-                    ],
-                  ),
-                )
-                .toList(),
-          ),
-        ),
-      ),
-      const SizedBox(height: 14),
-      SectionCard(
-        title: 'Task activities',
-        subtitle: 'Individual task records and current status',
-        child: HorizontalTable(
-          table: DataTable(
-            columns: const [
-              DataColumn(label: Text('CREATED AT')),
-              DataColumn(label: Text('TASK')),
-              DataColumn(label: Text('ASSIGNEE')),
-              DataColumn(label: Text('DUE')),
-              DataColumn(label: Text('CURRENT STATUS')),
-            ],
-            rows: tasks
-                .map(
-                  (item) => DataRow(
-                    cells: [
-                      DataCell(Text(formatDateTime(item.createdAt))),
-                      DataCell(Text('TSK-${item.id} · ${item.name}')),
-                      DataCell(Text(item.assigneeName)),
-                      DataCell(Text(formatDateTime(item.endAt))),
-                      DataCell(
-                        StatusChip(
-                          label: item.currentStatus.label,
-                          color: item.currentStatus.color,
-                        ),
-                      ),
-                    ],
-                  ),
-                )
-                .toList(),
-          ),
-        ),
-      ),
-      const SizedBox(height: 14),
-      SectionCard(
-        title: 'Incident activities',
-        subtitle: 'Individual incident records and current status',
-        child: HorizontalTable(
-          table: DataTable(
-            columns: const [
-              DataColumn(label: Text('REPORTED AT')),
-              DataColumn(label: Text('INCIDENT')),
-              DataColumn(label: Text('LOCATION')),
-              DataColumn(label: Text('REPORTED BY')),
-              DataColumn(label: Text('CURRENT STATUS')),
-            ],
-            rows: incidents
-                .map(
-                  (item) => DataRow(
-                    cells: [
-                      DataCell(Text(formatDateTime(item.createdAt))),
-                      DataCell(
-                        SizedBox(
-                          width: 260,
-                          child: Text('INC-${item.id} · ${item.description}'),
-                        ),
-                      ),
-                      DataCell(Text(item.location)),
-                      DataCell(Text(item.createdByName)),
-                      DataCell(
-                        StatusChip(
-                          label: item.currentStatus.label,
-                          color: item.currentStatus.color,
-                        ),
-                      ),
-                    ],
-                  ),
-                )
-                .toList(),
-          ),
-        ),
-      ),
-    ],
-  );
-}
-
-class _SchemaNotice extends StatelessWidget {
-  const _SchemaNotice();
-
-  @override
-  Widget build(BuildContext context) => Container(
-    width: double.infinity,
-    padding: const EdgeInsets.all(13),
-    decoration: BoxDecoration(
-      color: const Color(0xFFFFF8E9),
-      borderRadius: BorderRadius.circular(10),
-      border: Border.all(color: const Color(0xFFF0DEB4)),
-    ),
-    child: const Text(
-      'Mock report preview only. Cargo period totals are derived from onloading/unloading records because cargos has no created_at field. PDF/CSV export and backend persistence are not connected.',
-      style: TextStyle(color: Color(0xFF735B2C), fontSize: 11),
-    ),
-  );
-}
-
-class OperationalActivity {
-  const OperationalActivity({
-    required this.time,
-    required this.activity,
-    required this.reference,
-    required this.category,
-    required this.performedBy,
-  });
-
-  final DateTime time;
-  final String activity;
-  final String reference;
-  final String category;
-  final String performedBy;
-}
-
-List<OperationalActivity> buildActivities(
-  List<Incident> incidents,
-  List<PortTask> tasks,
-  List<CargoMovement> movements,
-) {
-  final result = <OperationalActivity>[
-    ...incidents.map(
-      (item) => OperationalActivity(
-        time: item.createdAt,
-        activity: 'Incident reported at ${item.location}',
-        reference: 'INC-${item.id}',
-        category: 'Incident',
-        performedBy: item.createdByName,
-      ),
-    ),
-    ...tasks.map(
-      (item) => OperationalActivity(
-        time: item.createdAt,
-        activity: 'Task created: ${item.name}',
-        reference: 'TSK-${item.id}',
-        category: 'Task',
-        performedBy: item.createdByName,
-      ),
-    ),
-    ...movements.map(
-      (item) => OperationalActivity(
-        time: item.createdAt,
-        activity: '${item.type.label} record for ${item.vesselName}',
-        reference:
-            '${item.type == CargoMovementType.onloading ? 'ONL' : 'UNL'}-${item.id}',
-        category: 'Cargo',
-        performedBy: 'Not stored',
-      ),
-    ),
-  ];
-  result.sort((a, b) => b.time.compareTo(a.time));
-  return result;
-}
-
-DataTable activityTable(List<OperationalActivity> activities) => DataTable(
-  columns: const [
-    DataColumn(label: Text('DATE / TIME')),
-    DataColumn(label: Text('ACTIVITY')),
-    DataColumn(label: Text('REFERENCE')),
-    DataColumn(label: Text('CATEGORY')),
-    DataColumn(label: Text('PERFORMED BY')),
-  ],
-  rows: activities
-      .map(
-        (item) => DataRow(
-          cells: [
-            DataCell(Text(formatDateTime(item.time))),
-            DataCell(SizedBox(width: 260, child: Text(item.activity))),
-            DataCell(Text(item.reference)),
-            DataCell(Text(item.category)),
-            DataCell(Text(item.performedBy)),
-          ],
-        ),
-      )
-      .toList(),
-);
 
 String formatDate(DateTime value) {
   final day = value.day.toString().padLeft(2, '0');

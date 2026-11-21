@@ -187,6 +187,7 @@ class _UnifiedHarbourShellState extends State<UnifiedHarbourShell> {
   static const _cargoPollPeriod = Duration(seconds: 5);
 
   HarbourSection _section = HarbourSection.dashboard;
+  List<String>? _dashboardLayout;
   int _selectedDashboardId = MockData.userDashboardPreference.dashboardId;
   late List<Incident> _incidents;
   late List<PortTask> _tasks;
@@ -260,6 +261,7 @@ class _UnifiedHarbourShellState extends State<UnifiedHarbourShell> {
     final api = HarbourAuthScope.maybeOf(context)?.api;
     if (api == null || identical(api, _api)) return;
     _api = api;
+    _dashboardLayout = null;
     _resourceCounts = null;
     _resourceError = null;
     _resourceRequest = null;
@@ -1281,7 +1283,8 @@ class _UnifiedHarbourShellState extends State<UnifiedHarbourShell> {
           .where((item) => !item.isRead)
           .length,
       onOpenReports: () => _select(HarbourSection.reports),
-      onCustomizeDashboard: () => _select(HarbourSection.dashboardSettings),
+      layout: _dashboardLayout,
+      onSaveLayout: (layout) => setState(() => _dashboardLayout = layout),
     ),
     HarbourSection.dashboardSettings => DashboardPage(
       incidents: _incidents,
@@ -1307,12 +1310,7 @@ class _UnifiedHarbourShellState extends State<UnifiedHarbourShell> {
         _ => HarbourSection.dashboard,
       }),
     ),
-    HarbourSection.reports => ReportsPage(
-      incidents: _incidents,
-      tasks: _tasks,
-      cargos: _cargos,
-      movements: _movements,
-    ),
+    HarbourSection.reports => ReportsPage(gateway: _api?.reports),
     HarbourSection.notifications => NotificationsPage(
       notifications: _notifications,
       recipientRoles: _notificationRecipientRoles,

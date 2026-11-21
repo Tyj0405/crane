@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import 'control/control_models.dart';
+import 'dashboard_canvas.dart';
 import 'operations/models.dart';
 
 class SystemDashboardPage extends StatelessWidget {
@@ -23,7 +24,8 @@ class SystemDashboardPage extends StatelessWidget {
     required this.onOpenCargo,
     required this.onOpenNotifications,
     required this.onOpenReports,
-    required this.onCustomizeDashboard,
+    this.layout,
+    this.onSaveLayout,
     this.unreadNotificationCount,
   });
 
@@ -44,7 +46,8 @@ class SystemDashboardPage extends StatelessWidget {
   final VoidCallback onOpenCargo;
   final VoidCallback onOpenNotifications;
   final VoidCallback onOpenReports;
-  final VoidCallback onCustomizeDashboard;
+  final List<String>? layout;
+  final ValueChanged<List<String>>? onSaveLayout;
   final int? unreadNotificationCount;
 
   @override
@@ -63,295 +66,295 @@ class SystemDashboardPage extends StatelessWidget {
         ? 'Updating from server'
         : 'Current tenant';
 
-    return ListView(
-      padding: const EdgeInsets.all(24),
-      children: [
-        Container(
-          padding: const EdgeInsets.all(22),
-          decoration: BoxDecoration(
-            gradient: const LinearGradient(
-              colors: [Color(0xFF123A52), Color(0xFF147B7E)],
-            ),
-            borderRadius: BorderRadius.circular(18),
+    return DashboardCanvas(
+      layout: layout,
+      onSave: onSaveLayout ?? (_) {},
+      headerBuilder: (controls) => Container(
+        padding: const EdgeInsets.all(22),
+        decoration: BoxDecoration(
+          gradient: const LinearGradient(
+            colors: [Color(0xFF123A52), Color(0xFF147B7E)],
           ),
-          child: Row(
-            children: [
-              const Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
+          borderRadius: BorderRadius.circular(18),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'Harbour Management Dashboard',
+                  style: TextStyle(
+                    color: Colors.white,
+                    fontSize: 21,
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
+                SizedBox(height: 6),
+                Text(
+                  'Current tenant overview of operations, vessels, infrastructure, users and companies.',
+                  style: TextStyle(color: Color(0xFFD8ECEE), fontSize: 11),
+                ),
+                SizedBox(height: 8),
+                Text(
+                  'Entry requests are not available yet.',
+                  style: TextStyle(color: Color(0xFF9ED3D5), fontSize: 9),
+                ),
+              ],
+            ),
+            const SizedBox(height: 16),
+            Align(
+              alignment: Alignment.centerRight,
+              child: OutlinedButtonTheme(
+                data: OutlinedButtonThemeData(
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: Colors.white,
+                    disabledForegroundColor: Colors.white38,
+                    side: const BorderSide(color: Color(0xFF8EE0DD)),
+                  ),
+                ),
+                child: Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  alignment: WrapAlignment.end,
                   children: [
-                    Text(
-                      'Harbour Management Dashboard',
-                      style: TextStyle(
-                        color: Colors.white,
-                        fontSize: 21,
-                        fontWeight: FontWeight.w800,
-                      ),
-                    ),
-                    SizedBox(height: 6),
-                    Text(
-                      'Current tenant overview of operations, vessels, infrastructure, users and companies.',
-                      style: TextStyle(color: Color(0xFFD8ECEE), fontSize: 11),
-                    ),
-                    SizedBox(height: 8),
-                    Text(
-                      'Entry requests are not available yet.',
-                      style: TextStyle(color: Color(0xFF9ED3D5), fontSize: 9),
+                    controls,
+                    OutlinedButton.icon(
+                      onPressed: onOpenReports,
+                      icon: const Icon(Icons.assessment_outlined),
+                      label: const Text('Reports'),
                     ),
                   ],
                 ),
               ),
-              const SizedBox(width: 16),
-              Wrap(
-                spacing: 8,
-                runSpacing: 8,
-                alignment: WrapAlignment.end,
-                children: [
-                  OutlinedButton.icon(
-                    onPressed: onCustomizeDashboard,
-                    style: OutlinedButton.styleFrom(
-                      foregroundColor: Colors.white,
-                      side: const BorderSide(color: Color(0xFF8EE0DD)),
-                    ),
-                    icon: const Icon(Icons.dashboard_customize_outlined),
-                    label: const Text('Customize'),
-                  ),
-                  OutlinedButton.icon(
-                    onPressed: onOpenReports,
-                    style: OutlinedButton.styleFrom(
-                      foregroundColor: Colors.white,
-                      side: const BorderSide(color: Color(0xFF8EE0DD)),
-                    ),
-                    icon: const Icon(Icons.assessment_outlined),
-                    label: const Text('Reports'),
-                  ),
-                ],
-              ),
-            ],
-          ),
-        ),
-        const SizedBox(height: 12),
-        if (resourceLoading) const LinearProgressIndicator(),
-        Row(
-          children: [
-            Expanded(
-              child: Text(
-                resourceError == null
-                    ? 'Company, user and infrastructure totals are for your tenant. Deleted records are excluded.'
-                    : 'Could not load company, user and infrastructure totals: $resourceError',
-                style: TextStyle(
-                  color: resourceError == null
-                      ? null
-                      : Theme.of(context).colorScheme.error,
-                ),
-              ),
-            ),
-            TextButton.icon(
-              onPressed: resourceLoading ? null : onRefreshResources,
-              icon: const Icon(Icons.refresh),
-              label: Text(
-                resourceError == null ? 'Refresh totals' : 'Retry totals',
-              ),
             ),
           ],
         ),
-        const SizedBox(height: 18),
-        LayoutBuilder(
-          builder: (context, constraints) {
-            final columns = constraints.maxWidth >= 1120
-                ? 4
-                : constraints.maxWidth >= 650
-                ? 2
-                : 1;
-            final width =
-                (constraints.maxWidth - ((columns - 1) * 14)) / columns;
-            return Wrap(
-              spacing: 14,
-              runSpacing: 14,
-              children: [
-                _DashboardMetric(
-                  width: width,
-                  label: 'Open incidents',
-                  value: '${openIncidents.length}',
-                  helper: 'Latest log is not resolved',
-                  icon: Icons.health_and_safety_outlined,
-                  color: const Color(0xFFE04E4E),
-                  onTap: onOpenIncidents,
+      ),
+      status: Column(
+        children: [
+          if (resourceLoading) const LinearProgressIndicator(),
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  resourceError == null
+                      ? 'Company, user and infrastructure totals are for your tenant. Deleted records are excluded.'
+                      : 'Could not load company, user and infrastructure totals: $resourceError',
+                  style: TextStyle(
+                    color: resourceError == null
+                        ? null
+                        : Theme.of(context).colorScheme.error,
+                  ),
                 ),
-                _DashboardMetric(
-                  width: width,
-                  label: 'Active tasks',
-                  value: '${activeTasks.length}',
-                  helper: 'Pending or ongoing work',
-                  icon: Icons.task_alt_rounded,
-                  color: const Color(0xFF397BC5),
-                  onTap: onOpenTasks,
+              ),
+              TextButton.icon(
+                onPressed: resourceLoading ? null : onRefreshResources,
+                icon: const Icon(Icons.refresh),
+                label: Text(
+                  resourceError == null ? 'Refresh totals' : 'Retry totals',
                 ),
-                _DashboardMetric(
-                  width: width,
-                  label: 'Pending entries',
-                  value: '—',
-                  helper: 'Not available yet',
-                  icon: Icons.login_rounded,
-                  color: const Color(0xFFDD8A23),
-                ),
-                _DashboardMetric(
-                  width: width,
-                  label: 'Registered vessels',
-                  value: '${vessels.length}',
-                  helper: 'Manual navigation status',
-                  icon: Icons.directions_boat_outlined,
-                  color: const Color(0xFF0B8D83),
-                  onTap: onOpenVessels,
-                ),
-                _DashboardMetric(
-                  width: width,
-                  label: 'Cargo records',
-                  value: '${cargos.length}',
-                  helper: 'Catalogue and shipping data',
-                  icon: Icons.inventory_2_outlined,
-                  color: const Color(0xFF7B6A9D),
-                  onTap: onOpenCargo,
-                ),
-                _DashboardMetric(
-                  width: width,
-                  label: 'Unread notifications',
-                  value: unreadNotificationCount?.toString() ?? '—',
-                  helper: unreadNotificationCount == null
-                      ? 'Backend integration pending'
-                      : 'Operational notices',
-                  icon: Icons.notifications_active_outlined,
-                  color: const Color(0xFF8757A7),
-                  onTap: onOpenNotifications,
-                ),
-                _DashboardMetric(
-                  width: width,
-                  label: 'Registered infrastructure',
-                  value: infrastructureCount?.toString() ?? '—',
-                  helper: infrastructureCount == null
-                      ? 'Awaiting server data'
-                      : 'Ports, locations and facilities',
-                  icon: Icons.account_tree_outlined,
-                  color: const Color(0xFF16836E),
-                ),
-                _DashboardMetric(
-                  width: width,
-                  label: 'System users',
-                  value: userCount?.toString() ?? '—',
-                  helper: resourceStatus,
-                  icon: Icons.manage_accounts_outlined,
-                  color: const Color(0xFF3D6D99),
-                ),
-                _DashboardMetric(
-                  width: width,
-                  label: 'Companies',
-                  value: companyCount?.toString() ?? '—',
-                  helper: resourceStatus,
-                  icon: Icons.apartment_rounded,
-                  color: const Color(0xFF8A6542),
-                ),
-              ],
-            );
-          },
+              ),
+            ],
+          ),
+        ],
+      ),
+      tiles: [
+        DashboardTile(
+          id: 'incidents',
+          title: 'Open incidents',
+          build: (width) => _DashboardMetric(
+            width: width,
+            label: 'Open incidents',
+            value: '${openIncidents.length}',
+            helper: 'Latest log is not resolved',
+            icon: Icons.health_and_safety_outlined,
+            color: const Color(0xFFE04E4E),
+            onTap: onOpenIncidents,
+          ),
         ),
-        const SizedBox(height: 18),
-        LayoutBuilder(
-          builder: (context, constraints) {
-            final incidentCard = _DashboardSection(
-              title: 'Recent incidents',
-              subtitle: 'Status is derived from each incident’s newest log',
-              actionLabel: 'View incidents',
-              onAction: onOpenIncidents,
-              child: Column(
-                children: incidents
-                    .take(4)
+        DashboardTile(
+          id: 'tasks',
+          title: 'Active tasks',
+          build: (width) => _DashboardMetric(
+            width: width,
+            label: 'Active tasks',
+            value: '${activeTasks.length}',
+            helper: 'Pending or ongoing work',
+            icon: Icons.task_alt_rounded,
+            color: const Color(0xFF397BC5),
+            onTap: onOpenTasks,
+          ),
+        ),
+        DashboardTile(
+          id: 'entries',
+          title: 'Pending entries',
+          build: (width) => _DashboardMetric(
+            width: width,
+            label: 'Pending entries',
+            value: '—',
+            helper: 'Not available yet',
+            icon: Icons.login_rounded,
+            color: const Color(0xFFDD8A23),
+          ),
+        ),
+        DashboardTile(
+          id: 'vessels',
+          title: 'Registered vessels',
+          build: (width) => _DashboardMetric(
+            width: width,
+            label: 'Registered vessels',
+            value: '${vessels.length}',
+            helper: 'Manual navigation status',
+            icon: Icons.directions_boat_outlined,
+            color: const Color(0xFF0B8D83),
+            onTap: onOpenVessels,
+          ),
+        ),
+        DashboardTile(
+          id: 'cargo',
+          title: 'Cargo records',
+          build: (width) => _DashboardMetric(
+            width: width,
+            label: 'Cargo records',
+            value: '${cargos.length}',
+            helper: 'Catalogue and shipping data',
+            icon: Icons.inventory_2_outlined,
+            color: const Color(0xFF7B6A9D),
+            onTap: onOpenCargo,
+          ),
+        ),
+        DashboardTile(
+          id: 'notifications',
+          title: 'Unread notifications',
+          build: (width) => _DashboardMetric(
+            width: width,
+            label: 'Unread notifications',
+            value: unreadNotificationCount?.toString() ?? '—',
+            helper: unreadNotificationCount == null
+                ? 'Backend integration pending'
+                : 'Operational notices',
+            icon: Icons.notifications_active_outlined,
+            color: const Color(0xFF8757A7),
+            onTap: onOpenNotifications,
+          ),
+        ),
+        DashboardTile(
+          id: 'infrastructure',
+          title: 'Registered infrastructure',
+          build: (width) => _DashboardMetric(
+            width: width,
+            label: 'Registered infrastructure',
+            value: infrastructureCount?.toString() ?? '—',
+            helper: infrastructureCount == null
+                ? 'Awaiting server data'
+                : 'Ports, locations and facilities',
+            icon: Icons.account_tree_outlined,
+            color: const Color(0xFF16836E),
+          ),
+        ),
+        DashboardTile(
+          id: 'users',
+          title: 'System users',
+          build: (width) => _DashboardMetric(
+            width: width,
+            label: 'System users',
+            value: userCount?.toString() ?? '—',
+            helper: resourceStatus,
+            icon: Icons.manage_accounts_outlined,
+            color: const Color(0xFF3D6D99),
+          ),
+        ),
+        DashboardTile(
+          id: 'companies',
+          title: 'Companies',
+          build: (width) => _DashboardMetric(
+            width: width,
+            label: 'Companies',
+            value: companyCount?.toString() ?? '—',
+            helper: resourceStatus,
+            icon: Icons.apartment_rounded,
+            color: const Color(0xFF8A6542),
+          ),
+        ),
+        DashboardTile(
+          id: 'recent_incidents',
+          title: 'Recent incidents',
+          wide: true,
+          build: (_) => _DashboardSection(
+            title: 'Recent incidents',
+            subtitle: 'Status is derived from each incident’s newest log',
+            actionLabel: 'View incidents',
+            onAction: onOpenIncidents,
+            child: Column(
+              children: incidents
+                  .take(4)
+                  .map(
+                    (incident) => _DashboardRow(
+                      icon: Icons.warning_amber_rounded,
+                      iconColor: incident.currentStatus.color,
+                      title: 'INC-${incident.id} · ${incident.description}',
+                      subtitle:
+                          '${incident.location} · ${incident.createdByName}',
+                      trailing: _StatusPill(
+                        label: incident.currentStatus.label,
+                        color: incident.currentStatus.color,
+                      ),
+                    ),
+                  )
+                  .toList(),
+            ),
+          ),
+        ),
+        DashboardTile(
+          id: 'vessel_attention',
+          title: 'Vessel attention',
+          wide: true,
+          build: (_) => _DashboardSection(
+            title: 'Vessel attention',
+            subtitle: 'Current vessel positions',
+            actionLabel: 'View vessels',
+            onAction: onOpenVessels,
+            child: Column(
+              children: [
+                ...vessels
+                    .take(2)
                     .map(
-                      (incident) => _DashboardRow(
-                        icon: Icons.warning_amber_rounded,
-                        iconColor: incident.currentStatus.color,
-                        title: 'INC-${incident.id} · ${incident.description}',
-                        subtitle:
-                            '${incident.location} · ${incident.createdByName}',
+                      (vessel) => _DashboardRow(
+                        icon: Icons.directions_boat_rounded,
+                        iconColor: vessel.status.color,
+                        title: vessel.name,
+                        subtitle: vessel.locationLabel,
                         trailing: _StatusPill(
-                          label: incident.currentStatus.label,
-                          color: incident.currentStatus.color,
+                          label: vessel.status.label,
+                          color: vessel.status.color,
                         ),
                       ),
-                    )
-                    .toList(),
-              ),
-            );
-            final entryCard = _DashboardSection(
-              title: 'Vessel attention',
-              subtitle: 'Current vessel positions',
-              actionLabel: 'View vessels',
-              onAction: onOpenVessels,
-              child: Column(
-                children: [
-                  ...vessels
-                      .take(2)
-                      .map(
-                        (vessel) => _DashboardRow(
-                          icon: Icons.directions_boat_rounded,
-                          iconColor: vessel.status.color,
-                          title: vessel.name,
-                          subtitle: vessel.locationLabel,
-                          trailing: _StatusPill(
-                            label: vessel.status.label,
-                            color: vessel.status.color,
-                          ),
-                        ),
-                      ),
-                ],
-              ),
-            );
-
-            if (constraints.maxWidth < 900) {
-              return Column(
-                children: [incidentCard, const SizedBox(height: 14), entryCard],
-              );
-            }
-            return Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Expanded(child: incidentCard),
-                const SizedBox(width: 14),
-                Expanded(child: entryCard),
+                    ),
               ],
-            );
-          },
+            ),
+          ),
         ),
-        const SizedBox(height: 18),
-        LayoutBuilder(
-          builder: (context, constraints) {
-            final incidentSummary = _IncidentStatusSummary(
-              incidents: incidents,
-              onOpenIncidents: onOpenIncidents,
-            );
-            final activityFeed = _DailyActivityFeed(
-              incidents: incidents,
-              tasks: tasks,
-              movements: movements,
-              onOpenReports: onOpenReports,
-            );
-            if (constraints.maxWidth < 900) {
-              return Column(
-                children: [
-                  incidentSummary,
-                  const SizedBox(height: 14),
-                  activityFeed,
-                ],
-              );
-            }
-            return Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Expanded(flex: 2, child: incidentSummary),
-                const SizedBox(width: 14),
-                Expanded(flex: 3, child: activityFeed),
-              ],
-            );
-          },
+        DashboardTile(
+          id: 'incident_summary',
+          title: 'Incident status summary',
+          wide: true,
+          build: (_) => _IncidentStatusSummary(
+            incidents: incidents,
+            onOpenIncidents: onOpenIncidents,
+          ),
+        ),
+        DashboardTile(
+          id: 'activity',
+          title: 'Daily activity feed',
+          wide: true,
+          build: (_) => _DailyActivityFeed(
+            incidents: incidents,
+            tasks: tasks,
+            movements: movements,
+            onOpenReports: onOpenReports,
+          ),
         ),
       ],
     );

@@ -172,6 +172,9 @@ class _FakeHarbourGateway implements HarbourGateway {
   CompanyGateway get companies => throw UnimplementedError();
 
   @override
+  ReportGateway get reports => throw UnimplementedError();
+
+  @override
   Future<dashboardv1.GetOperationalResourceCountsResponse>
   getOperationalResourceCounts() async =>
       dashboardv1.GetOperationalResourceCountsResponse();
