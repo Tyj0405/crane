@@ -96,10 +96,7 @@ class _ControlDesktopShellState extends State<ControlDesktopShell> {
       vessels: widget.vessels,
       entryRequests: widget.entryRequests,
     ),
-    ControlDesktopSection.organizations => ControlOrganizationPage(
-      tenants: widget.tenants,
-      companies: widget.companies,
-    ),
+    ControlDesktopSection.organizations => const ControlOrganizationPage(),
     ControlDesktopSection.access => ControlAccessPage(
       users: widget.users,
       roles: widget.roles,

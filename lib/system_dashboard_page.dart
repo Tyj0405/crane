@@ -10,14 +10,15 @@ class SystemDashboardPage extends StatelessWidget {
     required this.tasks,
     required this.cargos,
     required this.movements,
-    required this.companies,
-    required this.users,
-    required this.infrastructures,
+    this.companyCount,
+    this.userCount,
+    this.infrastructureCount,
+    this.resourceLoading = false,
+    this.resourceError,
+    required this.onRefreshResources,
     required this.vessels,
-    required this.entryRequests,
     required this.onOpenIncidents,
     required this.onOpenTasks,
-    required this.onOpenRequests,
     required this.onOpenVessels,
     required this.onOpenCargo,
     required this.onOpenNotifications,
@@ -30,14 +31,15 @@ class SystemDashboardPage extends StatelessWidget {
   final List<PortTask> tasks;
   final List<Cargo> cargos;
   final List<CargoMovement> movements;
-  final List<CompanyRecord> companies;
-  final List<UserAccountRecord> users;
-  final List<InfrastructureRecord> infrastructures;
+  final int? companyCount;
+  final int? userCount;
+  final int? infrastructureCount;
+  final bool resourceLoading;
+  final String? resourceError;
+  final VoidCallback onRefreshResources;
   final List<VesselRecord> vessels;
-  final List<PortEntryRequestRecord> entryRequests;
   final VoidCallback onOpenIncidents;
   final VoidCallback onOpenTasks;
-  final VoidCallback onOpenRequests;
   final VoidCallback onOpenVessels;
   final VoidCallback onOpenCargo;
   final VoidCallback onOpenNotifications;
@@ -57,12 +59,9 @@ class SystemDashboardPage extends StatelessWidget {
               item.currentStatus == TaskStatus.ongoing,
         )
         .toList();
-    final pendingEntries = entryRequests
-        .where((item) => item.status == EntryRequestStatus.pending)
-        .toList();
-    final occupiedInfrastructure = infrastructures
-        .where((item) => item.currentUsage > 0)
-        .length;
+    final resourceStatus = resourceLoading
+        ? 'Updating from server'
+        : 'Current tenant';
 
     return ListView(
       padding: const EdgeInsets.all(24),
@@ -91,12 +90,12 @@ class SystemDashboardPage extends StatelessWidget {
                     ),
                     SizedBox(height: 6),
                     Text(
-                      'One view for port infrastructure, operations, vessel entry, users and companies.',
+                      'Current tenant overview of operations, vessels, infrastructure, users and companies.',
                       style: TextStyle(color: Color(0xFFD8ECEE), fontSize: 11),
                     ),
                     SizedBox(height: 8),
                     Text(
-                      'Prototype currently uses local mock data only.',
+                      'Entry requests are not available yet.',
                       style: TextStyle(color: Color(0xFF9ED3D5), fontSize: 9),
                     ),
                   ],
@@ -130,6 +129,31 @@ class SystemDashboardPage extends StatelessWidget {
               ),
             ],
           ),
+        ),
+        const SizedBox(height: 12),
+        if (resourceLoading) const LinearProgressIndicator(),
+        Row(
+          children: [
+            Expanded(
+              child: Text(
+                resourceError == null
+                    ? 'Company, user and infrastructure totals are for your tenant. Deleted records are excluded.'
+                    : 'Could not load company, user and infrastructure totals: $resourceError',
+                style: TextStyle(
+                  color: resourceError == null
+                      ? null
+                      : Theme.of(context).colorScheme.error,
+                ),
+              ),
+            ),
+            TextButton.icon(
+              onPressed: resourceLoading ? null : onRefreshResources,
+              icon: const Icon(Icons.refresh),
+              label: Text(
+                resourceError == null ? 'Refresh totals' : 'Retry totals',
+              ),
+            ),
+          ],
         ),
         const SizedBox(height: 18),
         LayoutBuilder(
@@ -166,11 +190,10 @@ class SystemDashboardPage extends StatelessWidget {
                 _DashboardMetric(
                   width: width,
                   label: 'Pending entries',
-                  value: '${pendingEntries.length}',
-                  helper: 'Awaiting administrator review',
+                  value: '—',
+                  helper: 'Not available yet',
                   icon: Icons.login_rounded,
                   color: const Color(0xFFDD8A23),
-                  onTap: onOpenRequests,
                 ),
                 _DashboardMetric(
                   width: width,
@@ -203,25 +226,27 @@ class SystemDashboardPage extends StatelessWidget {
                 ),
                 _DashboardMetric(
                   width: width,
-                  label: 'Infrastructure in use',
-                  value: '$occupiedInfrastructure/${infrastructures.length}',
-                  helper: 'Port records with current usage',
+                  label: 'Registered infrastructure',
+                  value: infrastructureCount?.toString() ?? '—',
+                  helper: infrastructureCount == null
+                      ? 'Awaiting server data'
+                      : 'Ports, locations and facilities',
                   icon: Icons.account_tree_outlined,
                   color: const Color(0xFF16836E),
                 ),
                 _DashboardMetric(
                   width: width,
                   label: 'System users',
-                  value: '${users.length}',
-                  helper: 'Authentication and access records',
+                  value: userCount?.toString() ?? '—',
+                  helper: resourceStatus,
                   icon: Icons.manage_accounts_outlined,
                   color: const Color(0xFF3D6D99),
                 ),
                 _DashboardMetric(
                   width: width,
                   label: 'Companies',
-                  value: '${companies.length}',
-                  helper: 'Registered company profiles',
+                  value: companyCount?.toString() ?? '—',
+                  helper: resourceStatus,
                   icon: Icons.apartment_rounded,
                   color: const Color(0xFF8A6542),
                 ),
@@ -257,27 +282,12 @@ class SystemDashboardPage extends StatelessWidget {
               ),
             );
             final entryCard = _DashboardSection(
-              title: 'Entry and vessel attention',
-              subtitle: 'Pending requests and current vessel positions',
-              actionLabel: 'View requests',
-              onAction: onOpenRequests,
+              title: 'Vessel attention',
+              subtitle: 'Current vessel positions',
+              actionLabel: 'View vessels',
+              onAction: onOpenVessels,
               child: Column(
                 children: [
-                  ...pendingEntries
-                      .take(3)
-                      .map(
-                        (request) => _DashboardRow(
-                          icon: Icons.fact_check_outlined,
-                          iconColor: request.status.color,
-                          title:
-                              '${request.vesselName} · ${request.companyName}',
-                          subtitle: 'Entry request ENT-${request.id}',
-                          trailing: _StatusPill(
-                            label: request.status.label,
-                            color: request.status.color,
-                          ),
-                        ),
-                      ),
                   ...vessels
                       .take(2)
                       .map(

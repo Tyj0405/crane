@@ -23,6 +23,7 @@ import 'operations/mobile/mobile_shell.dart';
 import 'operations/mock_data.dart';
 import 'operations/models.dart';
 import 'system_dashboard_page.dart';
+import 'gen/harbour/dashboard/v1/service.pb.dart' as dashboardv1;
 import 'system_map_page.dart';
 
 enum HarbourSection {
@@ -223,6 +224,11 @@ class _UnifiedHarbourShellState extends State<UnifiedHarbourShell> {
   String? _cargoError;
   bool _vesselLoading = false;
   String? _vesselError;
+  dashboardv1.GetOperationalResourceCountsResponse? _resourceCounts;
+  bool _resourceLoading = false;
+  String? _resourceError;
+  Future<void>? _resourceRequest;
+  Timer? _resourcePollTimer;
 
   @override
   void initState() {
@@ -254,6 +260,16 @@ class _UnifiedHarbourShellState extends State<UnifiedHarbourShell> {
     final api = HarbourAuthScope.maybeOf(context)?.api;
     if (api == null || identical(api, _api)) return;
     _api = api;
+    _resourceCounts = null;
+    _resourceError = null;
+    _resourceRequest = null;
+    _resourceLoading = true;
+    _resourcePollTimer?.cancel();
+    _resourcePollTimer = Timer.periodic(const Duration(seconds: 30), (_) {
+      if (_section == HarbourSection.dashboard) {
+        unawaited(_loadResourceCounts());
+      }
+    });
     _incidents = [];
     _tasks = [];
     _notifications = [];
@@ -296,6 +312,7 @@ class _UnifiedHarbourShellState extends State<UnifiedHarbourShell> {
       unawaited(_loadMyNotifications());
       unawaited(_loadCargos());
       unawaited(_loadVessels());
+      unawaited(_loadResourceCounts());
     });
   }
 
@@ -305,6 +322,7 @@ class _UnifiedHarbourShellState extends State<UnifiedHarbourShell> {
     _taskPollTimer?.cancel();
     _notificationPollTimer?.cancel();
     _cargoPollTimer?.cancel();
+    _resourcePollTimer?.cancel();
     super.dispose();
   }
 
@@ -315,7 +333,9 @@ class _UnifiedHarbourShellState extends State<UnifiedHarbourShell> {
         _newNotificationCount = 0;
       }
     });
-    if (value == HarbourSection.incidents) {
+    if (value == HarbourSection.dashboard) {
+      unawaited(_loadResourceCounts());
+    } else if (value == HarbourSection.incidents) {
       unawaited(_loadIncidents(silent: true));
     } else if (value == HarbourSection.tasks) {
       unawaited(_loadTasks(silent: true));
@@ -333,6 +353,45 @@ class _UnifiedHarbourShellState extends State<UnifiedHarbourShell> {
       unawaited(_loadCargos(silent: true));
     } else if (value == HarbourSection.vessels) {
       unawaited(_loadVessels(silent: true));
+    }
+  }
+
+  Future<void> _loadResourceCounts() async {
+    final api = _api;
+    if (api == null || !mounted) return;
+    if (_resourceRequest != null) return _resourceRequest!;
+    final request = _fetchResourceCounts(api);
+    _resourceRequest = request;
+    try {
+      await request;
+    } finally {
+      if (identical(_resourceRequest, request)) _resourceRequest = null;
+    }
+  }
+
+  Future<void> _fetchResourceCounts(HarbourGateway api) async {
+    setState(() {
+      _resourceLoading = true;
+    });
+    try {
+      final counts = await api.getOperationalResourceCounts();
+      if (!mounted || !identical(api, _api)) return;
+      setState(() {
+        _resourceCounts = counts;
+        _resourceError = null;
+      });
+    } catch (error) {
+      if (!mounted || !identical(api, _api)) return;
+      setState(() {
+        _resourceCounts = null;
+        _resourceError = HarbourApiException.from(error).message;
+      });
+    } finally {
+      if (mounted && identical(api, _api)) {
+        setState(() {
+          _resourceLoading = false;
+        });
+      }
     }
   }
 
@@ -1206,14 +1265,15 @@ class _UnifiedHarbourShellState extends State<UnifiedHarbourShell> {
       tasks: _tasks,
       cargos: _cargos,
       movements: _movements,
-      companies: ControlMockData.companies,
-      users: ControlMockData.users,
-      infrastructures: ControlMockData.infrastructures,
+      companyCount: _resourceCounts?.companyCount.toInt(),
+      userCount: _resourceCounts?.userCount.toInt(),
+      infrastructureCount: _resourceCounts?.infrastructureCount.toInt(),
+      resourceLoading: _resourceLoading,
+      resourceError: _resourceError,
+      onRefreshResources: _loadResourceCounts,
       vessels: _vessels,
-      entryRequests: _entryRequests,
       onOpenIncidents: () => _select(HarbourSection.incidents),
       onOpenTasks: () => _select(HarbourSection.tasks),
-      onOpenRequests: () => _select(HarbourSection.requests),
       onOpenVessels: () => _select(HarbourSection.vessels),
       onOpenCargo: () => _select(HarbourSection.cargo),
       onOpenNotifications: () => _select(HarbourSection.notifications),
@@ -1481,8 +1541,8 @@ class _UnifiedHarbourShellState extends State<UnifiedHarbourShell> {
       initialView: CargoView.movements,
     ),
     HarbourSection.companies => ControlOrganizationPage(
-      tenants: ControlMockData.tenants,
-      companies: ControlMockData.companies,
+      gateway: _api?.companies,
+      onChanged: _loadResourceCounts,
     ),
     HarbourSection.account => AccountPage(gateway: _api?.account),
     HarbourSection.users => ControlAccessPage(

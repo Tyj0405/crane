@@ -1,4 +1,5 @@
 import 'dart:typed_data';
+import 'package:crane/gen/harbour/dashboard/v1/service.pb.dart' as dashboardv1;
 
 import 'package:crane/api/harbour_api.dart';
 import 'package:crane/account/account_models.dart';
@@ -167,6 +168,13 @@ class _FakeHarbourGateway implements HarbourGateway {
 
   @override
   final VesselGateway vessels = _FakeVesselGateway();
+  @override
+  CompanyGateway get companies => throw UnimplementedError();
+
+  @override
+  Future<dashboardv1.GetOperationalResourceCountsResponse>
+  getOperationalResourceCounts() async =>
+      dashboardv1.GetOperationalResourceCountsResponse();
 
   @override
   Future<LoginResult> login({
