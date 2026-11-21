@@ -199,12 +199,7 @@ class _OperationsShellState extends State<OperationsShell> {
       labels: MockData.shippingLabels,
       movements: _movements,
     ),
-    AppSection.reports => ReportsPage(
-      incidents: _incidents,
-      tasks: _tasks,
-      cargos: MockData.cargos,
-      movements: _movements,
-    ),
+    AppSection.reports => const ReportsPage(),
     AppSection.notifications => const NotificationsPage(),
   };
 
