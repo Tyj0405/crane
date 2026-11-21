@@ -1,3 +1,4 @@
+import '../../api/harbour_api.dart';
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
@@ -33,7 +34,11 @@ class CargoPage extends StatefulWidget {
     this.onEditShippingLabel,
     this.onDeleteShippingLabel,
     this.onRemoveShippingLabelPhoto,
+    this.onUpdateShippingItem,
+    this.onRemoveShippingItem,
     this.onGetMovementDetails,
+    this.movementGateway,
+    this.onMovementChanged,
     this.onViewShippingFile,
     this.onPickShippingPhotos,
     this.onViewSelected,
@@ -47,6 +52,16 @@ class CargoPage extends StatefulWidget {
     this.initialView = CargoView.overview,
   }) : assert(availableViews.length > 0);
 
+  final ShippingGateway? movementGateway;
+  final Future<void> Function()? onMovementChanged;
+  final Future<void> Function(
+    int, {
+    int? cargoId,
+    String? remarks,
+    List<ShippingImageUpload> photos,
+  })?
+  onUpdateShippingItem;
+  final Future<void> Function(int)? onRemoveShippingItem;
   final List<Cargo> cargos;
   final List<CargoContainer> containers;
   final List<ShippingLabel> labels;
@@ -405,7 +420,7 @@ class _CargoPageState extends State<CargoPage> {
 
   String get _scopeMessage => switch (_view) {
     CargoView.overview =>
-      'Workflow: register cargo → link a container or shipping label → record loading/unloading → review current status and history.',
+      'Workflow: register cargo â†’ link a container or shipping label â†’ record loading/unloading â†’ review current status and history.',
     CargoView.shippingLabels =>
       'Shipping labels connect cargo with companies, ordered routes and later vessel movements.',
     CargoView.catalogue =>
@@ -458,9 +473,15 @@ class _CargoPageState extends State<CargoPage> {
       ids.isEmpty ? fallback : ids.reduce((a, b) => a > b ? a : b) + 1;
 
   Future<void> _openCargoForm([Cargo? existing]) async {
-    final cargo = await showDialog<Cargo>(
+    final onSave = existing == null
+        ? widget.onCreateCargo
+        : widget.onUpdateCargo;
+    if (onSave == null) return;
+    await showDialog<void>(
       context: context,
+      barrierDismissible: false,
       builder: (context) => _CargoFormDialog(
+        onSave: onSave,
         existing: existing,
         nextId: _nextId(widget.cargos.map((item) => item.id), 301),
         unitOptions: widget.unitOfMeasures.isNotEmpty
@@ -474,31 +495,27 @@ class _CargoPageState extends State<CargoPage> {
               },
       ),
     );
-    if (cargo == null || !mounted) return;
-    if (existing == null) {
-      await widget.onCreateCargo?.call(cargo);
-    } else {
-      await widget.onUpdateCargo?.call(cargo);
-    }
   }
 
   Future<void> _openContainerForm([CargoContainer? existing]) async {
+    final onSave = widget.onSaveContainer;
+    if (onSave == null) return;
     final sizes = <int, ContainerStandardizedSize>{
       for (final size in widget.containerSizes) size.id: size,
       for (final container in widget.containers)
         container.size.id: container.size,
     }.values.toList();
-    final container = await showDialog<CargoContainer>(
+    await showDialog<void>(
       context: context,
+      barrierDismissible: false,
       builder: (context) => _ContainerFormDialog(
+        onSave: onSave,
         existing: existing,
         nextId: _nextId(widget.containers.map((item) => item.id), 401),
         sizes: sizes,
         cargos: widget.cargos,
       ),
     );
-    if (container == null || !mounted) return;
-    await widget.onSaveContainer?.call(container);
   }
 
   Future<void> _openShippingLabelForm() async {
@@ -591,7 +608,7 @@ class _CargoPageState extends State<CargoPage> {
     showDialog<void>(
       context: context,
       builder: (context) => AlertDialog(
-        title: Text('CGO-${resolvedCargo.id} · ${resolvedCargo.name}'),
+        title: Text('CGO-${resolvedCargo.id} Â· ${resolvedCargo.name}'),
         content: SizedBox(
           width: 720,
           child: SingleChildScrollView(
@@ -611,7 +628,7 @@ class _CargoPageState extends State<CargoPage> {
                 ),
                 _DetailLine(
                   'Unit dimensions',
-                  '${resolvedCargo.unitHeightM} × ${resolvedCargo.unitWidthM} × ${resolvedCargo.unitLengthM} m',
+                  '${resolvedCargo.unitHeightM} Ã— ${resolvedCargo.unitWidthM} Ã— ${resolvedCargo.unitLengthM} m',
                 ),
                 const SizedBox(height: 16),
                 const _DialogSectionTitle('Related records'),
@@ -665,10 +682,10 @@ class _CargoPageState extends State<CargoPage> {
                         ),
                       ),
                       title: Text(
-                        '${movement.type.label} · ${movement.vesselName}',
+                        '${movement.type.label} Â· ${movement.vesselName}',
                       ),
                       subtitle: Text(
-                        '${formatDateTime(movement.createdAt)} · SHP-${movement.shippingLabelId}\n${movement.remarks ?? 'No remarks'}',
+                        '${formatDateTime(movement.createdAt)} Â· SHP-${movement.shippingLabelId}\n${movement.remarks ?? 'No remarks'}',
                       ),
                       trailing: Text(
                         '${_movementEvidenceCount(movement)} image(s)',
@@ -703,6 +720,10 @@ class _CargoPageState extends State<CargoPage> {
         onEdit: widget.onEditShippingLabel,
         onDelete: widget.onDeleteShippingLabel,
         onRemovePhoto: widget.onRemoveShippingLabelPhoto,
+        cargos: widget.cargos,
+        onUpdateItem: widget.onUpdateShippingItem,
+        onRemoveItem: widget.onRemoveShippingItem,
+        pickPhotos: widget.onPickShippingPhotos,
       ),
     );
   }
@@ -711,6 +732,8 @@ class _CargoPageState extends State<CargoPage> {
     showDialog<void>(
       context: context,
       builder: (context) => CargoMovementDetailsDialog(
+        gateway: widget.movementGateway,
+        onChanged: widget.onMovementChanged,
         movement: movement,
         loadDetails: widget.onGetMovementDetails,
         viewFile: widget.onViewShippingFile,
@@ -837,12 +860,12 @@ class _CargoPageState extends State<CargoPage> {
                     ),
                   ),
                   title: Text(
-                    '${movement.type.label} · ${movement.items.map((item) => item.cargoName).join(', ')}',
+                    '${movement.type.label} Â· ${movement.items.map((item) => item.cargoName).join(', ')}',
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                   ),
                   subtitle: Text(
-                    '${movement.vesselName} · SHP-${movement.shippingLabelId}',
+                    '${movement.vesselName} Â· SHP-${movement.shippingLabelId}',
                   ),
                   trailing: Text(formatDateTime(movement.createdAt)),
                   onTap: () => _showMovementDetails(movement),
@@ -967,7 +990,7 @@ class _CargoPageState extends State<CargoPage> {
                     SizedBox(
                       width: 230,
                       child: Text(
-                        routes.map((r) => r.addressLabel).join(' → '),
+                        routes.map((r) => r.addressLabel).join(' â†’ '),
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                       ),
@@ -976,7 +999,7 @@ class _CargoPageState extends State<CargoPage> {
                   DataCell(Text('${label.items.length}')),
                   DataCell(Text('${_labelEvidenceCount(label)} image(s)')),
                   DataCell(Text(formatDateTime(label.createdAt))),
-                  DataCell(Text(label.remarks ?? '—')),
+                  DataCell(Text(label.remarks ?? 'â€”')),
                   DataCell(
                     TextButton.icon(
                       onPressed: () => _showShippingLabelDetails(label),
@@ -1004,7 +1027,7 @@ class _CargoPageState extends State<CargoPage> {
               DataColumn(label: Text('NAME')),
               DataColumn(label: Text('QUANTITY')),
               DataColumn(label: Text('UNIT OF MEASURE')),
-              DataColumn(label: Text('UNIT SIZE (H × W × L)')),
+              DataColumn(label: Text('UNIT SIZE (H Ã— W Ã— L)')),
               DataColumn(label: Text('ACTIONS')),
             ],
             rows: cargos.map((cargo) {
@@ -1025,7 +1048,7 @@ class _CargoPageState extends State<CargoPage> {
                   DataCell(Text(cargo.unitAbbreviation)),
                   DataCell(
                     Text(
-                      '${cargo.unitHeightM} × ${cargo.unitWidthM} × ${cargo.unitLengthM} m',
+                      '${cargo.unitHeightM} Ã— ${cargo.unitWidthM} Ã— ${cargo.unitLengthM} m',
                     ),
                   ),
                   DataCell(
@@ -1081,7 +1104,7 @@ class _CargoPageState extends State<CargoPage> {
             rows: containers.map((container) {
               final cargoNames = widget.cargos
                   .where((cargo) => container.cargoIds.contains(cargo.id))
-                  .map((cargo) => 'CGO-${cargo.id} · ${cargo.name}')
+                  .map((cargo) => 'CGO-${cargo.id} Â· ${cargo.name}')
                   .join(', ');
               return DataRow(
                 cells: [
@@ -1097,7 +1120,7 @@ class _CargoPageState extends State<CargoPage> {
                   DataCell(
                     SizedBox(
                       width: 320,
-                      child: Text(cargoNames.isEmpty ? '—' : cargoNames),
+                      child: Text(cargoNames.isEmpty ? 'â€”' : cargoNames),
                     ),
                   ),
                   const DataCell(Text('container_cargos')),
@@ -1162,7 +1185,7 @@ class _CargoPageState extends State<CargoPage> {
                         Text('${_movementEvidenceCount(movement)} image(s)'),
                       ),
                       DataCell(Text(formatDateTime(movement.createdAt))),
-                      DataCell(Text(movement.remarks ?? '—')),
+                      DataCell(Text(movement.remarks ?? 'â€”')),
                       DataCell(
                         TextButton.icon(
                           onPressed: () => _showMovementDetails(movement),
@@ -1287,11 +1310,13 @@ class _CargoStatusSummary extends StatelessWidget {
 class _CargoFormDialog extends StatefulWidget {
   const _CargoFormDialog({
     required this.nextId,
+    required this.onSave,
     required this.unitOptions,
     this.existing,
   });
 
   final int nextId;
+  final Future<void> Function(Cargo) onSave;
   final Map<int, String> unitOptions;
   final Cargo? existing;
 
@@ -1301,6 +1326,8 @@ class _CargoFormDialog extends StatefulWidget {
 
 class _CargoFormDialogState extends State<_CargoFormDialog> {
   final _formKey = GlobalKey<FormState>();
+  bool _saving = false;
+  String? _error;
   late final TextEditingController _nameController;
   late final TextEditingController _descriptionController;
   late final TextEditingController _quantityController;
@@ -1346,135 +1373,190 @@ class _CargoFormDialogState extends State<_CargoFormDialog> {
     super.dispose();
   }
 
-  void _submit() {
+  Future<void> _submit() async {
+    if (_saving) return;
     if (!_formKey.currentState!.validate()) return;
-    Navigator.pop(
-      context,
-      Cargo(
-        id: widget.existing?.id ?? widget.nextId,
-        name: _nameController.text.trim(),
-        description: _descriptionController.text.trim(),
-        quantity: double.parse(_quantityController.text.trim()),
-        unitOfMeasureId: _unitId,
-        unitAbbreviation: _unitOptions[_unitId]!,
-        unitHeightM: double.parse(_heightController.text.trim()),
-        unitWidthM: double.parse(_widthController.text.trim()),
-        unitLengthM: double.parse(_lengthController.text.trim()),
-      ),
-    );
+    FocusScope.of(context).unfocus();
+    setState(() {
+      _saving = true;
+      _error = null;
+    });
+    try {
+      await widget.onSave(
+        Cargo(
+          id: widget.existing?.id ?? widget.nextId,
+          name: _nameController.text.trim(),
+          description: _descriptionController.text.trim(),
+          quantity: double.parse(_quantityController.text.trim()),
+          unitOfMeasureId: _unitId,
+          unitAbbreviation: _unitOptions[_unitId]!,
+          unitHeightM: double.parse(_heightController.text.trim()),
+          unitWidthM: double.parse(_widthController.text.trim()),
+          unitLengthM: double.parse(_lengthController.text.trim()),
+        ),
+      );
+      if (!mounted) return;
+      setState(() => _saving = false);
+      Navigator.pop(context);
+    } catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _saving = false;
+        _error = HarbourApiException.from(error).message;
+      });
+    }
   }
 
   @override
-  Widget build(BuildContext context) => AlertDialog(
-    title: Text(widget.existing == null ? 'Register cargo' : 'Edit cargo'),
-    content: SizedBox(
-      width: 720,
-      child: Form(
-        key: _formKey,
-        child: SingleChildScrollView(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              const Text(
-                'Fields follow cargos and unit_of_measures in the ERD.',
-                style: TextStyle(color: Color(0xFF60717F), fontSize: 12),
-              ),
-              const SizedBox(height: 16),
-              TextFormField(
-                controller: _nameController,
-                decoration: const InputDecoration(labelText: 'Cargo name'),
-                validator: _requiredText,
-              ),
-              const SizedBox(height: 12),
-              TextFormField(
-                controller: _descriptionController,
-                minLines: 2,
-                maxLines: 4,
-                decoration: const InputDecoration(labelText: 'Description'),
-                validator: _requiredText,
-              ),
-              const SizedBox(height: 12),
-              Wrap(
-                spacing: 12,
-                runSpacing: 12,
-                children: [
-                  SizedBox(
-                    width: 250,
-                    child: TextFormField(
-                      controller: _quantityController,
-                      keyboardType: const TextInputType.numberWithOptions(
-                        decimal: true,
-                      ),
-                      decoration: const InputDecoration(labelText: 'Quantity'),
-                      validator: _positiveNumber,
+  Widget build(BuildContext context) => PopScope(
+    canPop: !_saving,
+    child: AlertDialog(
+      title: Text(widget.existing == null ? 'Register cargo' : 'Edit cargo'),
+      content: SizedBox(
+        width: 720,
+        child: Form(
+          key: _formKey,
+          child: SingleChildScrollView(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (_error != null) ...[
+                  Text(
+                    _error!,
+                    style: TextStyle(
+                      color: Theme.of(context).colorScheme.error,
                     ),
                   ),
-                  SizedBox(
-                    width: 250,
-                    child: DropdownButtonFormField<int>(
-                      initialValue: _unitId,
-                      decoration: const InputDecoration(
-                        labelText: 'Unit of measure',
-                      ),
-                      items: _unitOptions.entries
-                          .map(
-                            (entry) => DropdownMenuItem(
-                              value: entry.key,
-                              child: Text('${entry.value} (UOM-${entry.key})'),
-                            ),
-                          )
-                          .toList(),
-                      onChanged: (value) => setState(
-                        () => _unitId = value ?? _unitOptions.keys.first,
+                  const SizedBox(height: 12),
+                ],
+                const Text(
+                  'Fields follow cargos and unit_of_measures in the ERD.',
+                  style: TextStyle(color: Color(0xFF60717F), fontSize: 12),
+                ),
+                const SizedBox(height: 16),
+                TextFormField(
+                  enabled: !_saving,
+                  controller: _nameController,
+                  decoration: const InputDecoration(labelText: 'Cargo name'),
+                  validator: _requiredText,
+                ),
+                const SizedBox(height: 12),
+                TextFormField(
+                  enabled: !_saving,
+                  controller: _descriptionController,
+                  minLines: 2,
+                  maxLines: 4,
+                  decoration: const InputDecoration(labelText: 'Description'),
+                  validator: _requiredText,
+                ),
+                const SizedBox(height: 12),
+                Wrap(
+                  spacing: 12,
+                  runSpacing: 12,
+                  children: [
+                    SizedBox(
+                      width: 250,
+                      child: TextFormField(
+                        enabled: !_saving,
+                        controller: _quantityController,
+                        keyboardType: const TextInputType.numberWithOptions(
+                          decimal: true,
+                        ),
+                        decoration: const InputDecoration(
+                          labelText: 'Quantity',
+                        ),
+                        validator: _positiveNumber,
                       ),
                     ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 12),
-              const Text(
-                'Unit dimensions (metres)',
-                style: TextStyle(fontWeight: FontWeight.w700),
-              ),
-              const SizedBox(height: 8),
-              Wrap(
-                spacing: 12,
-                runSpacing: 12,
-                children: [
-                  _DimensionField(
-                    controller: _heightController,
-                    label: 'Height',
-                  ),
-                  _DimensionField(controller: _widthController, label: 'Width'),
-                  _DimensionField(
-                    controller: _lengthController,
-                    label: 'Length',
-                  ),
-                ],
-              ),
-            ],
+                    SizedBox(
+                      width: 250,
+                      child: DropdownButtonFormField<int>(
+                        initialValue: _unitId,
+                        isExpanded: true,
+                        decoration: const InputDecoration(
+                          labelText: 'Unit of measure',
+                        ),
+                        items: _unitOptions.entries
+                            .map(
+                              (entry) => DropdownMenuItem(
+                                value: entry.key,
+                                child: Text(
+                                  '${entry.value} (UOM-${entry.key})',
+                                ),
+                              ),
+                            )
+                            .toList(),
+                        onChanged: _saving
+                            ? null
+                            : (value) => setState(
+                                () =>
+                                    _unitId = value ?? _unitOptions.keys.first,
+                              ),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 12),
+                const Text(
+                  'Unit dimensions (metres)',
+                  style: TextStyle(fontWeight: FontWeight.w700),
+                ),
+                const SizedBox(height: 8),
+                Wrap(
+                  spacing: 12,
+                  runSpacing: 12,
+                  children: [
+                    _DimensionField(
+                      enabled: !_saving,
+                      controller: _heightController,
+                      label: 'Height',
+                    ),
+                    _DimensionField(
+                      enabled: !_saving,
+                      controller: _widthController,
+                      label: 'Width',
+                    ),
+                    _DimensionField(
+                      enabled: !_saving,
+                      controller: _lengthController,
+                      label: 'Length',
+                    ),
+                  ],
+                ),
+              ],
+            ),
           ),
         ),
       ),
-    ),
-    actions: [
-      TextButton(
-        onPressed: () => Navigator.pop(context),
-        child: const Text('Cancel'),
-      ),
-      FilledButton(
-        onPressed: _submit,
-        child: Text(
-          widget.existing == null ? 'Register cargo' : 'Save changes',
+      actions: [
+        TextButton(
+          onPressed: _saving ? null : () => Navigator.pop(context),
+          child: const Text('Cancel'),
         ),
-      ),
-    ],
+        FilledButton(
+          onPressed: _saving ? null : _submit,
+          child: Text(
+            _saving
+                ? 'Saving…'
+                : widget.existing == null
+                ? 'Register cargo'
+                : 'Save changes',
+          ),
+        ),
+      ],
+    ),
   );
 }
 
 class _DimensionField extends StatelessWidget {
-  const _DimensionField({required this.controller, required this.label});
+  const _DimensionField({
+    required this.controller,
+    required this.label,
+    this.enabled = true,
+  });
+
+  final bool enabled;
 
   final TextEditingController controller;
   final String label;
@@ -1483,6 +1565,7 @@ class _DimensionField extends StatelessWidget {
   Widget build(BuildContext context) => SizedBox(
     width: 180,
     child: TextFormField(
+      enabled: enabled,
       controller: controller,
       keyboardType: const TextInputType.numberWithOptions(decimal: true),
       decoration: InputDecoration(labelText: '$label (m)'),
@@ -1494,12 +1577,14 @@ class _DimensionField extends StatelessWidget {
 class _ContainerFormDialog extends StatefulWidget {
   const _ContainerFormDialog({
     required this.nextId,
+    required this.onSave,
     required this.sizes,
     required this.cargos,
     this.existing,
   });
 
   final int nextId;
+  final Future<void> Function(CargoContainer) onSave;
   final List<ContainerStandardizedSize> sizes;
   final List<Cargo> cargos;
   final CargoContainer? existing;
@@ -1510,6 +1595,8 @@ class _ContainerFormDialog extends StatefulWidget {
 
 class _ContainerFormDialogState extends State<_ContainerFormDialog> {
   final _formKey = GlobalKey<FormState>();
+  bool _saving = false;
+  String? _error;
   late final TextEditingController _cinController;
   late final Set<int> _cargoIds;
   int? _sizeId;
@@ -1531,134 +1618,172 @@ class _ContainerFormDialogState extends State<_ContainerFormDialog> {
     super.dispose();
   }
 
-  void _submit() {
+  Future<void> _submit() async {
+    if (_saving) return;
     if (!_formKey.currentState!.validate() || _sizeId == null) return;
     final size = widget.sizes.firstWhere((item) => item.id == _sizeId);
-    Navigator.pop(
-      context,
-      CargoContainer(
-        id: widget.existing?.id ?? widget.nextId,
-        cin: _cinController.text.trim().toUpperCase(),
-        size: size,
-        cargoIds: _cargoIds.toList()..sort(),
-      ),
-    );
+    FocusScope.of(context).unfocus();
+    setState(() {
+      _saving = true;
+      _error = null;
+    });
+    try {
+      await widget.onSave(
+        CargoContainer(
+          id: widget.existing?.id ?? widget.nextId,
+          cin: _cinController.text.trim().toUpperCase(),
+          size: size,
+          cargoIds: _cargoIds.toList()..sort(),
+        ),
+      );
+      if (!mounted) return;
+      setState(() => _saving = false);
+      Navigator.pop(context);
+    } catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _saving = false;
+        _error = HarbourApiException.from(error).message;
+      });
+    }
   }
 
   @override
-  Widget build(BuildContext context) => AlertDialog(
-    title: Text(
-      widget.existing == null ? 'Register container' : 'Manage container links',
-    ),
-    content: SizedBox(
-      width: 680,
-      child: Form(
-        key: _formKey,
-        child: SingleChildScrollView(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              const Text(
-                'Container details use containers, container_standardized_sizes, and container_cargos.',
-                style: TextStyle(color: Color(0xFF60717F), fontSize: 12),
-              ),
-              const SizedBox(height: 16),
-              Wrap(
-                spacing: 12,
-                runSpacing: 12,
-                children: [
-                  SizedBox(
-                    width: 280,
-                    child: TextFormField(
-                      controller: _cinController,
-                      textCapitalization: TextCapitalization.characters,
-                      maxLength: 11,
-                      decoration: const InputDecoration(
-                        labelText: 'Container identification number (CIN)',
-                        counterText: '',
-                      ),
-                      validator: (value) {
-                        final text = (value?.trim() ?? '').toUpperCase();
-                        if (!RegExp(r'^[A-Z]{4}[0-9]{7}$').hasMatch(text)) {
-                          return 'Use 4 letters followed by 7 digits';
-                        }
-                        return null;
-                      },
+  Widget build(BuildContext context) => PopScope(
+    canPop: !_saving,
+    child: AlertDialog(
+      title: Text(
+        widget.existing == null
+            ? 'Register container'
+            : 'Manage container links',
+      ),
+      content: SizedBox(
+        width: 680,
+        child: Form(
+          key: _formKey,
+          child: SingleChildScrollView(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (_error != null) ...[
+                  Text(
+                    _error!,
+                    style: TextStyle(
+                      color: Theme.of(context).colorScheme.error,
                     ),
                   ),
-                  SizedBox(
-                    width: 280,
-                    child: DropdownButtonFormField<int>(
-                      initialValue: _sizeId,
-                      decoration: const InputDecoration(
-                        labelText: 'Standardized size',
-                      ),
-                      items: widget.sizes
-                          .map(
-                            (size) => DropdownMenuItem(
-                              value: size.id,
-                              child: Text('${size.label} (SIZE-${size.id})'),
-                            ),
-                          )
-                          .toList(),
-                      onChanged: widget.sizes.isEmpty
-                          ? null
-                          : (value) => setState(() => _sizeId = value),
-                      validator: (value) => value == null
-                          ? 'No standardized size is available'
-                          : null,
-                    ),
-                  ),
+                  const SizedBox(height: 12),
                 ],
-              ),
-              const SizedBox(height: 18),
-              const Text(
-                'Linked cargo records',
-                style: TextStyle(fontWeight: FontWeight.w800),
-              ),
-              const SizedBox(height: 8),
-              const Text(
-                'Selections update the container_cargos relationship.',
-                style: TextStyle(color: Color(0xFF60717F), fontSize: 12),
-              ),
-              const SizedBox(height: 10),
-              Wrap(
-                spacing: 8,
-                runSpacing: 8,
-                children: widget.cargos
-                    .map(
-                      (cargo) => FilterChip(
-                        label: Text('CGO-${cargo.id} · ${cargo.name}'),
-                        selected: _cargoIds.contains(cargo.id),
-                        onSelected: (selected) => setState(() {
-                          if (selected) {
-                            _cargoIds.add(cargo.id);
-                          } else {
-                            _cargoIds.remove(cargo.id);
+                const Text(
+                  'Container details use containers, container_standardized_sizes, and container_cargos.',
+                  style: TextStyle(color: Color(0xFF60717F), fontSize: 12),
+                ),
+                const SizedBox(height: 16),
+                Wrap(
+                  spacing: 12,
+                  runSpacing: 12,
+                  children: [
+                    SizedBox(
+                      width: 280,
+                      child: TextFormField(
+                        enabled: !_saving,
+                        controller: _cinController,
+                        textCapitalization: TextCapitalization.characters,
+                        maxLength: 11,
+                        decoration: const InputDecoration(
+                          labelText: 'Container identification number (CIN)',
+                          counterText: '',
+                        ),
+                        validator: (value) {
+                          final text = (value?.trim() ?? '').toUpperCase();
+                          if (!RegExp(r'^[A-Z]{4}[0-9]{7}$').hasMatch(text)) {
+                            return 'Use 4 letters followed by 7 digits';
                           }
-                        }),
+                          return null;
+                        },
                       ),
-                    )
-                    .toList(),
-              ),
-            ],
+                    ),
+                    SizedBox(
+                      width: 280,
+                      child: DropdownButtonFormField<int>(
+                        initialValue: _sizeId,
+                        isExpanded: true,
+                        decoration: const InputDecoration(
+                          labelText: 'Standardized size',
+                        ),
+                        items: widget.sizes
+                            .map(
+                              (size) => DropdownMenuItem(
+                                value: size.id,
+                                child: Text('${size.label} (SIZE-${size.id})'),
+                              ),
+                            )
+                            .toList(),
+                        onChanged: _saving || widget.sizes.isEmpty
+                            ? null
+                            : (value) => setState(() => _sizeId = value),
+                        validator: (value) => value == null
+                            ? 'No standardized size is available'
+                            : null,
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 18),
+                const Text(
+                  'Linked cargo records',
+                  style: TextStyle(fontWeight: FontWeight.w800),
+                ),
+                const SizedBox(height: 8),
+                const Text(
+                  'Selections update the container_cargos relationship.',
+                  style: TextStyle(color: Color(0xFF60717F), fontSize: 12),
+                ),
+                const SizedBox(height: 10),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: widget.cargos
+                      .map(
+                        (cargo) => FilterChip(
+                          label: Text('CGO-${cargo.id} Â· ${cargo.name}'),
+                          selected: _cargoIds.contains(cargo.id),
+                          onSelected: _saving
+                              ? null
+                              : (selected) => setState(() {
+                                  if (selected) {
+                                    _cargoIds.add(cargo.id);
+                                  } else {
+                                    _cargoIds.remove(cargo.id);
+                                  }
+                                }),
+                        ),
+                      )
+                      .toList(),
+                ),
+              ],
+            ),
           ),
         ),
       ),
-    ),
-    actions: [
-      TextButton(
-        onPressed: () => Navigator.pop(context),
-        child: const Text('Cancel'),
-      ),
-      FilledButton(
-        onPressed: _submit,
-        child: Text(
-          widget.existing == null ? 'Register container' : 'Save links',
+      actions: [
+        TextButton(
+          onPressed: _saving ? null : () => Navigator.pop(context),
+          child: const Text('Cancel'),
         ),
-      ),
-    ],
+        FilledButton(
+          onPressed: _saving ? null : _submit,
+          child: Text(
+            _saving
+                ? 'Saving…'
+                : widget.existing == null
+                ? 'Register container'
+                : 'Save links',
+          ),
+        ),
+      ],
+    ),
   );
 }
 
@@ -1986,7 +2111,7 @@ class _ShippingLabelFormDialogState extends State<_ShippingLabelFormDialog> {
                         children: widget.cargos
                             .map(
                               (cargo) => FilterChip(
-                                label: Text('CGO-${cargo.id} · ${cargo.name}'),
+                                label: Text('CGO-${cargo.id} Â· ${cargo.name}'),
                                 selected: _cargoIds.contains(cargo.id),
                                 onSelected: (selected) => setState(() {
                                   if (selected) {
@@ -2023,7 +2148,7 @@ class _ShippingLabelFormDialogState extends State<_ShippingLabelFormDialog> {
                                 crossAxisAlignment: CrossAxisAlignment.start,
                                 children: [
                                   Text(
-                                    'CGO-${cargo.id} · ${cargo.name}',
+                                    'CGO-${cargo.id} Â· ${cargo.name}',
                                     style: const TextStyle(
                                       fontWeight: FontWeight.w700,
                                     ),

@@ -1,17 +1,14 @@
 import 'package:flutter/material.dart';
 
+import '../../api/harbour_api.dart';
+import '../../gen/harbour/types/v1/company.pb.dart' as pb;
 import '../control_common.dart';
-import '../control_models.dart';
+import 'company_dialogs.dart';
 
 class ControlOrganizationPage extends StatefulWidget {
-  const ControlOrganizationPage({
-    super.key,
-    required this.tenants,
-    required this.companies,
-  });
-
-  final List<TenantRecord> tenants;
-  final List<CompanyRecord> companies;
+  const ControlOrganizationPage({super.key, this.gateway, this.onChanged});
+  final CompanyGateway? gateway;
+  final Future<void> Function()? onChanged;
 
   @override
   State<ControlOrganizationPage> createState() =>
@@ -19,254 +16,260 @@ class ControlOrganizationPage extends StatefulWidget {
 }
 
 class _ControlOrganizationPageState extends State<ControlOrganizationPage> {
+  List<pb.Company> _companies = [];
   String _query = '';
+  String? _error;
+  bool _loading = false;
+  bool _busy = false;
+  int _generation = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  @override
+  void didUpdateWidget(covariant ControlOrganizationPage oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!identical(oldWidget.gateway, widget.gateway)) {
+      _companies = [];
+      _load();
+    }
+  }
+
+  Future<void> _load() async {
+    final generation = ++_generation;
+    final api = widget.gateway;
+    if (api == null) {
+      setState(() {
+        _error = 'Sign in to load company records.';
+        _loading = false;
+      });
+      return;
+    }
+    setState(() {
+      _loading = true;
+      _error = null;
+    });
+    try {
+      final companies = await api.listCompanies();
+      if (!mounted || generation != _generation) return;
+      setState(() {
+        _companies = companies;
+      });
+    } catch (error) {
+      if (!mounted || generation != _generation) return;
+      setState(() {
+        _error = HarbourApiException.from(error).message;
+      });
+    } finally {
+      if (mounted && generation == _generation) {
+        setState(() {
+          _loading = false;
+        });
+      }
+    }
+  }
+
+  Future<void> _open({
+    pb.Company? company,
+    bool addresses = false,
+    bool remove = false,
+  }) async {
+    final api = widget.gateway;
+    if (api == null || _busy) return;
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    try {
+      final latest = company == null
+          ? null
+          : await api.getCompany(company.id.toInt());
+      if (!mounted || !identical(api, widget.gateway)) return;
+      final changed = await showDialog<bool>(
+        context: context,
+        barrierDismissible: false,
+        builder: (_) => remove
+            ? CompanyConfirmDialog(
+                title: 'Delete company?',
+                message: 'Remove ${latest!.name} from active company records?',
+                actionLabel: 'Delete company',
+                onConfirm: () => api.deleteCompany(latest.id.toInt()),
+              )
+            : addresses
+            ? CompanyAddressesDialog(company: latest!, gateway: api)
+            : CompanyEditDialog(
+                company: latest,
+                onSave: (value) async {
+                  if (latest == null) {
+                    await api.createCompany(
+                      pb.CompanyCreate(
+                        name: value.name,
+                        registrationCode: value.registrationCode,
+                        email: value.email,
+                        phoneNumber: value.phoneNumber,
+                      ),
+                    );
+                  } else {
+                    await api.updateCompany(value);
+                  }
+                },
+              ),
+      );
+      if (changed == true && mounted && identical(api, widget.gateway)) {
+        await _load();
+        await widget.onChanged?.call();
+      }
+    } catch (error) {
+      if (mounted) {
+        setState(() {
+          _error = HarbourApiException.from(error).message;
+        });
+      }
+    } finally {
+      if (mounted) {
+        setState(() {
+          _busy = false;
+        });
+      }
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
-    final query = _query.toLowerCase().trim();
-    final companies = widget.companies
+    final query = _query.trim().toLowerCase();
+    final companies = _companies
         .where(
-          (item) =>
-              query.isEmpty ||
-              item.name.toLowerCase().contains(query) ||
-              item.registrationCode.toLowerCase().contains(query),
+          (c) => '${c.name} ${c.registrationCode} ${c.email}'
+              .toLowerCase()
+              .contains(query),
         )
         .toList();
-    final tenant = widget.tenants.first;
-
+    final disabled = _busy || _loading || widget.gateway == null;
     return SingleChildScrollView(
       padding: const EdgeInsets.all(24),
-      child: Column(
-        children: [
-          ControlSectionCard(
-            title: 'Tenant account',
-            subtitle: 'Mapped to tenants and the root user relationship',
-            action: OutlinedButton.icon(
-              onPressed: () => _showTerminationDialog(context, tenant),
-              icon: const Icon(Icons.cancel_outlined, size: 17),
-              label: const Text('Request termination'),
-            ),
-            child: Wrap(
-              spacing: 28,
-              runSpacing: 14,
-              children: [
-                _TenantFact(label: 'Tenant ID', value: 'TNT-${tenant.id}'),
-                _TenantFact(label: 'Tenant name', value: tenant.name),
-                _TenantFact(label: 'Company', value: tenant.companyName),
-                _TenantFact(label: 'Root user', value: tenant.rootUser),
-                _TenantFact(
-                  label: 'Created',
-                  value: formatControlDateTime(tenant.createdAt),
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(height: 16),
-          SchemaGapNotice(
-            message:
-                'The Project I report requires company access links and tenant termination requests, but the supplied schema has no dedicated tables for these records. Buttons remain mock UI until the team defines those entities.',
-          ),
-          const SizedBox(height: 16),
-          ControlSectionCard(
-            title: 'Company profiles',
-            subtitle: 'companies + company_addresses + company_profile_images',
-            action: FilledButton.icon(
-              onPressed: () => _showCompanyDialog(context),
-              icon: const Icon(Icons.add_business_rounded, size: 17),
-              label: const Text('Create company'),
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                SizedBox(
-                  width: 380,
-                  child: TextField(
-                    onChanged: (value) => setState(() => _query = value),
-                    decoration: const InputDecoration(
-                      hintText: 'Search company or registration code',
-                      prefixIcon: Icon(Icons.search_rounded),
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 12),
-                ControlTableWrapper(
-                  table: DataTable(
-                    columns: const [
-                      DataColumn(label: Text('COMPANY')),
-                      DataColumn(label: Text('REGISTRATION')),
-                      DataColumn(label: Text('CONTACT')),
-                      DataColumn(label: Text('ADDRESS')),
-                      DataColumn(label: Text('PROFILE IMAGE')),
-                      DataColumn(label: Text('ACTIONS')),
-                    ],
-                    rows: companies
-                        .map(
-                          (company) => DataRow(
-                            cells: [
-                              DataCell(
-                                Text(
-                                  company.name,
-                                  style: const TextStyle(
-                                    fontWeight: FontWeight.w700,
-                                  ),
-                                ),
-                              ),
-                              DataCell(Text(company.registrationCode)),
-                              DataCell(
-                                Text(
-                                  '${company.email}\n${company.phoneNumber}',
-                                ),
-                              ),
-                              DataCell(
-                                SizedBox(
-                                  width: 210,
-                                  child: Text(company.address),
-                                ),
-                              ),
-                              DataCell(Text(company.profileImageName)),
-                              DataCell(
-                                Row(
-                                  children: [
-                                    IconButton(
-                                      tooltip: 'Edit company',
-                                      onPressed: () =>
-                                          _showCompanyDialog(context),
-                                      icon: const Icon(Icons.edit_outlined),
-                                    ),
-                                    IconButton(
-                                      tooltip: 'Create access link',
-                                      onPressed: () => showMockAction(
-                                        context,
-                                        'Company access link prepared.',
-                                      ),
-                                      icon: const Icon(Icons.link_rounded),
-                                    ),
-                                    IconButton(
-                                      tooltip: 'Remove company',
-                                      onPressed: () => showMockAction(
-                                        context,
-                                        'Company removal confirmation opened.',
-                                      ),
-                                      icon: const Icon(
-                                        Icons.delete_outline_rounded,
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                            ],
-                          ),
-                        )
-                        .toList(),
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Future<void> _showCompanyDialog(BuildContext context) => showDialog<void>(
-    context: context,
-    builder: (context) => AlertDialog(
-      title: const Text('Company profile'),
-      content: const SizedBox(
-        width: 500,
+      child: ControlSectionCard(
+        title: 'Companies',
+        subtitle: 'Manage company details and addresses.',
+        action: FilledButton.icon(
+          onPressed: disabled ? null : () => _open(),
+          icon: const Icon(Icons.add_business),
+          label: const Text('Create company'),
+        ),
         child: Column(
-          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            TextField(decoration: InputDecoration(labelText: 'Company name')),
-            SizedBox(height: 12),
-            TextField(
-              decoration: InputDecoration(labelText: 'Registration code'),
-            ),
-            SizedBox(height: 12),
             Row(
               children: [
                 Expanded(
                   child: TextField(
-                    decoration: InputDecoration(labelText: 'Email'),
+                    onChanged: (value) => setState(() {
+                      _query = value;
+                    }),
+                    decoration: const InputDecoration(
+                      labelText: 'Search company, registration or email',
+                      prefixIcon: Icon(Icons.search),
+                    ),
                   ),
                 ),
-                SizedBox(width: 10),
-                Expanded(
-                  child: TextField(
-                    decoration: InputDecoration(labelText: 'Phone number'),
-                  ),
+                IconButton(
+                  tooltip: 'Refresh companies',
+                  onPressed: disabled ? null : _load,
+                  icon: const Icon(Icons.refresh),
                 ),
               ],
             ),
-            SizedBox(height: 12),
-            TextField(
-              maxLines: 2,
-              decoration: InputDecoration(labelText: 'Address'),
+            if (_loading) const LinearProgressIndicator(),
+            if (_error != null)
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 12),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        _error!,
+                        style: TextStyle(
+                          color: Theme.of(context).colorScheme.error,
+                        ),
+                      ),
+                    ),
+                    TextButton(
+                      onPressed: disabled ? null : _load,
+                      child: const Text('Retry'),
+                    ),
+                  ],
+                ),
+              ),
+            const SizedBox(height: 12),
+            if (companies.isEmpty && !_loading && _error == null)
+              const Text('No companies found.'),
+            ControlTableWrapper(
+              table: DataTable(
+                columns: const [
+                  DataColumn(label: Text('COMPANY')),
+                  DataColumn(label: Text('REGISTRATION')),
+                  DataColumn(label: Text('CONTACT')),
+                  DataColumn(label: Text('ADDRESSES')),
+                  DataColumn(label: Text('ACTIONS')),
+                ],
+                rows: companies
+                    .map(
+                      (c) => DataRow(
+                        cells: [
+                          DataCell(Text(c.name)),
+                          DataCell(Text(c.registrationCode)),
+                          DataCell(Text('${c.email}\n${c.phoneNumber}')),
+                          DataCell(
+                            SizedBox(
+                              width: 240,
+                              child: Text(
+                                c.addresses.isEmpty
+                                    ? 'No addresses'
+                                    : c.addresses
+                                          .map(formatCompanyAddress)
+                                          .join('\n'),
+                              ),
+                            ),
+                          ),
+                          DataCell(
+                            Row(
+                              children: [
+                                IconButton(
+                                  tooltip: 'Edit company',
+                                  onPressed: disabled
+                                      ? null
+                                      : () => _open(company: c),
+                                  icon: const Icon(Icons.edit_outlined),
+                                ),
+                                IconButton(
+                                  tooltip: 'Manage addresses',
+                                  onPressed: disabled
+                                      ? null
+                                      : () =>
+                                            _open(company: c, addresses: true),
+                                  icon: const Icon(Icons.location_on_outlined),
+                                ),
+                                IconButton(
+                                  tooltip: 'Delete company',
+                                  onPressed: disabled
+                                      ? null
+                                      : () => _open(company: c, remove: true),
+                                  icon: const Icon(Icons.delete_outline),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
+                      ),
+                    )
+                    .toList(),
+              ),
             ),
           ],
         ),
       ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.pop(context),
-          child: const Text('Cancel'),
-        ),
-        FilledButton(
-          onPressed: () {
-            Navigator.pop(context);
-            showMockAction(context, 'Company profile saved locally.');
-          },
-          child: const Text('Save mock'),
-        ),
-      ],
-    ),
-  );
-
-  Future<void> _showTerminationDialog(
-    BuildContext context,
-    TenantRecord tenant,
-  ) => showDialog<void>(
-    context: context,
-    builder: (context) => AlertDialog(
-      title: const Text('Request tenant termination'),
-      content: Text(
-        'This creates a mock termination request for ${tenant.name}. No account will be removed.',
-      ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.pop(context),
-          child: const Text('Cancel'),
-        ),
-        FilledButton(
-          onPressed: () {
-            Navigator.pop(context);
-            showMockAction(context, 'Tenant termination request recorded.');
-          },
-          child: const Text('Submit mock request'),
-        ),
-      ],
-    ),
-  );
-}
-
-class _TenantFact extends StatelessWidget {
-  const _TenantFact({required this.label, required this.value});
-
-  final String label;
-  final String value;
-
-  @override
-  Widget build(BuildContext context) => SizedBox(
-    width: 210,
-    child: Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(
-          label,
-          style: const TextStyle(color: Color(0xFF7E8C97), fontSize: 10),
-        ),
-        Text(value, style: const TextStyle(fontWeight: FontWeight.w700)),
-      ],
-    ),
-  );
+    );
+  }
 }

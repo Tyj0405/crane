@@ -1,4 +1,15 @@
+import '../gen/harbour/shipping/common/v1/update_shipping_item.pb.dart'
+    as shippingedit;
+import '../gen/harbour/shipping/movement/v1/update_shipping_movement_info.pb.dart'
+    as movementedit;
+import '../gen/harbour/dashboard/v1/service.connect.client.dart';
+import '../gen/harbour/dashboard/v1/service.pb.dart' as dashboardv1;
 import 'dart:convert';
+import '../gen/harbour/company/v1/service.connect.client.dart';
+import '../gen/harbour/company/v1/service.pb.dart' as companyv1;
+import '../gen/harbour/address/v1/service.connect.client.dart';
+import '../gen/harbour/address/v1/service.pb.dart' as addressv1;
+import '../gen/harbour/types/v1/address.pb.dart' as typesv1;
 import 'dart:typed_data';
 
 import 'package:connectrpc/connect.dart' as connect;
@@ -108,6 +119,9 @@ abstract interface class HarbourGateway {
   ShippingGateway get shipping;
   NotificationGateway get notifications;
   VesselGateway get vessels;
+  CompanyGateway get companies;
+  Future<dashboardv1.GetOperationalResourceCountsResponse>
+  getOperationalResourceCounts();
 
   Future<LoginResult> login({
     required String tenantId,
@@ -120,6 +134,106 @@ abstract interface class HarbourGateway {
   Future<void> submitEmailCode({required String email, required String code});
   Future<void> submitAuthenticatorCode(String code);
   Future<void> logout();
+}
+
+abstract interface class CompanyGateway {
+  Future<List<typesv1.Company>> listCompanies();
+  Future<typesv1.Company> getCompany(int id);
+  Future<int> createCompany(typesv1.CompanyCreate info);
+  Future<void> updateCompany(typesv1.Company info);
+  Future<void> deleteCompany(int id);
+  Future<int> createAddress(typesv1.AddressCreate info);
+  Future<void> updateAddress(typesv1.Address info);
+  Future<void> setCompanyAddresses(typesv1.Company info);
+}
+
+final class ConnectCompanyGateway implements CompanyGateway {
+  ConnectCompanyGateway(this._client, this._addresses);
+  final CompanyServiceClient _client;
+  final AddressServiceClient _addresses;
+
+  @override
+  Future<List<typesv1.Company>> listCompanies() async {
+    final companies = <typesv1.Company>[];
+    var page = 1;
+    while (true) {
+      final response = await _client.listCompanies(
+        companyv1.ListCompaniesRequest(
+          pagination: typesv1.PaginationRequest(page: page, pageSize: 100),
+        ),
+      );
+      companies.addAll(response.results);
+      if (page >= response.pagination.totalPage) return companies;
+      page++;
+    }
+  }
+
+  @override
+  Future<typesv1.Company> getCompany(int id) async => (await _client.getCompany(
+    companyv1.GetCompanyRequest(id: fixnum.Int64(id)),
+  )).info;
+
+  @override
+  Future<int> createCompany(typesv1.CompanyCreate info) async =>
+      (await _client.createCompany(
+        companyv1.CreateCompanyRequest(info: info),
+      )).createdId.toInt();
+
+  @override
+  Future<void> updateCompany(typesv1.Company info) async {
+    await _client.updateCompany(
+      companyv1.UpdateCompanyRequest(
+        info: info,
+        updateMask: protobuf.FieldMask(
+          paths: ['name', 'registration_code', 'email', 'phone_number'],
+        ),
+      ),
+    );
+  }
+
+  @override
+  Future<void> setCompanyAddresses(typesv1.Company info) async {
+    await _client.updateCompany(
+      companyv1.UpdateCompanyRequest(
+        info: info,
+        updateMask: protobuf.FieldMask(paths: ['addresses']),
+      ),
+    );
+  }
+
+  @override
+  Future<void> deleteCompany(int id) async {
+    await _client.deleteCompany(
+      companyv1.DeleteCompanyRequest(id: fixnum.Int64(id)),
+    );
+  }
+
+  @override
+  Future<int> createAddress(typesv1.AddressCreate info) async =>
+      (await _addresses.createAddress(
+        addressv1.CreateAddressRequest(info: info),
+      )).createdId.toInt();
+
+  @override
+  Future<void> updateAddress(typesv1.Address info) async {
+    await _addresses.updateAddress(
+      addressv1.UpdateAddressRequest(
+        info: info,
+        updateMask: protobuf.FieldMask(
+          paths: [
+            'unit_no',
+            'address_1',
+            'address_2',
+            'address_3',
+            'city',
+            'state',
+            'postcode',
+            'country_code',
+          ],
+        ),
+      ),
+    );
+  }
 }
 
 abstract interface class AccountGateway {
@@ -162,6 +276,31 @@ abstract interface class ContainerGateway {
 }
 
 abstract interface class ShippingGateway {
+  Future<void> updateShippingItem(
+    int itemId, {
+    int? cargoId,
+    String? remarks,
+    List<ShippingImageUpload> photos = const [],
+  });
+  Future<void> removeShippingItem(int itemId);
+
+  Future<void> updateMovement(
+    CargoMovement movement,
+    int vesselId,
+    String remarks,
+  );
+  Future<void> removeMovement(CargoMovement movement);
+  Future<void> updateMovementItem(
+    CargoMovement movement,
+    ShippingListItem item,
+  );
+  Future<void> removeMovementItem(CargoMovement movement, int itemId);
+  Future<void> removeMovementPhoto(
+    CargoMovement movement,
+    int itemId,
+    int fileId,
+  );
+
   Future<ShippingFormOptions> getShippingListFormOptions();
   Future<List<ShippingLabel>> listShippingLabels();
   Future<ShippingLabel> getShippingLabel(int labelId);
@@ -210,6 +349,7 @@ final class HarbourApi implements HarbourGateway {
       interceptors: [_authorizationInterceptor(), _jwtRefreshInterceptor()],
     );
     _authClient = AuthServiceClient(_transport);
+    _dashboardClient = UserDashboardServiceClient(_transport);
     _fileClient = FileServiceClient(_transport);
     account = ConnectAccountGateway(AccountServiceClient(_transport), (
       accessToken,
@@ -235,6 +375,10 @@ final class HarbourApi implements HarbourGateway {
       AdminNotificationServiceClient(_transport),
     );
     vessels = ConnectVesselGateway(VesselServiceClient(_transport));
+    companies = ConnectCompanyGateway(
+      CompanyServiceClient(_transport),
+      AddressServiceClient(_transport),
+    );
   }
 
   @override
@@ -242,6 +386,7 @@ final class HarbourApi implements HarbourGateway {
 
   late final connect.Transport _transport;
   late final AuthServiceClient _authClient;
+  late final UserDashboardServiceClient _dashboardClient;
   late final FileServiceClient _fileClient;
 
   String? _accessToken;
@@ -273,6 +418,20 @@ final class HarbourApi implements HarbourGateway {
 
   @override
   late final VesselGateway vessels;
+  @override
+  late final CompanyGateway companies;
+
+  @override
+  Future<dashboardv1.GetOperationalResourceCountsResponse>
+  getOperationalResourceCounts() async {
+    try {
+      return await _dashboardClient.getOperationalResourceCounts(
+        dashboardv1.GetOperationalResourceCountsRequest(),
+      );
+    } catch (error) {
+      throw HarbourApiException.from(error);
+    }
+  }
 
   connect.Interceptor _authorizationInterceptor() {
     return <I extends Object, O extends Object>(connect.AnyFn<I, O> next) {
@@ -1039,6 +1198,141 @@ final class ConnectContainerGateway implements ContainerGateway {
 }
 
 final class ConnectShippingGateway implements ShippingGateway {
+  @override
+  Future<void> updateShippingItem(
+    int itemId, {
+    int? cargoId,
+    String? remarks,
+    List<ShippingImageUpload> photos = const [],
+  }) async {
+    try {
+      final attachments = await _uploadItemPhotos(
+        ShippingListItem(
+          id: itemId,
+          cargoId: cargoId ?? 0,
+          cargoName: '',
+          pendingImages: photos,
+        ),
+      );
+      await _listClient.updateShippingListItem(
+        shippinglistservicev1.UpdateShippingListItemRequest(
+          id: fixnum.Int64(itemId),
+          item: shippingedit.UpdateShippingItem(
+            cargoId: cargoId == null ? null : fixnum.Int64(cargoId),
+            remarks: remarks,
+            images: attachments,
+          ),
+        ),
+      );
+    } catch (error) {
+      throw HarbourApiException.from(error);
+    }
+  }
+
+  @override
+  Future<void> removeShippingItem(int itemId) async {
+    try {
+      await _listClient.removeShippingListItem(
+        shippinglistservicev1.RemoveShippingListItemRequest(
+          id: fixnum.Int64(itemId),
+        ),
+      );
+    } catch (error) {
+      throw HarbourApiException.from(error);
+    }
+  }
+
+  @override
+  Future<void> updateMovement(
+    CargoMovement movement,
+    int vesselId,
+    String remarks,
+  ) async {
+    try {
+      await _movementClient.updateShippingMovementInfo(
+        shippingmovementservicev1.UpdateShippingMovementInfoRequest(
+          movementType: _cargoMovementTypeToProto(movement.type),
+          shippingListId: fixnum.Int64(movement.shippingLabelId),
+          info: movementedit.UpdateShippingMovementInfo(
+            vesselId: fixnum.Int64(vesselId),
+            remarks: remarks,
+          ),
+        ),
+      );
+    } catch (error) {
+      throw HarbourApiException.from(error);
+    }
+  }
+
+  @override
+  Future<void> removeMovement(CargoMovement movement) async {
+    try {
+      await _movementClient.removeShippingMovement(
+        shippingmovementservicev1.RemoveShippingMovementRequest(
+          movementType: _cargoMovementTypeToProto(movement.type),
+          shippingListId: fixnum.Int64(movement.shippingLabelId),
+        ),
+      );
+    } catch (error) {
+      throw HarbourApiException.from(error);
+    }
+  }
+
+  @override
+  Future<void> updateMovementItem(
+    CargoMovement movement,
+    ShippingListItem item,
+  ) async {
+    try {
+      await _movementClient.updateShippingMovementItem(
+        shippingmovementservicev1.UpdateShippingMovementItemRequest(
+          movementType: _cargoMovementTypeToProto(movement.type),
+          id: fixnum.Int64(item.id),
+          item: shippingedit.UpdateShippingItem(
+            cargoId: fixnum.Int64(item.cargoId),
+            remarks: item.remarks,
+            images: await _uploadItemPhotos(item),
+          ),
+        ),
+      );
+    } catch (error) {
+      throw HarbourApiException.from(error);
+    }
+  }
+
+  @override
+  Future<void> removeMovementItem(CargoMovement movement, int itemId) async {
+    try {
+      await _movementClient.removeShippingMovementItem(
+        shippingmovementservicev1.RemoveShippingMovementItemRequest(
+          movementType: _cargoMovementTypeToProto(movement.type),
+          id: fixnum.Int64(itemId),
+        ),
+      );
+    } catch (error) {
+      throw HarbourApiException.from(error);
+    }
+  }
+
+  @override
+  Future<void> removeMovementPhoto(
+    CargoMovement movement,
+    int itemId,
+    int fileId,
+  ) async {
+    try {
+      await _movementClient.removeShippingMovementItemImage(
+        shippingmovementservicev1.RemoveShippingMovementItemImageRequest(
+          movementType: _cargoMovementTypeToProto(movement.type),
+          itemId: fixnum.Int64(itemId),
+          fileId: fixnum.Int64(fileId),
+        ),
+      );
+    } catch (error) {
+      throw HarbourApiException.from(error);
+    }
+  }
+
   ConnectShippingGateway(
     this._listClient,
     this._movementClient,

@@ -41,6 +41,8 @@ class MobileOperationsShell extends StatefulWidget {
     this.onGetCargoDetails,
     this.onListMovementVessels,
     this.onGetMovementDetails,
+    this.movementGateway,
+    this.onMovementChanged,
     this.onViewMovementFile,
     this.onRefreshNotifications,
     this.onMarkNotificationRead,
@@ -64,6 +66,8 @@ class MobileOperationsShell extends StatefulWidget {
   final Future<void> Function(CargoMovement) onCreateMovement;
   final Future<CargoDetailsSnapshot> Function(int cargoId)? onGetCargoDetails;
   final Future<Map<int, String>> Function()? onListMovementVessels;
+  final ShippingGateway? movementGateway;
+  final Future<void> Function()? onMovementChanged;
   final Future<CargoMovement> Function(CargoMovement)? onGetMovementDetails;
   final Future<Uint8List> Function(int fileId)? onViewMovementFile;
   final Future<void> Function()? onRefreshNotifications;
@@ -104,6 +108,8 @@ class _MobileOperationsShellState extends State<MobileOperationsShell> {
       onGetCargoDetails: widget.onGetCargoDetails,
       onListMovementVessels: widget.onListMovementVessels,
       onGetMovementDetails: widget.onGetMovementDetails,
+      movementGateway: widget.movementGateway,
+      onMovementChanged: widget.onMovementChanged,
       onViewMovementFile: widget.onViewMovementFile,
     ),
     MobileSection.incidents => MobileIncidentsPage(

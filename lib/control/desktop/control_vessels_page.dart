@@ -533,13 +533,12 @@ Future<VesselRecord?> _vesselEditorDialog(
         ? ''
         : vessel.locationId.toString(),
   );
-  final locationName = TextEditingController(text: vessel?.locationLabel);
   var type = vessel?.type ?? 'Container';
   var status = vessel?.status == VesselNavigationStatus.docking
       ? VesselNavigationStatus.underway
       : vessel?.status ?? VesselNavigationStatus.underway;
   var locationKind = vessel?.locationKind ?? VesselLocationKind.berth;
-  final result = await showDialog<VesselRecord>(
+  final route = DialogRoute<VesselRecord>(
     context: context,
     builder: (context) => StatefulBuilder(
       builder: (context, setState) => AlertDialog(
@@ -719,14 +718,6 @@ Future<VesselRecord?> _vesselEditorDialog(
                       ),
                     ],
                   ),
-                  const SizedBox(height: 12),
-                  TextFormField(
-                    controller: locationName,
-                    decoration: const InputDecoration(
-                      labelText: 'Location name',
-                    ),
-                    validator: _requiredVesselField,
-                  ),
                 ],
               ),
             ),
@@ -755,7 +746,9 @@ Future<VesselRecord?> _vesselEditorDialog(
                   status: status,
                   locationId: int.parse(locationId.text.trim()),
                   locationKind: locationKind,
-                  locationLabel: locationName.text.trim(),
+                  locationLabel:
+                      vessel?.locationLabel ??
+                      '${locationKind.label} ${locationId.text.trim()}',
                   updatedAt: vessel?.updatedAt ?? DateTime.now(),
                 ),
               );
@@ -766,6 +759,11 @@ Future<VesselRecord?> _vesselEditorDialog(
       ),
     ),
   );
+  final result = await Navigator.of(
+    context,
+    rootNavigator: true,
+  ).push<VesselRecord>(route);
+  await route.completed;
   name.dispose();
   imo.dispose();
   mmsi.dispose();
@@ -774,7 +772,6 @@ Future<VesselRecord?> _vesselEditorDialog(
   ownerId.dispose();
   ownerName.dispose();
   locationId.dispose();
-  locationName.dispose();
   return result;
 }
 

@@ -1,3 +1,4 @@
+import '../../api/harbour_api.dart';
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
@@ -17,9 +18,13 @@ class MobileCargoPage extends StatefulWidget {
     this.onGetCargoDetails,
     this.onListMovementVessels,
     this.onGetMovementDetails,
+    this.movementGateway,
+    this.onMovementChanged,
     this.onViewMovementFile,
   });
 
+  final ShippingGateway? movementGateway;
+  final Future<void> Function()? onMovementChanged;
   final List<Cargo> cargos;
   final List<ShippingLabel> labels;
   final List<CargoMovement> movements;
@@ -141,9 +146,9 @@ class _MobileCargoPageState extends State<MobileCargoPage> {
             for (final movement in history)
               ListTile(
                 contentPadding: EdgeInsets.zero,
-                title: Text('${movement.type.label} · ${movement.vesselName}'),
+                title: Text('${movement.type.label} Â· ${movement.vesselName}'),
                 subtitle: Text(
-                  'SHP-${movement.shippingLabelId} · ${formatDateTime(movement.createdAt)}',
+                  'SHP-${movement.shippingLabelId} Â· ${formatDateTime(movement.createdAt)}',
                 ),
                 trailing: const Icon(Icons.chevron_right),
                 onTap: () => Navigator.pop(context, movement),
@@ -162,6 +167,8 @@ class _MobileCargoPageState extends State<MobileCargoPage> {
     await showDialog<void>(
       context: context,
       builder: (_) => CargoMovementDetailsDialog(
+        gateway: widget.movementGateway,
+        onChanged: widget.onMovementChanged,
         movement: selected,
         loadDetails: widget.onGetMovementDetails,
         viewFile: widget.onViewMovementFile,
@@ -453,6 +460,7 @@ class _CargoUpdateSheetState extends State<_CargoUpdateSheet> {
               id: 10000 + widget.cargo.id,
               cargoId: widget.cargo.id,
               cargoName: widget.cargo.name,
+              remarks: remarks.isEmpty ? null : remarks,
               pendingImages: List.of(_photos),
             ),
           ],
@@ -502,7 +510,7 @@ class _CargoUpdateSheetState extends State<_CargoUpdateSheet> {
             ),
             const SizedBox(height: 5),
             Text(
-              'CGO-${widget.cargo.id} · ${widget.cargo.name}',
+              'CGO-${widget.cargo.id} Â· ${widget.cargo.name}',
               style: const TextStyle(color: Color(0xFF6F7F8B), fontSize: 11),
             ),
             const SizedBox(height: 14),
@@ -529,7 +537,7 @@ class _CargoUpdateSheetState extends State<_CargoUpdateSheet> {
                     (label) => DropdownMenuItem(
                       value: label,
                       child: Text(
-                        'SHP-${label.id} · ${label.shippingCompanyName}',
+                        'SHP-${label.id} Â· ${label.shippingCompanyName}',
                       ),
                     ),
                   )
@@ -622,7 +630,7 @@ class _CargoUpdateSheetState extends State<_CargoUpdateSheet> {
                     : () => _submit(vesselId, vessels[vesselId]!),
                 icon: const Icon(Icons.check_circle_outline_rounded),
                 label: Text(
-                  _submitting ? 'Saving…' : 'Confirm cargo operation',
+                  _submitting ? 'Savingâ€¦' : 'Confirm cargo operation',
                 ),
               ),
             ),

@@ -1,3 +1,4 @@
+import 'package:crane/operations/desktop/edit_shipping_item_dialog.dart';
 import 'dart:async';
 import 'dart:convert';
 
@@ -18,6 +19,103 @@ const _options = ShippingFormOptions(
 );
 
 void main() {
+  testWidgets('shipping item keeps photos after failed save and allows retry', (
+    tester,
+  ) async {
+    var attempts = 0;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: Builder(
+            builder: (context) => TextButton(
+              onPressed: () => showDialog<void>(
+                context: context,
+                builder: (_) => EditShippingItemDialog(
+                  item: const ShippingListItem(
+                    id: 91,
+                    cargoId: 5,
+                    cargoName: 'Cargo',
+                  ),
+                  cargoOptions: const {5: 'Cargo'},
+                  pickPhotos: () async => [_photo('new.png')],
+                  onSave: (id, remarks, photos) async {
+                    expect(id, 5);
+                    expect(remarks, 'New remarks');
+                    expect(photos.single.filename, 'new.png');
+                    if (++attempts == 1) throw Exception('Save failed');
+                  },
+                ),
+              ),
+              child: const Text('Open'),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('Open'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextFormField), 'New remarks');
+    await tester.tap(find.text('Add photos'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Save item'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Save failed'), findsOneWidget);
+    expect(find.text('new.png'), findsOneWidget);
+    await tester.tap(find.text('Save item'));
+    await tester.pumpAndSettle();
+    expect(attempts, 2);
+    expect(find.byType(EditShippingItemDialog), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+  testWidgets(
+    'shipping item removal requires confirmation and reloads details',
+    (tester) async {
+      var removed = false;
+      var loads = 0;
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: ShippingLabelDetailsDialog(
+              label: _label(),
+              loadDetails: (_) async {
+                loads++;
+                final original = _label();
+                return ShippingLabel(
+                  id: original.id,
+                  companyId: original.companyId,
+                  companyName: original.companyName,
+                  shippingCompanyId: original.shippingCompanyId,
+                  shippingCompanyName: original.shippingCompanyName,
+                  createdAt: original.createdAt,
+                  routes: original.routes,
+                  items: removed ? [] : original.items,
+                );
+              },
+              onRemoveItem: (id) async {
+                expect(id, 91);
+                removed = true;
+              },
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Remove item'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Cancel'));
+      await tester.pumpAndSettle();
+      expect(removed, false);
+      await tester.tap(find.text('Remove item'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(FilledButton, 'Remove item'));
+      await tester.pumpAndSettle();
+      expect(removed, true);
+      expect(loads, 2);
+      expect(find.text('Remove item'), findsNothing);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
   testWidgets('shipping photos can be selected and removed before submitting', (
     tester,
   ) async {
