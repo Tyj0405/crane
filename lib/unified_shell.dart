@@ -1391,6 +1391,9 @@ class _UnifiedHarbourShellState extends State<UnifiedHarbourShell> {
       onViewFile: _viewIncidentFile,
     ),
     HarbourSection.tasks => TaskPage(
+      administration: _api is AdministrationSource
+          ? (_api as AdministrationSource).administration
+          : null,
       tasks: _tasks,
       onCreate: _addTask,
       onAddLog: _addTaskLog,

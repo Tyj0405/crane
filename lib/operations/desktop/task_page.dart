@@ -1,3 +1,6 @@
+import '../../api/administration_api.dart';
+import '../../gen/harbour/types/v1/user.pb.dart' as types;
+import '../task_assignee_field.dart';
 import 'package:flutter/material.dart';
 
 import '../models.dart';
@@ -24,12 +27,14 @@ class TaskPage extends StatefulWidget {
     required this.onCreate,
     required this.onAddLog,
     required this.onAssign,
+    this.administration,
   });
 
   final List<PortTask> tasks;
   final ValueChanged<PortTask> onCreate;
   final void Function(PortTask, TaskLog) onAddLog;
   final TaskAssignmentCallback onAssign;
+  final AdministrationGateway? administration;
 
   @override
   State<TaskPage> createState() => _TaskPageState();
@@ -72,7 +77,8 @@ class _TaskPageState extends State<TaskPage> {
     );
     final task = await showDialog<PortTask>(
       context: context,
-      builder: (_) => _TaskForm(nextId: maxId + 1),
+      builder: (_) =>
+          _TaskForm(nextId: maxId + 1, administration: widget.administration),
     );
     if (task != null) widget.onCreate(task);
   }
@@ -94,7 +100,10 @@ class _TaskPageState extends State<TaskPage> {
 
     final choice = await showDialog<_TaskAssigneeOption>(
       context: context,
-      builder: (_) => _TaskAssignmentDialog(tasks: selected),
+      builder: (_) => _TaskAssignmentDialog(
+        tasks: selected,
+        administration: widget.administration,
+      ),
     );
     if (choice == null) return;
 
@@ -705,7 +714,11 @@ class _TaskCalendarDay extends StatelessWidget {
 }
 
 class _TaskAssignmentDialog extends StatefulWidget {
-  const _TaskAssignmentDialog({required this.tasks});
+  const _TaskAssignmentDialog({
+    required this.tasks,
+    required this.administration,
+  });
+  final AdministrationGateway? administration;
 
   final List<PortTask> tasks;
 
@@ -715,20 +728,14 @@ class _TaskAssignmentDialog extends StatefulWidget {
 
 class _TaskAssignmentDialogState extends State<_TaskAssignmentDialog> {
   final _form = GlobalKey<FormState>();
-  late final TextEditingController _assignedUserId = TextEditingController(
-    text: widget.tasks.length == 1 ? '${widget.tasks.first.userId}' : '',
-  );
-
-  @override
-  void dispose() {
-    _assignedUserId.dispose();
-    super.dispose();
-  }
+  types.User? _employee;
 
   void _save() {
     if (!_form.currentState!.validate()) return;
-    final id = int.parse(_assignedUserId.text);
-    Navigator.pop(context, _TaskAssigneeOption(id, 'User #$id'));
+    Navigator.pop(
+      context,
+      _TaskAssigneeOption(_employee!.id.toInt(), taskAssigneeName(_employee!)),
+    );
   }
 
   @override
@@ -751,16 +758,9 @@ class _TaskAssignmentDialogState extends State<_TaskAssignmentDialog> {
               style: const TextStyle(color: Color(0xFF667685), fontSize: 12),
             ),
             const SizedBox(height: 12),
-            TextFormField(
-              controller: _assignedUserId,
-              keyboardType: TextInputType.number,
-              decoration: const InputDecoration(labelText: 'Staff user ID'),
-              validator: (value) {
-                final id = int.tryParse(value?.trim() ?? '');
-                return id == null || id <= 0
-                    ? 'Enter a valid Staff user ID.'
-                    : null;
-              },
+            TaskAssigneeField(
+              gateway: widget.administration,
+              onChanged: (user) => _employee = user,
             ),
           ],
         ),
@@ -781,7 +781,8 @@ class _TaskAssignmentDialogState extends State<_TaskAssignmentDialog> {
 }
 
 class _TaskForm extends StatefulWidget {
-  const _TaskForm({required this.nextId});
+  const _TaskForm({required this.nextId, required this.administration});
+  final AdministrationGateway? administration;
   final int nextId;
 
   @override
@@ -792,35 +793,85 @@ class _TaskFormState extends State<_TaskForm> {
   final _form = GlobalKey<FormState>();
   final _name = TextEditingController();
   final _description = TextEditingController();
-  final _assignedUserId = TextEditingController();
+  types.User? _employee;
+  late DateTime _startAt = _initialStartTime();
+  static DateTime _initialStartTime() {
+    final now = DateTime.now();
+    return DateTime(now.year, now.month, now.day, now.hour, now.minute);
+  }
+
+  DateTime? _deadline;
+  String? _scheduleError;
   final _portId = TextEditingController(text: '1');
 
   @override
   void dispose() {
     _name.dispose();
     _description.dispose();
-    _assignedUserId.dispose();
     _portId.dispose();
     super.dispose();
+  }
+
+  Future<void> _pickSchedule(bool deadline) async {
+    final initial = deadline
+        ? (_deadline ?? _startAt.add(const Duration(hours: 1)))
+        : _startAt;
+    final date = await showDatePicker(
+      context: context,
+      initialDate: initial,
+      firstDate: DateTime(2000),
+      lastDate: DateTime(2100),
+      helpText: deadline ? 'Set deadline date' : 'Set start date',
+    );
+    if (date == null || !mounted) return;
+    final time = await showTimePicker(
+      context: context,
+      initialTime: TimeOfDay.fromDateTime(initial),
+      helpText: deadline ? 'Set deadline time' : 'Set start time',
+    );
+    if (time == null || !mounted) return;
+    setState(() {
+      final selected = DateTime(
+        date.year,
+        date.month,
+        date.day,
+        time.hour,
+        time.minute,
+      );
+      if (deadline) {
+        _deadline = selected;
+      } else {
+        _startAt = selected;
+      }
+      _scheduleError = null;
+    });
   }
 
   void _save() {
     if (!_form.currentState!.validate()) return;
     final now = DateTime.now();
-    final assignedUserId = int.parse(_assignedUserId.text);
+    if (_deadline == null || !_deadline!.isAfter(_startAt)) {
+      setState(
+        () => _scheduleError = _deadline == null
+            ? 'Set a deadline.'
+            : 'Deadline must be after the start time.',
+      );
+      return;
+    }
+    final assignedUserId = _employee!.id.toInt();
     final portId = int.parse(_portId.text);
     Navigator.pop(
       context,
       PortTask(
         id: widget.nextId,
         userId: assignedUserId,
-        assigneeName: 'User #$assignedUserId',
+        assigneeName: taskAssigneeName(_employee!),
         portId: portId,
         portName: 'Port #$portId',
         name: _name.text.trim(),
         description: _description.text.trim(),
-        startAt: now,
-        endAt: now.add(const Duration(hours: 8)),
+        startAt: _startAt,
+        endAt: _deadline!,
         createdBy: 101,
         createdByName: 'Port Administrator',
         createdAt: now,
@@ -842,50 +893,80 @@ class _TaskFormState extends State<_TaskForm> {
     title: const Text('Create daily task'),
     content: SizedBox(
       width: 500,
-      child: Form(
-        key: _form,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            TextFormField(
-              controller: _name,
-              decoration: const InputDecoration(labelText: 'Task name'),
-              validator: (value) => value == null || value.trim().isEmpty
-                  ? 'Task name is required.'
-                  : null,
-            ),
-            const SizedBox(height: 14),
-            TextFormField(
-              controller: _description,
-              maxLines: 3,
-              decoration: const InputDecoration(labelText: 'Description'),
-              validator: (value) => value == null || value.trim().isEmpty
-                  ? 'Description is required.'
-                  : null,
-            ),
-            const SizedBox(height: 14),
-            TextFormField(
-              controller: _assignedUserId,
-              keyboardType: TextInputType.number,
-              decoration: const InputDecoration(labelText: 'Assigned user ID'),
-              validator: (value) {
-                final id = int.tryParse(value?.trim() ?? '');
-                return id == null || id <= 0
-                    ? 'Enter a valid assigned user ID.'
-                    : null;
-              },
-            ),
-            const SizedBox(height: 14),
-            TextFormField(
-              controller: _portId,
-              keyboardType: TextInputType.number,
-              decoration: const InputDecoration(labelText: 'Port ID'),
-              validator: (value) {
-                final id = int.tryParse(value?.trim() ?? '');
-                return id == null || id <= 0 ? 'Enter a valid Port ID.' : null;
-              },
-            ),
-          ],
+      child: SingleChildScrollView(
+        child: Form(
+          key: _form,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              TextFormField(
+                controller: _name,
+                decoration: const InputDecoration(labelText: 'Task name'),
+                validator: (value) => value == null || value.trim().isEmpty
+                    ? 'Task name is required.'
+                    : null,
+              ),
+              const SizedBox(height: 14),
+              TextFormField(
+                controller: _description,
+                maxLines: 3,
+                decoration: const InputDecoration(labelText: 'Description'),
+                validator: (value) => value == null || value.trim().isEmpty
+                    ? 'Description is required.'
+                    : null,
+              ),
+              const SizedBox(height: 14),
+              TaskAssigneeField(
+                gateway: widget.administration,
+                onChanged: (user) => _employee = user,
+              ),
+              const SizedBox(height: 14),
+              const Text('Schedule set by administrator'),
+              ListTile(
+                contentPadding: EdgeInsets.zero,
+                title: const Text('Start date and time'),
+                subtitle: Text(formatDateTime(_startAt)),
+                trailing: IconButton(
+                  key: const ValueKey('task-start-picker'),
+                  tooltip: 'Set start date and time',
+                  onPressed: () => _pickSchedule(false),
+                  icon: const Icon(Icons.event),
+                ),
+              ),
+              ListTile(
+                contentPadding: EdgeInsets.zero,
+                title: const Text('Deadline (required)'),
+                subtitle: Text(
+                  _deadline == null
+                      ? 'Choose date and time'
+                      : formatDateTime(_deadline!),
+                ),
+                trailing: IconButton(
+                  key: const ValueKey('task-deadline-picker'),
+                  tooltip: 'Set deadline',
+                  onPressed: () => _pickSchedule(true),
+                  icon: const Icon(Icons.event),
+                ),
+              ),
+              if (_scheduleError != null)
+                Text(
+                  _scheduleError!,
+                  style: TextStyle(color: Theme.of(context).colorScheme.error),
+                ),
+              const SizedBox(height: 14),
+              TextFormField(
+                controller: _portId,
+                keyboardType: TextInputType.number,
+                decoration: const InputDecoration(labelText: 'Port ID'),
+                validator: (value) {
+                  final id = int.tryParse(value?.trim() ?? '');
+                  return id == null || id <= 0
+                      ? 'Enter a valid Port ID.'
+                      : null;
+                },
+              ),
+            ],
+          ),
         ),
       ),
     ),
