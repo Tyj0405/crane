@@ -19,14 +19,15 @@ void main() {
     expect(find.text('Recent incidents'), findsOneWidget);
 
     expect(find.byKey(const ValueKey('nav-terminals')), findsNothing);
-    await tester.tap(find.byKey(const ValueKey('nav-group-port')));
+    expect(find.byKey(const ValueKey('nav-group-port')), findsNothing);
+    await tester.tap(find.byKey(const ValueKey('nav-port')));
     await tester.pumpAndSettle();
-    expect(find.text('Port management'), findsOneWidget);
-    expect(find.byKey(const ValueKey('overview-terminals')), findsOneWidget);
+    expect(find.text('Ports'), findsOneWidget);
+    expect(find.textContaining('UI preview'), findsOneWidget);
     expect(find.byKey(const ValueKey('nav-terminals')), findsNothing);
-    await tester.tap(find.byKey(const ValueKey('nav-group-toggle-port')));
+    await tester.tap(find.byKey(const ValueKey('nav-storage')));
     await tester.pumpAndSettle();
-    expect(find.byKey(const ValueKey('nav-terminals')), findsOneWidget);
+    expect(find.text('Storage facilities'), findsOneWidget);
 
     await tester.tap(find.byKey(const ValueKey('nav-map')));
     await tester.pumpAndSettle();
@@ -56,15 +57,16 @@ void main() {
     expect(find.text('Cargo catalogue'), findsWidgets);
     expect(find.text('Containers'), findsWidgets);
 
-    final usersGroup = find.byKey(const ValueKey('nav-group-users'));
-    await tester.ensureVisible(usersGroup);
-    await tester.tap(usersGroup);
+    expect(find.byKey(const ValueKey('nav-group-users')), findsNothing);
+    final usersNav = find.byKey(const ValueKey('nav-users'));
+    await tester.ensureVisible(usersNav);
+    await tester.tap(usersNav);
     await tester.pumpAndSettle();
-    final policiesNav = find.byKey(const ValueKey('nav-policies'));
-    await tester.ensureVisible(policiesNav);
-    await tester.tap(policiesNav);
+    expect(find.text('Roles'), findsOneWidget);
+    expect(find.byKey(const ValueKey('nav-policies')), findsNothing);
+    await tester.tap(find.text('Policies'));
     await tester.pumpAndSettle();
-    expect(find.text('Resource policies'), findsOneWidget);
+    expect(find.text('Available policies'), findsOneWidget);
   });
 
   test('incident and task status come from newest log timestamps', () {

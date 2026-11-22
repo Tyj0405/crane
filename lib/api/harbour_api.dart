@@ -1,3 +1,9 @@
+import 'administration_api.dart';
+import 'account_security_api.dart';
+import '../gen/harbour/tenant/v1/service.connect.client.dart';
+import '../gen/harbour/tenant/v1/service.pb.dart' as tenantv1;
+import '../gen/harbour/report/v1/service.connect.client.dart';
+import '../gen/harbour/report/v1/service.pb.dart' as reportv1;
 import '../gen/harbour/shipping/common/v1/update_shipping_item.pb.dart'
     as shippingedit;
 import '../gen/harbour/shipping/movement/v1/update_shipping_movement_info.pb.dart'
@@ -120,6 +126,7 @@ abstract interface class HarbourGateway {
   NotificationGateway get notifications;
   VesselGateway get vessels;
   CompanyGateway get companies;
+  ReportGateway get reports;
   Future<dashboardv1.GetOperationalResourceCountsResponse>
   getOperationalResourceCounts();
 
@@ -134,6 +141,42 @@ abstract interface class HarbourGateway {
   Future<void> submitEmailCode({required String email, required String code});
   Future<void> submitAuthenticatorCode(String code);
   Future<void> logout();
+}
+
+abstract interface class ReportGateway {
+  Future<reportv1.GenerateOperationalReportResponse> generateOperationalReport(
+    reportv1.GenerateOperationalReportRequest request,
+  );
+  Future<reportv1.ListOperationalRecordsResponse> listOperationalRecords(
+    reportv1.ListOperationalRecordsRequest request,
+  );
+}
+
+final class ConnectReportGateway implements ReportGateway {
+  ConnectReportGateway(this._client);
+  final ReportServiceClient _client;
+
+  @override
+  Future<reportv1.GenerateOperationalReportResponse> generateOperationalReport(
+    reportv1.GenerateOperationalReportRequest request,
+  ) async {
+    try {
+      return await _client.generateOperationalReport(request);
+    } catch (error) {
+      throw HarbourApiException.from(error);
+    }
+  }
+
+  @override
+  Future<reportv1.ListOperationalRecordsResponse> listOperationalRecords(
+    reportv1.ListOperationalRecordsRequest request,
+  ) async {
+    try {
+      return await _client.listOperationalRecords(request);
+    } catch (error) {
+      throw HarbourApiException.from(error);
+    }
+  }
 }
 
 abstract interface class CompanyGateway {
@@ -339,25 +382,41 @@ abstract interface class VesselGateway {
   Future<void> deleteVessel(int vesselId);
 }
 
-final class HarbourApi implements HarbourGateway {
-  HarbourApi(String serverAddress)
-    : baseUrl = normalizeHarbourServerAddress(serverAddress) {
+abstract interface class AdministrationSource {
+  AdministrationGateway get administration;
+  Future<HarbourGateway> impersonateUser(int id);
+}
+
+final class HarbourApi implements HarbourGateway, AdministrationSource {
+  HarbourApi(
+    String serverAddress, {
+    this._original,
+    int? impersonatedUserId,
+    connect.HttpClient? httpClient,
+  }) : _httpClient =
+           httpClient ?? _original?._httpClient ?? http2.createHttpClient(),
+       _actingUserId = impersonatedUserId,
+       baseUrl = normalizeHarbourServerAddress(serverAddress) {
     _transport = connect_protocol.Transport(
       baseUrl: baseUrl,
       codec: const connect_protobuf.ProtoCodec(),
-      httpClient: http2.createHttpClient(),
+      httpClient: _httpClient,
       interceptors: [_authorizationInterceptor(), _jwtRefreshInterceptor()],
     );
+    administration = ConnectAdministrationGateway(_transport);
+    reports = ConnectReportGateway(ReportServiceClient(_transport));
     _authClient = AuthServiceClient(_transport);
     _dashboardClient = UserDashboardServiceClient(_transport);
     _fileClient = FileServiceClient(_transport);
-    account = ConnectAccountGateway(AccountServiceClient(_transport), (
-      accessToken,
-      refreshToken,
-    ) {
-      _accessToken = accessToken;
-      _refreshToken = refreshToken;
-    });
+    account = ConnectAccountGateway(
+      AccountServiceClient(_transport),
+      (accessToken, refreshToken) {
+        _accessToken = accessToken;
+        _refreshToken = refreshToken;
+      },
+      reauthenticate,
+      impersonating: _actingUserId != null,
+    );
     incidents = ConnectIncidentGateway(
       IncidentServiceClient(_transport),
       _fileClient,
@@ -384,16 +443,80 @@ final class HarbourApi implements HarbourGateway {
   @override
   final String baseUrl;
 
+  final connect.HttpClient _httpClient;
   late final connect.Transport _transport;
   late final AuthServiceClient _authClient;
   late final UserDashboardServiceClient _dashboardClient;
   late final FileServiceClient _fileClient;
 
-  String? _accessToken;
-  String? _refreshToken;
+  final HarbourApi? _original;
+  final int? _actingUserId;
+  String? _sessionAccessToken;
+  String? _sessionRefreshToken;
+  String? get _accessToken => _original?._accessToken ?? _sessionAccessToken;
+  set _accessToken(String? value) {
+    if (_original != null) {
+      _original._accessToken = value;
+    } else {
+      _sessionAccessToken = value;
+    }
+  }
+
+  String? get _refreshToken => _original?._refreshToken ?? _sessionRefreshToken;
+  set _refreshToken(String? value) {
+    if (_original != null) {
+      _original._refreshToken = value;
+    } else {
+      _sessionRefreshToken = value;
+    }
+  }
 
   @override
-  int? get currentUserId => _userIdFromAccessToken(_accessToken);
+  late final AdministrationGateway administration;
+
+  Future<void> registerTenant(tenantv1.RegisterTenantRequest request) async {
+    try {
+      await TenantServiceClient(_transport).registerTenant(request);
+    } catch (error) {
+      throw HarbourApiException.from(error);
+    }
+  }
+
+  Future<void> reauthenticate(String password) async {
+    if (_actingUserId != null) {
+      throw const HarbourApiException(
+        'Return to your account before changing security settings.',
+      );
+    }
+    final response = await _authClient.authenticatedLogin(
+      authv1.AuthenticatedLoginRequest(password: password),
+    );
+    _accessToken = response.accessToken;
+    _refreshToken = response.refreshToken;
+  }
+
+  @override
+  Future<HarbourGateway> impersonateUser(int id) async {
+    if (id <= 0 || _actingUserId != null) {
+      throw const HarbourApiException(
+        'Return to your account before impersonating another user.',
+      );
+    }
+    final acting = HarbourApi(baseUrl, original: this, impersonatedUserId: id);
+    final response = await AccountServiceClient(
+      acting._transport,
+    ).viewAccount(accountv1.ViewAccountRequest());
+    if (response.info.id.toInt() != id) {
+      throw const HarbourApiException(
+        'The server did not switch to the requested user.',
+      );
+    }
+    return acting;
+  }
+
+  @override
+  int? get currentUserId =>
+      _actingUserId ?? _userIdFromAccessToken(_accessToken);
 
   @override
   late final AccountGateway account;
@@ -420,6 +543,8 @@ final class HarbourApi implements HarbourGateway {
   late final VesselGateway vessels;
   @override
   late final CompanyGateway companies;
+  @override
+  late final ReportGateway reports;
 
   @override
   Future<dashboardv1.GetOperationalResourceCountsResponse>
@@ -439,6 +564,14 @@ final class HarbourApi implements HarbourGateway {
         if (_accessToken != null) {
           request.headers['Authorization'] = 'Bearer $_accessToken';
         }
+        if (_actingUserId != null &&
+            !request.spec.procedure.startsWith(
+              '/harbour.auth.v1.AuthService/',
+            )) {
+          request.headers['X-Impersonate-User'] = '$_actingUserId';
+          // Older Harbour servers read this name; keep both identities equal.
+          request.headers['X-Impersonate-Id'] = '$_actingUserId';
+        }
         return next(request);
       };
     };
@@ -454,7 +587,11 @@ final class HarbourApi implements HarbourGateway {
             rethrow;
           }
 
-          if (error.code == connect.Code.unauthenticated &&
+          if (!request.spec.procedure.startsWith(
+                '/harbour.auth.v1.AuthService/',
+              ) &&
+              _refreshToken != null &&
+              error.code == connect.Code.unauthenticated &&
               error.message == "not authenticated") {
             try {
               final response = await _authClient.refreshToken(
@@ -467,6 +604,7 @@ final class HarbourApi implements HarbourGateway {
               //
             }
 
+            request.headers['Authorization'] = 'Bearer $_accessToken';
             return await next(request);
           }
 
@@ -575,8 +713,17 @@ final class HarbourApi implements HarbourGateway {
   }
 }
 
-final class ConnectAccountGateway implements AccountGateway {
-  ConnectAccountGateway(this._client, this._updateTokens);
+final class ConnectAccountGateway
+    implements AccountGateway, AccountSecuritySource {
+  ConnectAccountGateway(
+    this._client,
+    this._updateTokens,
+    Future<void> Function(String) reauthenticate, {
+    this.impersonating = false,
+  }) : security = ConnectAccountSecurityGateway(_client, reauthenticate);
+  @override
+  final AccountSecurityGateway security;
+  final bool impersonating;
 
   final AccountServiceClient _client;
   final void Function(String accessToken, String refreshToken) _updateTokens;
@@ -585,12 +732,26 @@ final class ConnectAccountGateway implements AccountGateway {
   Future<AccountSnapshot> loadAccount() async {
     try {
       final account = await _client.viewAccount(accountv1.ViewAccountRequest());
-      final history = await _client.viewAccountLoginHistory(
-        accountv1.ViewAccountLoginHistoryRequest(),
-      );
-      final twoFactor = await _client.viewAccountTwoFactor(
-        accountv1.ViewAccountTwoFactorRequest(),
-      );
+      final history = impersonating
+          ? accountv1.ViewAccountLoginHistoryResponse()
+          : await _client.viewAccountLoginHistory(
+              accountv1.ViewAccountLoginHistoryRequest(),
+            );
+      accountv1.ViewAccountTwoFactorResponse? securityMethods;
+      try {
+        if (!impersonating) {
+          securityMethods = await _client.viewAccountTwoFactor(
+            accountv1.ViewAccountTwoFactorRequest(),
+          );
+        }
+      } on connect.ConnectException catch (error) {
+        if (error.code != connect.Code.unauthenticated &&
+            error.code != connect.Code.permissionDenied) {
+          rethrow;
+        }
+      }
+      final twoFactor =
+          securityMethods ?? accountv1.ViewAccountTwoFactorResponse();
       final info = account.info;
       return AccountSnapshot(
         profile: AccountProfile(
@@ -612,6 +773,7 @@ final class ConnectAccountGateway implements AccountGateway {
               ),
             )
             .toList(),
+        twoFactorKnown: securityMethods != null,
         twoFactor: AccountTwoFactorStatus(
           emailEnabled: twoFactor.hasEmail(),
           authenticatorEnabled: twoFactor.hasTotp(),

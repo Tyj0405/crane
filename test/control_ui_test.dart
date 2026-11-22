@@ -19,7 +19,8 @@ void main() {
 
     await tester.tap(find.byKey(const ValueKey('control-nav-organizations')));
     await tester.pumpAndSettle();
-    expect(find.text('Company profiles'), findsOneWidget);
+    expect(find.text('Create company'), findsOneWidget);
+    expect(find.text('Sign in to load company records.'), findsOneWidget);
 
     await tester.tap(find.byKey(const ValueKey('control-nav-vessels')));
     await tester.pumpAndSettle();
@@ -72,7 +73,8 @@ void main() {
     await tester.ensureVisible(companiesNav);
     await tester.tap(companiesNav);
     await tester.pumpAndSettle();
-    expect(find.text('Company profiles'), findsOneWidget);
+    expect(find.text('Create company'), findsOneWidget);
+    expect(find.text('Sign in to load company records.'), findsOneWidget);
 
     final vesselsNav = find.byKey(const ValueKey('nav-group-vessels'));
     await tester.ensureVisible(vesselsNav);

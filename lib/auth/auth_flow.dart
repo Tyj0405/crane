@@ -1,3 +1,4 @@
+import 'tenant_registration_dialog.dart';
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -21,17 +22,24 @@ class HarbourAuthScope extends InheritedWidget {
     required this.logout,
     required this.api,
     required super.child,
+    this.impersonate,
+    this.stopImpersonating,
+    this.actingUserId,
     super.key,
   });
 
   final VoidCallback logout;
   final HarbourGateway api;
+  final Future<void> Function(int)? impersonate;
+  final VoidCallback? stopImpersonating;
+  final int? actingUserId;
 
   static HarbourAuthScope? maybeOf(BuildContext context) =>
       context.dependOnInheritedWidgetOfExactType<HarbourAuthScope>();
 
   @override
-  bool updateShouldNotify(HarbourAuthScope oldWidget) => false;
+  bool updateShouldNotify(HarbourAuthScope oldWidget) =>
+      !identical(api, oldWidget.api);
 }
 
 class HarbourAuthGate extends StatefulWidget {
@@ -64,6 +72,8 @@ class _HarbourAuthGateState extends State<HarbourAuthGate> {
   bool _authenticated = false;
   String? _errorMessage;
   HarbourGateway? _api;
+  HarbourGateway? _actingApi;
+  int? _actingUserId;
 
   @override
   void dispose() {
@@ -235,8 +245,43 @@ class _HarbourAuthGateState extends State<HarbourAuthGate> {
       _twoFactorOptions = const TwoFactorOptions(authenticatorApp: false);
       _errorMessage = null;
       _api = null;
+      _actingApi = null;
+      _actingUserId = null;
     });
     if (api != null) unawaited(api.logout());
+  }
+
+  Future<void> _registerTenant() async {
+    if (_serverAddress == null) await _chooseServer();
+    if (!mounted || _serverAddress == null) return;
+    final registered = await showDialog<bool>(
+      context: context,
+      builder: (_) => TenantRegistrationDialog(server: _serverAddress!),
+    );
+    if (registered == true && mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            'Tenant registered. Sign in using the new tenant identifier and administrator account.',
+          ),
+        ),
+      );
+    }
+  }
+
+  Future<void> _impersonate(int id) async {
+    final api = _api;
+    if (api is! AdministrationSource) {
+      throw const HarbourApiException('Impersonation is not available.');
+    }
+    final acting = await (api as AdministrationSource).impersonateUser(id);
+    if (!mounted || !identical(api, _api)) return;
+    // Dismiss user dialogs before replacing the authenticated subtree.
+    Navigator.of(context).popUntil((route) => route.isFirst);
+    setState(() {
+      _actingApi = acting;
+      _actingUserId = id;
+    });
   }
 
   Future<void> _selectTwoFactorMethod() async {
@@ -265,7 +310,20 @@ class _HarbourAuthGateState extends State<HarbourAuthGate> {
   @override
   Widget build(BuildContext context) {
     if (_authenticated) {
-      return HarbourAuthScope(logout: _logout, api: _api!, child: widget.child);
+      return HarbourAuthScope(
+        logout: _logout,
+        api: _actingApi ?? _api!,
+        actingUserId: _actingUserId,
+        impersonate: _actingApi == null ? _impersonate : null,
+        stopImpersonating: () => setState(() {
+          _actingApi = null;
+          _actingUserId = null;
+        }),
+        child: KeyedSubtree(
+          key: ObjectKey(_actingApi ?? _api),
+          child: widget.child,
+        ),
+      );
     }
 
     return Scaffold(
@@ -328,6 +386,7 @@ class _HarbourAuthGateState extends State<HarbourAuthGate> {
                 obscurePassword: _obscurePassword,
                 busy: _busy,
                 onChooseServer: _chooseServer,
+                onRegisterTenant: _registerTenant,
                 onTogglePassword: () =>
                     setState(() => _obscurePassword = !_obscurePassword),
                 onSubmit: _submitCredentials,
@@ -627,6 +686,7 @@ class _CredentialsForm extends StatelessWidget {
     required this.obscurePassword,
     required this.busy,
     required this.onChooseServer,
+    required this.onRegisterTenant,
     required this.onTogglePassword,
     required this.onSubmit,
     super.key,
@@ -640,6 +700,7 @@ class _CredentialsForm extends StatelessWidget {
   final bool obscurePassword;
   final bool busy;
   final VoidCallback onChooseServer;
+  final VoidCallback onRegisterTenant;
   final VoidCallback onTogglePassword;
   final VoidCallback onSubmit;
 
@@ -741,6 +802,10 @@ class _CredentialsForm extends StatelessWidget {
                   ),
           ),
           const SizedBox(height: 18),
+          TextButton(
+            onPressed: busy ? null : onRegisterTenant,
+            child: const Text('Register a tenant'),
+          ),
           const _PrototypeNotice(),
         ],
       ),
