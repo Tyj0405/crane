@@ -1,3 +1,5 @@
+import 'administration/users_page.dart';
+import 'control/desktop/port_management_page.dart';
 import 'dart:async';
 import 'dart:typed_data';
 
@@ -8,7 +10,6 @@ import 'api/harbour_api.dart';
 import 'auth/auth_flow.dart';
 import 'control/control_mock_data.dart';
 import 'control/control_models.dart';
-import 'control/desktop/control_access_page.dart';
 import 'control/desktop/control_infrastructure_page.dart';
 import 'control/desktop/control_organization_page.dart';
 import 'control/desktop/control_vessels_page.dart';
@@ -186,6 +187,9 @@ class _UnifiedHarbourShellState extends State<UnifiedHarbourShell> {
   static const _notificationPollPeriod = Duration(seconds: 5);
   static const _cargoPollPeriod = Duration(seconds: 5);
 
+  List<InfrastructureRecord> _infrastructurePreview = [
+    ...ControlMockData.infrastructures,
+  ];
   HarbourSection _section = HarbourSection.dashboard;
   List<String>? _dashboardLayout;
   int _selectedDashboardId = MockData.userDashboardPreference.dashboardId;
@@ -1192,11 +1196,6 @@ class _UnifiedHarbourShellState extends State<UnifiedHarbourShell> {
       .where((record) => record.type == type)
       .toList();
 
-  List<InfrastructureRecord> _infrastructureWhere(Set<String> types) =>
-      ControlMockData.infrastructures
-          .where((record) => types.contains(record.type))
-          .toList();
-
   Future<void> _confirmLogout(BuildContext context, VoidCallback logout) async {
     final confirmed = await showDialog<bool>(
       context: context,
@@ -1325,44 +1324,9 @@ class _UnifiedHarbourShellState extends State<UnifiedHarbourShell> {
       infrastructures: ControlMockData.infrastructures,
       vessels: _vessels,
     ),
-    HarbourSection.port => _NavigationOverviewPage(
-      title: 'Port management',
-      description:
-          'Open a port infrastructure area to review its registered records and current usage.',
-      links: [
-        _OverviewLink(
-          section: HarbourSection.terminals,
-          value: '${_infrastructureOf('Terminal').length}',
-          helper: 'Registered terminals',
-        ),
-        _OverviewLink(
-          section: HarbourSection.wharfs,
-          value: '${_infrastructureOf('Wharf').length}',
-          helper: 'Registered wharfs',
-        ),
-        _OverviewLink(
-          section: HarbourSection.berths,
-          value: '${_infrastructureOf('Berth').length}',
-          helper: 'Registered berths',
-        ),
-        _OverviewLink(
-          section: HarbourSection.anchorages,
-          value: '${_infrastructureOf('Anchorage').length}',
-          helper: 'Anchorage areas',
-        ),
-        _OverviewLink(
-          section: HarbourSection.channels,
-          value: '${_infrastructureOf('Channel').length}',
-          helper: 'Navigation channels',
-        ),
-        _OverviewLink(
-          section: HarbourSection.storage,
-          value:
-              '${_infrastructureWhere({'Warehouse', 'Container Yard', 'Liquid Tank'}).length}',
-          helper: 'Storage facilities',
-        ),
-      ],
-      onSelected: _select,
+    HarbourSection.port => PortManagementPage(
+      records: _infrastructurePreview,
+      onChanged: (value) => setState(() => _infrastructurePreview = value),
     ),
     HarbourSection.terminals => ControlInfrastructurePage(
       key: const ValueKey('terminal-records'),
@@ -1389,14 +1353,10 @@ class _UnifiedHarbourShellState extends State<UnifiedHarbourShell> {
       infrastructures: _infrastructureOf('Channel'),
       vessels: _vessels,
     ),
-    HarbourSection.storage => ControlInfrastructurePage(
-      key: const ValueKey('storage-records'),
-      infrastructures: _infrastructureWhere({
-        'Warehouse',
-        'Container Yard',
-        'Liquid Tank',
-      }),
-      vessels: _vessels,
+    HarbourSection.storage => PortManagementPage(
+      storage: true,
+      records: _infrastructurePreview,
+      onChanged: (value) => setState(() => _infrastructurePreview = value),
     ),
     HarbourSection.activities => _NavigationOverviewPage(
       title: 'Operational activities',
@@ -1543,23 +1503,14 @@ class _UnifiedHarbourShellState extends State<UnifiedHarbourShell> {
       onChanged: _loadResourceCounts,
     ),
     HarbourSection.account => AccountPage(gateway: _api?.account),
-    HarbourSection.users => ControlAccessPage(
-      users: ControlMockData.users,
-      roles: ControlMockData.roles,
-      initialView: AccessView.users,
-      showSwitcher: false,
-    ),
-    HarbourSection.roles => ControlAccessPage(
-      users: ControlMockData.users,
-      roles: ControlMockData.roles,
-      initialView: AccessView.roles,
-      showSwitcher: false,
-    ),
-    HarbourSection.policies => ControlAccessPage(
-      users: ControlMockData.users,
-      roles: ControlMockData.roles,
-      initialView: AccessView.policies,
-      showSwitcher: false,
+    HarbourSection.users ||
+    HarbourSection.roles ||
+    HarbourSection.policies => UsersPage(
+      gateway: _api is AdministrationSource
+          ? (_api as AdministrationSource).administration
+          : null,
+      currentUserId: _api?.currentUserId,
+      onImpersonate: HarbourAuthScope.maybeOf(context)?.impersonate,
     ),
   };
 
@@ -1571,30 +1522,46 @@ class _UnifiedHarbourShellState extends State<UnifiedHarbourShell> {
           ? null
           : () => _confirmLogout(context, authScope.logout);
       if (constraints.maxWidth < 800) {
-        return MobileOperationsShell(
-          incidents: _incidents,
-          tasks: _tasks,
-          cargos: _cargos,
-          shippingLabels: _shippingLabels,
-          movements: _movements,
-          staffId: _api?.currentUserId ?? 201,
-          notifications: _myNotifications,
-          notificationLoading: _myNotificationLoading,
-          notificationErrorMessage: _myNotificationError,
-          accountGateway: _api?.account,
-          onRefreshNotifications: _loadMyNotifications,
-          onMarkNotificationRead: _markNotificationRead,
-          onCreateIncident: _addIncident,
-          onAddIncidentLog: _addIncidentLog,
-          onAddTaskLog: _addTaskLog,
-          onCreateMovement: _recordCargoMovement,
-          onListMovementVessels: _api?.shipping.listMovementVessels,
-          onGetMovementDetails: _api?.shipping.getShippingMovement,
-          movementGateway: _api?.shipping,
-          onMovementChanged: () => _loadCargos(silent: true),
-          onViewMovementFile: _api?.shipping.viewFile,
-          onGetCargoDetails: _api == null ? null : _getCargoDetails,
-          onLogout: onLogout,
+        return Column(
+          children: [
+            if (authScope?.actingUserId != null)
+              MaterialBanner(
+                content: Text('Acting as user #${authScope!.actingUserId}'),
+                actions: [
+                  TextButton(
+                    onPressed: authScope.stopImpersonating,
+                    child: const Text('Return to my account'),
+                  ),
+                ],
+              ),
+            Expanded(
+              child: MobileOperationsShell(
+                incidents: _incidents,
+                tasks: _tasks,
+                cargos: _cargos,
+                shippingLabels: _shippingLabels,
+                movements: _movements,
+                staffId: _api?.currentUserId ?? 201,
+                notifications: _myNotifications,
+                notificationLoading: _myNotificationLoading,
+                notificationErrorMessage: _myNotificationError,
+                accountGateway: _api?.account,
+                onRefreshNotifications: _loadMyNotifications,
+                onMarkNotificationRead: _markNotificationRead,
+                onCreateIncident: _addIncident,
+                onAddIncidentLog: _addIncidentLog,
+                onAddTaskLog: _addTaskLog,
+                onCreateMovement: _recordCargoMovement,
+                onListMovementVessels: _api?.shipping.listMovementVessels,
+                onGetMovementDetails: _api?.shipping.getShippingMovement,
+                movementGateway: _api?.shipping,
+                onMovementChanged: () => _loadCargos(silent: true),
+                onViewMovementFile: _api?.shipping.viewFile,
+                onGetCargoDetails: _api == null ? null : _getCargoDetails,
+                onLogout: onLogout,
+              ),
+            ),
+          ],
         );
       }
 
@@ -1609,6 +1576,19 @@ class _UnifiedHarbourShellState extends State<UnifiedHarbourShell> {
             Expanded(
               child: Column(
                 children: [
+                  if (authScope?.actingUserId != null)
+                    MaterialBanner(
+                      content: Text(
+                        'Acting as user #${authScope!.actingUserId}',
+                      ),
+                      leading: const Icon(Icons.person_search),
+                      actions: [
+                        TextButton(
+                          onPressed: authScope.stopImpersonating,
+                          child: const Text('Return to my account'),
+                        ),
+                      ],
+                    ),
                   _PageHeader(
                     section: _section,
                     newNotificationCount: _newNotificationCount,
@@ -1913,27 +1893,16 @@ class _HarbourNavigation extends StatefulWidget {
 }
 
 class _HarbourNavigationState extends State<_HarbourNavigation> {
-  bool _portExpanded = false;
   bool _activitiesExpanded = false;
   bool _arrivalsExpanded = false;
   bool _vesselsExpanded = false;
   bool _cargoExpanded = false;
-  bool _usersExpanded = false;
 
   @override
   void didUpdateWidget(covariant _HarbourNavigation oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.selected == widget.selected) return;
     if ({
-      HarbourSection.terminals,
-      HarbourSection.wharfs,
-      HarbourSection.berths,
-      HarbourSection.anchorages,
-      HarbourSection.channels,
-      HarbourSection.storage,
-    }.contains(widget.selected)) {
-      _portExpanded = true;
-    } else if ({
       HarbourSection.incidents,
       HarbourSection.tasks,
     }.contains(widget.selected)) {
@@ -1953,12 +1922,6 @@ class _HarbourNavigationState extends State<_HarbourNavigation> {
       HarbourSection.cargoRequestHistory,
     }.contains(widget.selected)) {
       _cargoExpanded = true;
-    } else if ({
-      HarbourSection.users,
-      HarbourSection.roles,
-      HarbourSection.policies,
-    }.contains(widget.selected)) {
-      _usersExpanded = true;
     }
   }
 
@@ -1986,22 +1949,8 @@ class _HarbourNavigationState extends State<_HarbourNavigation> {
                 children: [
                   _item(HarbourSection.dashboard),
                   _item(HarbourSection.map),
-                  _NavigationGroupLabel(
-                    section: HarbourSection.port,
-                    selected: widget.selected,
-                    onSelected: widget.onSelected,
-                    expanded: _portExpanded,
-                    onToggle: () =>
-                        setState(() => _portExpanded = !_portExpanded),
-                  ),
-                  if (_portExpanded) ...[
-                    _item(HarbourSection.terminals, nested: true),
-                    _item(HarbourSection.wharfs, nested: true),
-                    _item(HarbourSection.berths, nested: true),
-                    _item(HarbourSection.anchorages, nested: true),
-                    _item(HarbourSection.channels, nested: true),
-                    _item(HarbourSection.storage, nested: true),
-                  ],
+                  _item(HarbourSection.port),
+                  _item(HarbourSection.storage),
                   _NavigationGroupLabel(
                     section: HarbourSection.activities,
                     selected: widget.selected,
@@ -2052,18 +2001,7 @@ class _HarbourNavigationState extends State<_HarbourNavigation> {
                     _item(HarbourSection.cargoRequestHistory, nested: true),
                   ],
                   _item(HarbourSection.companies),
-                  _NavigationCategoryLabel(
-                    label: 'USERS',
-                    icon: Icons.manage_accounts_outlined,
-                    expanded: _usersExpanded,
-                    onToggle: () =>
-                        setState(() => _usersExpanded = !_usersExpanded),
-                  ),
-                  if (_usersExpanded) ...[
-                    _item(HarbourSection.users, nested: true),
-                    _item(HarbourSection.roles, nested: true),
-                    _item(HarbourSection.policies, nested: true),
-                  ],
+                  _item(HarbourSection.users),
                 ],
               ),
             ),
@@ -2224,74 +2162,6 @@ class _NavigationGroupLabel extends StatelessWidget {
       ),
     );
   }
-}
-
-class _NavigationCategoryLabel extends StatelessWidget {
-  const _NavigationCategoryLabel({
-    required this.label,
-    required this.icon,
-    required this.expanded,
-    required this.onToggle,
-  });
-
-  final String label;
-  final IconData icon;
-  final bool expanded;
-  final VoidCallback onToggle;
-
-  @override
-  Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.only(bottom: 5),
-    child: Material(
-      color: Colors.transparent,
-      borderRadius: BorderRadius.circular(10),
-      child: InkWell(
-        key: ValueKey('nav-group-${label.toLowerCase()}'),
-        onTap: onToggle,
-        borderRadius: BorderRadius.circular(10),
-        child: SizedBox(
-          height: 43,
-          child: Row(
-            children: [
-              const SizedBox(width: 12),
-              Icon(icon, size: 19, color: const Color(0xFFA2B3C2)),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Text(
-                  label.substring(0, 1) + label.substring(1).toLowerCase(),
-                  style: const TextStyle(
-                    color: Color(0xFFC3CFD9),
-                    fontSize: 13,
-                    fontWeight: FontWeight.w500,
-                  ),
-                ),
-              ),
-              IconButton(
-                key: ValueKey('nav-group-toggle-${label.toLowerCase()}'),
-                tooltip: expanded ? 'Collapse $label' : 'Expand $label',
-                onPressed: onToggle,
-                visualDensity: VisualDensity.compact,
-                constraints: const BoxConstraints.tightFor(
-                  width: 43,
-                  height: 43,
-                ),
-                padding: EdgeInsets.zero,
-                icon: AnimatedRotation(
-                  turns: expanded ? 0.5 : 0,
-                  duration: const Duration(milliseconds: 160),
-                  child: const Icon(
-                    Icons.expand_more_rounded,
-                    size: 19,
-                    color: Color(0xFFA2B3C2),
-                  ),
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-    ),
-  );
 }
 
 class _NavigationItem extends StatelessWidget {

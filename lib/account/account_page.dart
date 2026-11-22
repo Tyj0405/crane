@@ -1,3 +1,6 @@
+import '../auth/auth_flow.dart';
+import '../api/account_security_api.dart';
+import 'security_methods_dialog.dart';
 import 'package:flutter/material.dart';
 
 import '../api/harbour_api.dart';
@@ -126,6 +129,8 @@ class _AccountPageState extends State<AccountPage> {
     }
     final snapshot = _snapshot!;
     final profile = snapshot.profile;
+    final impersonating =
+        HarbourAuthScope.maybeOf(context)?.actingUserId != null;
     return RefreshIndicator(
       onRefresh: _load,
       child: ListView(
@@ -189,7 +194,7 @@ class _AccountPageState extends State<AccountPage> {
                                 ),
                               ),
                               FilledButton.icon(
-                                onPressed: _editProfile,
+                                onPressed: impersonating ? null : _editProfile,
                                 icon: const Icon(Icons.edit_outlined, size: 18),
                                 label: const Text('Edit profile'),
                               ),
@@ -229,7 +234,26 @@ class _AccountPageState extends State<AccountPage> {
                     builder: (context, constraints) {
                       final security = _SecurityCard(
                         status: snapshot.twoFactor,
-                        onChangePassword: _changePassword,
+                        known: snapshot.twoFactorKnown,
+                        onManage:
+                            !impersonating &&
+                                widget.gateway is AccountSecuritySource
+                            ? () async {
+                                await showDialog<void>(
+                                  context: context,
+                                  builder: (_) => SecurityMethodsDialog(
+                                    gateway:
+                                        (widget.gateway
+                                                as AccountSecuritySource)
+                                            .security,
+                                  ),
+                                );
+                                if (mounted) await _load();
+                              }
+                            : null,
+                        onChangePassword: impersonating
+                            ? null
+                            : _changePassword,
                       );
                       final history = _LoginHistoryCard(
                         history: snapshot.loginHistory,
@@ -287,10 +311,18 @@ class _AccountValue extends StatelessWidget {
 }
 
 class _SecurityCard extends StatelessWidget {
-  const _SecurityCard({required this.status, required this.onChangePassword});
+  const _SecurityCard({
+    required this.status,
+    required this.onChangePassword,
+    required this.known,
+    this.onManage,
+  });
+
+  final bool known;
+  final VoidCallback? onManage;
 
   final AccountTwoFactorStatus status;
-  final VoidCallback onChangePassword;
+  final VoidCallback? onChangePassword;
 
   @override
   Widget build(BuildContext context) => Card(
@@ -304,14 +336,23 @@ class _SecurityCard extends StatelessWidget {
             style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800),
           ),
           const SizedBox(height: 14),
-          _method('Email verification', status.emailEnabled),
-          _method(
-            status.authenticatorName == null
-                ? 'Authenticator app'
-                : 'Authenticator · ${status.authenticatorName}',
-            status.authenticatorEnabled,
-          ),
-          _method('SMS verification', status.smsEnabled),
+          if (!known)
+            const Text('Verify your identity to view your 2FA methods.'),
+          if (known) _method('Email verification', status.emailEnabled),
+          if (known)
+            _method(
+              status.authenticatorName == null
+                  ? 'Authenticator app'
+                  : 'Authenticator · ${status.authenticatorName}',
+              status.authenticatorEnabled,
+            ),
+          if (known) _method('SMS verification', status.smsEnabled),
+          if (onManage != null)
+            OutlinedButton.icon(
+              onPressed: onManage,
+              icon: const Icon(Icons.security),
+              label: const Text('Manage 2FA methods'),
+            ),
           const SizedBox(height: 10),
           OutlinedButton.icon(
             onPressed: onChangePassword,

@@ -29,7 +29,6 @@ Widget dashboard({
       onOpenCargo: () {},
       onOpenNotifications: () {},
       onOpenReports: () {},
-      onCustomizeDashboard: () {},
     ),
   ),
 );

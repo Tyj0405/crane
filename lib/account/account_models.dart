@@ -44,9 +44,11 @@ class AccountSnapshot {
     required this.profile,
     required this.loginHistory,
     required this.twoFactor,
+    this.twoFactorKnown = true,
   });
 
   final AccountProfile profile;
   final List<AccountLoginRecord> loginHistory;
   final AccountTwoFactorStatus twoFactor;
+  final bool twoFactorKnown;
 }
