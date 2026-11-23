@@ -7,6 +7,15 @@ import '../../gen/harbour/user/v1/get_user.pb.dart' as users;
 String taskAssigneeName(types.User user) =>
     user.displayName.isEmpty ? user.username : user.displayName;
 
+/// Shared tenant directory picker for task assignees and notification recipients.
+Future<types.User?> showEmployeePicker(
+  BuildContext context, {
+  required AdministrationGateway? gateway,
+}) => showDialog<types.User>(
+  context: context,
+  builder: (_) => _EmployeePicker(gateway: gateway),
+);
+
 /// Uses the tenant's user directory; role names are shown rather than assuming
 /// a particular tenant's custom role ID means staff.
 class TaskAssigneeField extends FormField<types.User> {

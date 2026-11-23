@@ -899,17 +899,13 @@ class _UnifiedHarbourShellState extends State<UnifiedHarbourShell> {
 
   Future<void> _createNotification(NotificationDraft draft) async {
     final api = _api;
-    if (api == null) return;
-    try {
-      await api.notifications.createNotification(draft);
-      await _loadNotifications();
-      await _loadMyNotifications(silent: true);
-      if (mounted) _showMessage('Notification created and dispatched.');
-    } catch (error) {
-      if (mounted) {
-        _showMessage(HarbourApiException.from(error).message, error: true);
-      }
+    if (api == null) {
+      throw const HarbourApiException('Sign in to send notifications.');
     }
+    await api.notifications.createNotification(draft);
+    await _loadNotifications();
+    await _loadMyNotifications(silent: true);
+    if (mounted) _showMessage('Notification created and dispatched.');
   }
 
   Future<HarbourNotificationDetails> _getNotificationDetails(
@@ -931,17 +927,13 @@ class _UnifiedHarbourShellState extends State<UnifiedHarbourShell> {
     List<NotificationRecipientInput> recipients,
   ) async {
     final api = _api;
-    if (api == null) return;
-    try {
-      await api.notifications.dispatchNotification(notificationId, recipients);
-      await _loadNotifications();
-      await _loadMyNotifications(silent: true);
-      if (mounted) _showMessage('Notification dispatched.');
-    } catch (error) {
-      if (mounted) {
-        _showMessage(HarbourApiException.from(error).message, error: true);
-      }
+    if (api == null) {
+      throw const HarbourApiException('Sign in to send notifications.');
     }
+    await api.notifications.dispatchNotification(notificationId, recipients);
+    await _loadNotifications();
+    await _loadMyNotifications(silent: true);
+    if (mounted) _showMessage('Notification dispatched.');
   }
 
   Future<void> _markNotificationRead(int notificationId) async {
@@ -1311,6 +1303,9 @@ class _UnifiedHarbourShellState extends State<UnifiedHarbourShell> {
     ),
     HarbourSection.reports => ReportsPage(gateway: _api?.reports),
     HarbourSection.notifications => NotificationsPage(
+      administration: _api is AdministrationSource
+          ? (_api as AdministrationSource).administration
+          : null,
       notifications: _notifications,
       recipientRoles: _notificationRecipientRoles,
       loading: _notificationLoading,
