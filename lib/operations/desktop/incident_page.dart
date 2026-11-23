@@ -3,6 +3,8 @@ import 'dart:typed_data';
 import 'package:flutter/material.dart';
 
 import '../models.dart';
+import '../../api/harbour_api.dart';
+import '../incident_details_dialog.dart';
 import 'common.dart';
 
 class IncidentPage extends StatefulWidget {
@@ -13,11 +15,13 @@ class IncidentPage extends StatefulWidget {
     required this.onEdit,
     required this.onAddLog,
     required this.onViewFile,
+    this.gateway,
     this.loading = false,
     this.errorMessage,
     this.onRefresh,
   });
 
+  final IncidentGateway? gateway;
   final List<Incident> incidents;
   final ValueChanged<Incident> onCreate;
   final ValueChanged<IncidentEdit> onEdit;
@@ -83,16 +87,12 @@ class _IncidentPageState extends State<IncidentPage> {
 
   void _details(Incident incident) => showDialog<void>(
     context: context,
-    builder: (_) => _IncidentDetails(
+    builder: (_) => IncidentDetailsDialog(
+      gateway: widget.gateway,
+      onChanged: widget.onRefresh,
       incident: incident,
-      onEdit: () {
-        Navigator.pop(context);
-        _edit(incident);
-      },
-      onAppendLog: () {
-        Navigator.pop(context);
-        _appendLog(incident);
-      },
+      onEdit: (current) => _edit(current),
+      onAppendLog: (current) => _appendLog(current),
       onViewFile: widget.onViewFile,
     ),
   );
@@ -662,244 +662,6 @@ class _IncidentLogFormState extends State<_IncidentLogForm> {
       FilledButton(onPressed: _save, child: const Text('Append log')),
     ],
   );
-}
-
-class _IncidentDetails extends StatefulWidget {
-  const _IncidentDetails({
-    required this.incident,
-    required this.onEdit,
-    required this.onAppendLog,
-    required this.onViewFile,
-  });
-  final Incident incident;
-  final VoidCallback onEdit;
-  final VoidCallback onAppendLog;
-  final Future<Uint8List> Function(int fileId) onViewFile;
-
-  @override
-  State<_IncidentDetails> createState() => _IncidentDetailsState();
-}
-
-class _IncidentDetailsState extends State<_IncidentDetails> {
-  final Map<int, Uint8List> _fileContent = {};
-  int? _expandedFileId;
-  int? _loadingFileId;
-  int? _errorFileId;
-  String? _fileError;
-
-  Future<void> _toggleImage(RecordImage image) async {
-    final fileId = image.file.id;
-    if (_expandedFileId == fileId) {
-      setState(() => _expandedFileId = null);
-      return;
-    }
-
-    setState(() {
-      _expandedFileId = fileId;
-      _errorFileId = null;
-      _fileError = null;
-    });
-    if (_fileContent.containsKey(fileId)) return;
-
-    setState(() => _loadingFileId = fileId);
-    try {
-      final bytes = await widget.onViewFile(fileId);
-      if (!mounted) return;
-      _fileContent[fileId] = bytes;
-      if (_expandedFileId == fileId) {
-        setState(() => _loadingFileId = null);
-      }
-    } catch (error) {
-      if (!mounted) return;
-      setState(() {
-        _loadingFileId = null;
-        _errorFileId = fileId;
-        _fileError = error.toString();
-      });
-    }
-  }
-
-  Widget _attachments(IncidentLog log) {
-    RecordImage? expandedImage;
-    for (final image in log.images) {
-      if (image.file.id == _expandedFileId) {
-        expandedImage = image;
-        break;
-      }
-    }
-
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(20, 0, 0, 12),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Wrap(
-            spacing: 8,
-            runSpacing: 8,
-            children: log.images.map((image) {
-              final selected = image.file.id == _expandedFileId;
-              return Tooltip(
-                message: selected
-                    ? 'Hide attached image'
-                    : 'View attached image',
-                child: ActionChip(
-                  avatar: Icon(
-                    selected ? Icons.expand_less_rounded : Icons.image_outlined,
-                    size: 17,
-                  ),
-                  label: ConstrainedBox(
-                    constraints: const BoxConstraints(maxWidth: 500),
-                    child: Text(
-                      'File #${image.file.id} · ${image.file.filename} · ${image.file.sizeKb} KB',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                  ),
-                  onPressed: () => _toggleImage(image),
-                ),
-              );
-            }).toList(),
-          ),
-          if (expandedImage != null) ...[
-            const SizedBox(height: 10),
-            _imagePreview(expandedImage),
-          ],
-        ],
-      ),
-    );
-  }
-
-  Widget _imagePreview(RecordImage image) {
-    final fileId = image.file.id;
-    if (_loadingFileId == fileId && !_fileContent.containsKey(fileId)) {
-      return const SizedBox(
-        height: 110,
-        child: Center(child: CircularProgressIndicator()),
-      );
-    }
-    if (_errorFileId == fileId) {
-      return Container(
-        width: double.infinity,
-        padding: const EdgeInsets.all(14),
-        decoration: BoxDecoration(
-          color: const Color(0xFFFFF1F0),
-          borderRadius: BorderRadius.circular(10),
-        ),
-        child: Text(
-          _fileError ?? 'Unable to load File #$fileId.',
-          style: const TextStyle(color: Color(0xFFB42318)),
-        ),
-      );
-    }
-
-    final bytes = _fileContent[fileId];
-    if (bytes == null) return const SizedBox.shrink();
-    return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.all(10),
-      decoration: BoxDecoration(
-        color: const Color(0xFFF5F8FA),
-        border: Border.all(color: const Color(0xFFD7E0E5)),
-        borderRadius: BorderRadius.circular(10),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            'File reference #$fileId',
-            style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w700),
-          ),
-          const SizedBox(height: 8),
-          ClipRRect(
-            borderRadius: BorderRadius.circular(7),
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxHeight: 380),
-              child: Image.memory(
-                bytes,
-                width: double.infinity,
-                fit: BoxFit.contain,
-                errorBuilder: (_, _, _) => const SizedBox(
-                  height: 100,
-                  child: Center(child: Text('Unable to decode this image.')),
-                ),
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final incident = widget.incident;
-    final logs = [...incident.logs]
-      ..sort((a, b) => b.createdAt.compareTo(a.createdAt));
-    return AlertDialog(
-      title: Row(
-        children: [
-          Expanded(child: Text('INC-${incident.id} · ${incident.location}')),
-          StatusChip(
-            label: incident.currentStatus.label,
-            color: incident.currentStatus.color,
-          ),
-        ],
-      ),
-      content: SizedBox(
-        width: 620,
-        child: SingleChildScrollView(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(incident.description),
-              const SizedBox(height: 8),
-              Text(
-                'Reported by ${incident.createdByName} · ${formatDateTime(incident.createdAt)}',
-                style: const TextStyle(color: Color(0xFF758391), fontSize: 11),
-              ),
-              const SizedBox(height: 22),
-              const Text(
-                'Incident log history',
-                style: TextStyle(fontWeight: FontWeight.w800),
-              ),
-              const SizedBox(height: 10),
-              ...logs.map(
-                (log) => Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    TimelineEntry(
-                      color: log.status.color,
-                      title: log.status.label,
-                      description: log.description,
-                      remarks: log.remarks,
-                      time: formatDateTime(log.createdAt),
-                    ),
-                    if (log.images.isNotEmpty) _attachments(log),
-                  ],
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.pop(context),
-          child: const Text('Close'),
-        ),
-        OutlinedButton.icon(
-          onPressed: widget.onEdit,
-          icon: const Icon(Icons.edit_outlined),
-          label: const Text('Edit incident'),
-        ),
-        FilledButton.icon(
-          onPressed: widget.onAppendLog,
-          icon: const Icon(Icons.add_comment_outlined),
-          label: const Text('Append log'),
-        ),
-      ],
-    );
-  }
 }
 
 String? _positiveId(String? value) {

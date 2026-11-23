@@ -51,6 +51,7 @@ import '../gen/harbour/incident/v1/create_incident.pb.dart' as incidentv1;
 import '../gen/harbour/incident/v1/service.connect.client.dart';
 import '../gen/harbour/incident/v1/service.pb.dart' as incidentv1;
 import '../gen/harbour/incident/v1/update_incident.pb.dart' as incidentv1;
+import '../gen/harbour/incident/v1/update_incident_log.pb.dart' as incidentv1;
 import '../gen/harbour/notification/v1/dispatch_notification.pb.dart'
     as notificationv1;
 import '../gen/harbour/notification/v1/get_notification.pb.dart'
@@ -290,6 +291,9 @@ abstract interface class IncidentGateway {
   Future<Incident> getIncident(int incidentId);
   Future<int> createIncident(Incident incident);
   Future<void> updateIncident(IncidentEdit update);
+  Future<void> deleteIncident(int incidentId);
+  Future<void> updateIncidentLog(IncidentLog log);
+  Future<void> removeIncidentLog(int logId);
   Future<int> appendIncidentLog(Incident incident, IncidentLog log);
   Future<Uint8List> viewFile(int fileId);
 }
@@ -921,6 +925,47 @@ final class ConnectIncidentGateway implements IncidentGateway {
           id: fixnum.Int64(update.incidentId),
           info: info,
         ),
+      );
+    } catch (error) {
+      throw HarbourApiException.from(error);
+    }
+  }
+
+  @override
+  Future<void> deleteIncident(int incidentId) async {
+    try {
+      await _client.deleteIncident(
+        incidentv1.DeleteIncidentRequest(id: fixnum.Int64(incidentId)),
+      );
+    } catch (error) {
+      throw HarbourApiException.from(error);
+    }
+  }
+
+  @override
+  Future<void> updateIncidentLog(IncidentLog log) async {
+    try {
+      // Editing text/status preserves all existing photo links.
+      await _client.updateIncidentLog(
+        incidentv1.UpdateIncidentLogRequest(
+          id: fixnum.Int64(log.id),
+          info: incidentv1.UpdateIncidentLog(
+            status: _statusToProto(log.status),
+            description: log.description,
+            remarks: log.remarks ?? '',
+          ),
+        ),
+      );
+    } catch (error) {
+      throw HarbourApiException.from(error);
+    }
+  }
+
+  @override
+  Future<void> removeIncidentLog(int logId) async {
+    try {
+      await _client.removeIncidentLog(
+        incidentv1.RemoveIncidentLogRequest(id: fixnum.Int64(logId)),
       );
     } catch (error) {
       throw HarbourApiException.from(error);

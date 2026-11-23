@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../control_models.dart';
+import '../control_common.dart';
 import '../../administration/action_dialog.dart';
 
 /// Preview-only editor until the infrastructure service is available.
@@ -80,6 +81,21 @@ class _PortManagementPageState extends State<PortManagementPage> {
     );
   }
 
+  void _openRecord(InfrastructureRecord record) {
+    if (widget.storage) {
+      _edit(record);
+    } else {
+      showDialog<void>(
+        context: context,
+        builder: (_) => _PortDetails(
+          portId: record.id,
+          getRecords: () => _records,
+          onEdit: _edit,
+        ),
+      );
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final records = _records
@@ -99,34 +115,81 @@ class _PortManagementPageState extends State<PortManagementPage> {
             ),
           ),
         ),
-        Text(
-          widget.storage ? 'Storage facilities' : 'Ports',
-          style: const TextStyle(fontSize: 22, fontWeight: FontWeight.bold),
-        ),
-        for (final record in records)
-          Card(
-            child: ListTile(
-              title: Text(record.name),
-              subtitle: Text(
-                '${record.type} · ${record.identification}\n${record.locationLabel}',
+        ControlSectionCard(
+          title: widget.storage ? 'Storage facilities' : 'Ports',
+          subtitle: '${records.length} record(s)',
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              if (records.isEmpty)
+                const Padding(
+                  padding: EdgeInsets.all(16),
+                  child: Text('No records.'),
+                ),
+              ControlTableWrapper(
+                table: DataTable(
+                  showCheckboxColumn: false,
+                  columns: [
+                    const DataColumn(label: Text('ID')),
+                    if (widget.storage) const DataColumn(label: Text('TYPE')),
+                    const DataColumn(label: Text('NAME')),
+                    const DataColumn(label: Text('IDENTIFICATION')),
+                    const DataColumn(label: Text('PARENT / LOCATION')),
+                    if (widget.storage)
+                      const DataColumn(label: Text('USAGE / CAPACITY')),
+                    const DataColumn(label: Text('ACTION')),
+                  ],
+                  rows: records
+                      .map(
+                        (record) => DataRow(
+                          onSelectChanged: (_) => _openRecord(record),
+                          cells: [
+                            DataCell(Text('${record.id}')),
+                            if (widget.storage)
+                              DataCell(
+                                ControlStatusChip(
+                                  label: record.type,
+                                  color: const Color(0xFF397BC5),
+                                ),
+                              ),
+                            DataCell(
+                              Text(
+                                record.name,
+                                style: const TextStyle(
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                            ),
+                            DataCell(Text(record.identification)),
+                            DataCell(Text(record.locationLabel)),
+                            if (widget.storage)
+                              DataCell(
+                                Text(
+                                  '${record.currentUsage} / ${record.usageLimit}',
+                                ),
+                              ),
+                            DataCell(
+                              IconButton(
+                                tooltip: widget.storage
+                                    ? 'Edit ${record.type}'
+                                    : 'View port',
+                                icon: Icon(
+                                  widget.storage
+                                      ? Icons.edit_outlined
+                                      : Icons.visibility_outlined,
+                                ),
+                                onPressed: () => _openRecord(record),
+                              ),
+                            ),
+                          ],
+                        ),
+                      )
+                      .toList(),
+                ),
               ),
-              trailing: const Icon(Icons.chevron_right),
-              onTap: () {
-                if (widget.storage) {
-                  _edit(record);
-                } else {
-                  showDialog<void>(
-                    context: context,
-                    builder: (_) => _PortDetails(
-                      portId: record.id,
-                      getRecords: () => _records,
-                      onEdit: _edit,
-                    ),
-                  );
-                }
-              },
-            ),
+            ],
           ),
+        ),
       ],
     );
   }
@@ -191,36 +254,54 @@ class _PortDetailsState extends State<_PortDetails> {
                 child: const Text('Edit port'),
               ),
             ),
-            for (final type in [
-              'Terminal',
-              'Wharf',
-              'Berth',
-              'Anchorage',
-              'Channel',
-            ]) ...[
-              Padding(
-                padding: const EdgeInsets.only(top: 14),
-                child: Text(
-                  type,
-                  style: const TextStyle(fontWeight: FontWeight.bold),
-                ),
+            const SizedBox(height: 16),
+            const Text(
+              'Associated facilities',
+              style: TextStyle(fontWeight: FontWeight.w700),
+            ),
+            const SizedBox(height: 12),
+            if (associated.isEmpty) const Text('No records.'),
+            ControlTableWrapper(
+              table: DataTable(
+                showCheckboxColumn: false,
+                columns: const [
+                  DataColumn(label: Text('TYPE')),
+                  DataColumn(label: Text('NAME')),
+                  DataColumn(label: Text('IDENTIFICATION')),
+                  DataColumn(label: Text('PARENT / LOCATION')),
+                  DataColumn(label: Text('ACTION')),
+                ],
+                rows: associated
+                    .map(
+                      (r) => DataRow(
+                        cells: [
+                          DataCell(Text(r.type)),
+                          DataCell(
+                            Text(
+                              r.name,
+                              style: const TextStyle(
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                          ),
+                          DataCell(Text(r.identification)),
+                          DataCell(Text(r.locationLabel)),
+                          DataCell(
+                            IconButton(
+                              tooltip: 'Edit ${r.type}',
+                              icon: const Icon(Icons.edit_outlined),
+                              onPressed: () async {
+                                await widget.onEdit(r);
+                                if (mounted) setState(() {});
+                              },
+                            ),
+                          ),
+                        ],
+                      ),
+                    )
+                    .toList(),
               ),
-              if (!associated.any((r) => r.type == type))
-                const Text('No records.'),
-              for (final r in associated.where((r) => r.type == type))
-                ListTile(
-                  title: Text(r.name),
-                  subtitle: Text('${r.identification} · ${r.locationLabel}'),
-                  trailing: IconButton(
-                    tooltip: 'Edit ${r.type}',
-                    icon: const Icon(Icons.edit_outlined),
-                    onPressed: () async {
-                      await widget.onEdit(r);
-                      if (mounted) setState(() {});
-                    },
-                  ),
-                ),
-            ],
+            ),
           ],
         ),
       ),
