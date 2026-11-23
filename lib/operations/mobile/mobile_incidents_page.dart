@@ -2,17 +2,23 @@ import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 
 import '../models.dart';
+import '../../api/harbour_api.dart';
+import '../incident_details_dialog.dart';
 import 'mobile_common.dart';
 
 class MobileIncidentsPage extends StatefulWidget {
   const MobileIncidentsPage({
     super.key,
     required this.staffId,
+    this.gateway,
+    this.onChanged,
     required this.incidents,
     required this.onCreate,
     required this.onAddLog,
   });
 
+  final IncidentGateway? gateway;
+  final Future<void> Function()? onChanged;
   final int staffId;
   final List<Incident> incidents;
   final ValueChanged<Incident> onCreate;
@@ -63,6 +69,20 @@ class _MobileIncidentsPageState extends State<MobileIncidentsPage> {
   }
 
   Future<void> _details(Incident incident) async {
+    final gateway = widget.gateway;
+    if (gateway != null) {
+      await showDialog<void>(
+        context: context,
+        builder: (_) => IncidentDetailsDialog(
+          incident: incident,
+          gateway: gateway,
+          onChanged: widget.onChanged,
+          onAppendLog: _update,
+          onViewFile: gateway.viewFile,
+        ),
+      );
+      return;
+    }
     final update = await showModalBottomSheet<bool>(
       context: context,
       isScrollControlled: true,

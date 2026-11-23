@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import '../cargo_movement_details_dialog.dart';
 import '../models.dart';
 import 'shipping_label_details_dialog.dart';
+import 'common.dart';
 
 class CargoRequestHistoryPage extends StatefulWidget {
   const CargoRequestHistoryPage({
@@ -35,8 +36,6 @@ class CargoRequestHistoryPage extends StatefulWidget {
 class _CargoRequestHistoryPageState extends State<CargoRequestHistoryPage> {
   String _query = '';
   DateTimeRange? _dates;
-  int _page = 0;
-  static const _pageSize = 10;
 
   Future<void> _selectDates() async {
     final dates = await showDateRangePicker(
@@ -48,7 +47,6 @@ class _CargoRequestHistoryPageState extends State<CargoRequestHistoryPage> {
     if (!mounted || dates == null) return;
     setState(() {
       _dates = dates;
-      _page = 0;
     });
   }
 
@@ -88,8 +86,6 @@ class _CargoRequestHistoryPageState extends State<CargoRequestHistoryPage> {
           final byDate = b.createdAt.compareTo(a.createdAt);
           return byDate != 0 ? byDate : b.id.compareTo(a.id);
         });
-    final pages = (rows.length / _pageSize).ceil().clamp(1, 1000000);
-    final page = _page.clamp(0, pages - 1);
     return ListView(
       padding: const EdgeInsets.all(24),
       children: [
@@ -116,7 +112,6 @@ class _CargoRequestHistoryPageState extends State<CargoRequestHistoryPage> {
                 ),
                 onChanged: (value) => setState(() {
                   _query = value;
-                  _page = 0;
                 }),
               ),
             ),
@@ -133,7 +128,6 @@ class _CargoRequestHistoryPageState extends State<CargoRequestHistoryPage> {
               TextButton(
                 onPressed: () => setState(() {
                   _dates = null;
-                  _page = 0;
                 }),
                 child: const Text('Clear dates'),
               ),
@@ -176,87 +170,153 @@ class _CargoRequestHistoryPageState extends State<CargoRequestHistoryPage> {
             padding: EdgeInsets.all(32),
             child: Text('No shipping requests match your search.'),
           ),
-        for (final label in rows.skip(page * _pageSize).take(_pageSize))
-          Card(
-            margin: const EdgeInsets.symmetric(vertical: 8),
-            child: Padding(
-              padding: const EdgeInsets.all(16),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    'SHP-${label.id} · ${label.companyName}',
-                    style: Theme.of(context).textTheme.titleMedium,
-                  ),
-                  const SizedBox(height: 6),
-                  Text('Registered: ${formatDateTime(label.createdAt)}'),
-                  Text('Shipping company: ${label.shippingCompanyName}'),
-                  Text(
-                    'Cargo: ${label.items.map((item) => 'CGO-${item.cargoId} · ${item.cargoName}').join(', ')}',
-                  ),
-                  TextButton.icon(
-                    icon: const Icon(Icons.description_outlined),
-                    label: const Text('View request'),
-                    onPressed: () => showDialog<void>(
-                      context: context,
-                      builder: (_) => ShippingLabelDetailsDialog(
-                        label: label,
-                        loadDetails: widget.loadLabel,
-                        viewFile: widget.viewFile,
-                      ),
-                    ),
-                  ),
-                  const Divider(),
-                  const Text(
-                    'Recorded cargo operations',
-                    style: TextStyle(fontWeight: FontWeight.bold),
-                  ),
-                  if (_movements(label.id).isEmpty)
-                    const Text('No loading or unloading recorded.'),
-                  for (final movement in _movements(label.id))
-                    ListTile(
-                      contentPadding: EdgeInsets.zero,
-                      title: Text(
-                        '${movement.type.label} · ${movement.vesselName}',
-                      ),
-                      subtitle: Text(formatDateTime(movement.createdAt)),
-                      trailing: const Icon(Icons.chevron_right),
-                      onTap: () => showDialog<void>(
-                        context: context,
-                        builder: (_) => CargoMovementDetailsDialog(
-                          movement: movement,
-                          loadDetails: widget.loadMovement,
-                          viewFile: widget.viewFile,
+        SectionCard(
+          title: 'Shipping request records',
+          subtitle: 'Shipping labels and their recorded cargo operations',
+          child: HorizontalTable(
+            key: ValueKey('$_query-${_dates?.start}-${_dates?.end}'),
+            table: DataTable(
+              columns: const [
+                DataColumn(label: Text('REQUEST ID')),
+                DataColumn(label: Text('COMPANY')),
+                DataColumn(label: Text('SHIPPING COMPANY')),
+                DataColumn(label: Text('CARGO')),
+                DataColumn(label: Text('REGISTERED AT')),
+                DataColumn(label: Text('ACTIONS')),
+              ],
+              rows: rows
+                  .map(
+                    (label) => DataRow(
+                      cells: [
+                        DataCell(
+                          Text(
+                            'SHP-${label.id}',
+                            style: const TextStyle(fontWeight: FontWeight.w700),
+                          ),
                         ),
-                      ),
+                        DataCell(Text(label.companyName)),
+                        DataCell(Text(label.shippingCompanyName)),
+                        DataCell(
+                          Tooltip(
+                            message: label.items
+                                .map((i) => 'CGO-${i.cargoId} · ${i.cargoName}')
+                                .join('\n'),
+                            child: Text('${label.items.length} item(s)'),
+                          ),
+                        ),
+                        DataCell(Text(formatDateTime(label.createdAt))),
+                        DataCell(
+                          Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              TextButton(
+                                onPressed: () => showDialog<void>(
+                                  context: context,
+                                  builder: (_) => ShippingLabelDetailsDialog(
+                                    label: label,
+                                    loadDetails: widget.loadLabel,
+                                    viewFile: widget.viewFile,
+                                  ),
+                                ),
+                                child: const Text('View request'),
+                              ),
+                              TextButton(
+                                onPressed: () => _showOperations(label),
+                                child: Text(
+                                  'Operations (${_movements(label.id).length})',
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
                     ),
-                ],
-              ),
+                  )
+                  .toList(),
             ),
           ),
-        Row(
-          mainAxisAlignment: MainAxisAlignment.end,
-          children: [
-            IconButton(
-              tooltip: 'Previous page',
-              onPressed: page == 0
-                  ? null
-                  : () => setState(() => _page = page - 1),
-              icon: const Icon(Icons.chevron_left),
-            ),
-            Text('Page ${page + 1} of $pages'),
-            IconButton(
-              tooltip: 'Next page',
-              onPressed: page + 1 >= pages
-                  ? null
-                  : () => setState(() => _page = page + 1),
-              icon: const Icon(Icons.chevron_right),
-            ),
-          ],
         ),
       ],
     );
   }
+
+  void _showOperations(ShippingLabel label) {
+    final movements = _movements(label.id);
+    showDialog<void>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: Text('Recorded cargo operations · SHP-${label.id}'),
+        content: SizedBox(
+          width: 900,
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                if (movements.isEmpty)
+                  const Padding(
+                    padding: EdgeInsets.all(16),
+                    child: Text('No loading or unloading recorded.'),
+                  ),
+                HorizontalTable(
+                  table: DataTable(
+                    showCheckboxColumn: false,
+                    columns: const [
+                      DataColumn(label: Text('TYPE')),
+                      DataColumn(label: Text('VESSEL')),
+                      DataColumn(label: Text('RECORDED AT')),
+                      DataColumn(label: Text('ACTION')),
+                    ],
+                    rows: movements
+                        .map(
+                          (movement) => DataRow(
+                            onSelectChanged: (_) => _showMovement(movement),
+                            cells: [
+                              DataCell(
+                                StatusChip(
+                                  label: movement.type.label,
+                                  color: movement.type.color,
+                                ),
+                              ),
+                              DataCell(Text(movement.vesselName)),
+                              DataCell(
+                                Text(formatDateTime(movement.createdAt)),
+                              ),
+                              DataCell(
+                                IconButton(
+                                  tooltip: 'View operation',
+                                  icon: const Icon(Icons.visibility_outlined),
+                                  onPressed: () => _showMovement(movement),
+                                ),
+                              ),
+                            ],
+                          ),
+                        )
+                        .toList(),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext),
+            child: const Text('Close'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  void _showMovement(CargoMovement movement) => showDialog<void>(
+    context: context,
+    builder: (_) => CargoMovementDetailsDialog(
+      movement: movement,
+      loadDetails: widget.loadMovement,
+      viewFile: widget.viewFile,
+    ),
+  );
 
   String _date(DateTime value) => '${value.day}/${value.month}/${value.year}';
 }

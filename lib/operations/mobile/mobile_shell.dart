@@ -49,6 +49,8 @@ class MobileOperationsShell extends StatefulWidget {
     this.notificationLoading = false,
     this.notificationErrorMessage,
     this.accountGateway,
+    this.incidentGateway,
+    this.onIncidentChanged,
     this.onSwitchWorkspace,
     this.onLogout,
   });
@@ -75,6 +77,8 @@ class MobileOperationsShell extends StatefulWidget {
   final bool notificationLoading;
   final String? notificationErrorMessage;
   final AccountGateway? accountGateway;
+  final IncidentGateway? incidentGateway;
+  final Future<void> Function()? onIncidentChanged;
   final VoidCallback? onSwitchWorkspace;
   final VoidCallback? onLogout;
 
@@ -113,6 +117,8 @@ class _MobileOperationsShellState extends State<MobileOperationsShell> {
       onViewMovementFile: widget.onViewMovementFile,
     ),
     MobileSection.incidents => MobileIncidentsPage(
+      gateway: widget.incidentGateway,
+      onChanged: widget.onIncidentChanged,
       staffId: widget.staffId,
       incidents: widget.incidents,
       onCreate: widget.onCreateIncident,

@@ -1381,6 +1381,7 @@ class _UnifiedHarbourShellState extends State<UnifiedHarbourShell> {
       ),
     ),
     HarbourSection.incidents => IncidentPage(
+      gateway: _api?.incidents,
       incidents: _incidents,
       loading: _incidentLoading,
       errorMessage: _incidentError,
@@ -1549,6 +1550,8 @@ class _UnifiedHarbourShellState extends State<UnifiedHarbourShell> {
                 notificationLoading: _myNotificationLoading,
                 notificationErrorMessage: _myNotificationError,
                 accountGateway: _api?.account,
+                incidentGateway: _api?.incidents,
+                onIncidentChanged: _loadIncidents,
                 onRefreshNotifications: _loadMyNotifications,
                 onMarkNotificationRead: _markNotificationRead,
                 onCreateIncident: _addIncident,

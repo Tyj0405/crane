@@ -127,7 +127,10 @@ class Incident {
           createdAt: createdAt,
         )
       : logs.reduce(
-          (latest, candidate) => candidate.createdAt.isAfter(latest.createdAt)
+          (latest, candidate) =>
+              (candidate.createdAt.isAfter(latest.createdAt) ||
+                  (candidate.createdAt.isAtSameMomentAs(latest.createdAt) &&
+                      candidate.id > latest.id))
               ? candidate
               : latest,
         );
