@@ -25,6 +25,7 @@ class HarbourAuthScope extends InheritedWidget {
     this.impersonate,
     this.stopImpersonating,
     this.actingUserId,
+    this.tenantIdentifier,
     super.key,
   });
 
@@ -33,13 +34,15 @@ class HarbourAuthScope extends InheritedWidget {
   final Future<void> Function(int)? impersonate;
   final VoidCallback? stopImpersonating;
   final int? actingUserId;
+  final String? tenantIdentifier;
 
   static HarbourAuthScope? maybeOf(BuildContext context) =>
       context.dependOnInheritedWidgetOfExactType<HarbourAuthScope>();
 
   @override
   bool updateShouldNotify(HarbourAuthScope oldWidget) =>
-      !identical(api, oldWidget.api);
+      !identical(api, oldWidget.api) ||
+      tenantIdentifier != oldWidget.tenantIdentifier;
 }
 
 class HarbourAuthGate extends StatefulWidget {
@@ -314,6 +317,7 @@ class _HarbourAuthGateState extends State<HarbourAuthGate> {
         logout: _logout,
         api: _actingApi ?? _api!,
         actingUserId: _actingUserId,
+        tenantIdentifier: _tenantController.text.trim(),
         impersonate: _actingApi == null ? _impersonate : null,
         stopImpersonating: () => setState(() {
           _actingApi = null;
