@@ -1,3 +1,4 @@
+import 'dashboard_layout_store.dart';
 import 'administration/users_page.dart';
 import 'control/desktop/port_management_page.dart';
 import 'dart:async';
@@ -192,6 +193,10 @@ class _UnifiedHarbourShellState extends State<UnifiedHarbourShell> {
   ];
   HarbourSection _section = HarbourSection.dashboard;
   List<String>? _dashboardLayout;
+  final _layoutStore = DashboardLayoutStore();
+  String? _layoutKey;
+  bool _layoutLoading = false;
+  String? _layoutError;
   int _selectedDashboardId = MockData.userDashboardPreference.dashboardId;
   late List<Incident> _incidents;
   late List<PortTask> _tasks;
@@ -262,10 +267,17 @@ class _UnifiedHarbourShellState extends State<UnifiedHarbourShell> {
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    final api = HarbourAuthScope.maybeOf(context)?.api;
+    final scope = HarbourAuthScope.maybeOf(context);
+    final api = scope?.api;
     if (api == null || identical(api, _api)) return;
     _api = api;
     _dashboardLayout = null;
+    final tenant = scope?.tenantIdentifier;
+    final userId = api.currentUserId;
+    _layoutKey = tenant != null && tenant.isNotEmpty && userId != null
+        ? DashboardLayoutStore.accountKey(api.baseUrl, tenant, userId)
+        : null;
+    if (_layoutKey != null) unawaited(_loadDashboardLayout());
     _resourceCounts = null;
     _resourceError = null;
     _resourceRequest = null;
@@ -1252,31 +1264,83 @@ class _UnifiedHarbourShellState extends State<UnifiedHarbourShell> {
     initialView: initialView,
   );
 
+  Future<void> _loadDashboardLayout() async {
+    final key = _layoutKey;
+    if (key == null) return;
+    // Called from didChangeDependencies as well as the retry button.
+    _layoutLoading = true;
+    _layoutError = null;
+    try {
+      final layout = await _layoutStore.load(key);
+      if (!mounted || _layoutKey != key) return;
+      setState(() {
+        _dashboardLayout = layout;
+        _layoutLoading = false;
+      });
+    } catch (_) {
+      if (!mounted || _layoutKey != key) return;
+      setState(() {
+        _layoutLoading = false;
+        _layoutError =
+            'Could not load your saved dashboard layout. Retry to avoid replacing it.';
+      });
+    }
+  }
+
+  Future<void> _saveDashboardLayout(List<String> layout) async {
+    final key = _layoutKey;
+    if (_api != null && key == null) {
+      throw StateError('Account identity is unavailable. Sign in again.');
+    }
+    if (key != null) await _layoutStore.save(key, layout);
+    if (!mounted || key != _layoutKey) return;
+    setState(() => _dashboardLayout = List<String>.of(layout));
+  }
+
   Widget _page() => switch (_section) {
-    HarbourSection.dashboard => SystemDashboardPage(
-      incidents: _incidents,
-      tasks: _tasks,
-      cargos: _cargos,
-      movements: _movements,
-      companyCount: _resourceCounts?.companyCount.toInt(),
-      userCount: _resourceCounts?.userCount.toInt(),
-      infrastructureCount: _resourceCounts?.infrastructureCount.toInt(),
-      resourceLoading: _resourceLoading,
-      resourceError: _resourceError,
-      onRefreshResources: _loadResourceCounts,
-      vessels: _vessels,
-      onOpenIncidents: () => _select(HarbourSection.incidents),
-      onOpenTasks: () => _select(HarbourSection.tasks),
-      onOpenVessels: () => _select(HarbourSection.vessels),
-      onOpenCargo: () => _select(HarbourSection.cargo),
-      onOpenNotifications: () => _select(HarbourSection.notifications),
-      unreadNotificationCount: _myNotifications
-          .where((item) => !item.isRead)
-          .length,
-      onOpenReports: () => _select(HarbourSection.reports),
-      layout: _dashboardLayout,
-      onSaveLayout: (layout) => setState(() => _dashboardLayout = layout),
-    ),
+    HarbourSection.dashboard =>
+      _layoutLoading
+          ? const Center(child: CircularProgressIndicator())
+          : _layoutError != null
+          ? Center(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(_layoutError!),
+                  TextButton(
+                    onPressed: () {
+                      setState(() => _layoutLoading = true);
+                      _loadDashboardLayout();
+                    },
+                    child: const Text('Retry layout'),
+                  ),
+                ],
+              ),
+            )
+          : SystemDashboardPage(
+              incidents: _incidents,
+              tasks: _tasks,
+              cargos: _cargos,
+              movements: _movements,
+              companyCount: _resourceCounts?.companyCount.toInt(),
+              userCount: _resourceCounts?.userCount.toInt(),
+              infrastructureCount: _resourceCounts?.infrastructureCount.toInt(),
+              resourceLoading: _resourceLoading,
+              resourceError: _resourceError,
+              onRefreshResources: _loadResourceCounts,
+              vessels: _vessels,
+              onOpenIncidents: () => _select(HarbourSection.incidents),
+              onOpenTasks: () => _select(HarbourSection.tasks),
+              onOpenVessels: () => _select(HarbourSection.vessels),
+              onOpenCargo: () => _select(HarbourSection.cargo),
+              onOpenNotifications: () => _select(HarbourSection.notifications),
+              unreadNotificationCount: _myNotifications
+                  .where((item) => !item.isRead)
+                  .length,
+              onOpenReports: () => _select(HarbourSection.reports),
+              layout: _dashboardLayout,
+              onSaveLayout: _saveDashboardLayout,
+            ),
     HarbourSection.dashboardSettings => DashboardPage(
       incidents: _incidents,
       tasks: _tasks,
