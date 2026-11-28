@@ -51,11 +51,11 @@ class _UsersPageState extends State<UsersPage> {
             ? ListView(
                 padding: const EdgeInsets.all(24),
                 children: [
-                  ControlSectionCard(
+                  SectionCard(
                     title: 'Available policies',
                     subtitle:
                         'Roles determine whether each policy is allowed or denied.',
-                    child: ControlTableWrapper(
+                    child: HorizontalTable(
                       table: DataTable(
                         columns: const [
                           DataColumn(label: Text('ID')),
@@ -232,7 +232,7 @@ class _UserListState extends State<UserList> {
             ? const SizedBox.shrink()
             : SingleChildScrollView(
                 padding: const EdgeInsets.fromLTRB(24, 8, 24, 24),
-                child: ControlSectionCard(
+                child: SectionCard(
                   title: widget.roleId == null
                       ? 'User records'
                       : 'Related users',
@@ -245,7 +245,7 @@ class _UserListState extends State<UserList> {
                           padding: EdgeInsets.all(16),
                           child: Text('No matching users.'),
                         ),
-                      ControlTableWrapper(
+                      HorizontalTable(
                         key: ValueKey(
                           '${_search.text.trim()}-${widget.roleId}',
                         ),
@@ -702,7 +702,7 @@ class _RolesListState extends State<_RolesList> {
 
       return SingleChildScrollView(
         padding: const EdgeInsets.all(24),
-        child: ControlSectionCard(
+        child: SectionCard(
           title: 'Roles',
           subtitle: '${snapshot.data!.length} role(s)',
           child: Column(
@@ -713,7 +713,7 @@ class _RolesListState extends State<_RolesList> {
                   padding: EdgeInsets.all(16),
                   child: Text('No roles available.'),
                 ),
-              ControlTableWrapper(
+              HorizontalTable(
                 table: DataTable(
                   showCheckboxColumn: false,
                   columns: const [

@@ -28,10 +28,10 @@ class MetricCard extends StatelessWidget {
     required this.width,
     required this.label,
     required this.value,
-    required this.helper,
+    this.helper = '',
     required this.icon,
     required this.color,
-    required this.onTap,
+    this.onTap,
   });
 
   final double width;
@@ -40,7 +40,7 @@ class MetricCard extends StatelessWidget {
   final String helper;
   final IconData icon;
   final Color color;
-  final VoidCallback onTap;
+  final VoidCallback? onTap;
 
   @override
   Widget build(BuildContext context) => SizedBox(
@@ -65,6 +65,7 @@ class MetricCard extends StatelessWidget {
               const SizedBox(width: 14),
               Expanded(
                 child: Column(
+                  mainAxisSize: MainAxisSize.min,
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
@@ -110,13 +111,13 @@ class SectionCard extends StatelessWidget {
   const SectionCard({
     super.key,
     required this.title,
-    required this.subtitle,
+    this.subtitle,
     required this.child,
     this.action,
   });
 
   final String title;
-  final String subtitle;
+  final String? subtitle;
   final Widget child;
   final Widget? action;
 
@@ -128,6 +129,7 @@ class SectionCard extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
+            crossAxisAlignment: CrossAxisAlignment.center,
             children: [
               Expanded(
                 child: Column(
@@ -137,25 +139,35 @@ class SectionCard extends StatelessWidget {
                       title,
                       style: const TextStyle(
                         color: Color(0xFF1C2E3D),
-                        fontSize: 15,
+                        fontSize: 16,
                         fontWeight: FontWeight.w800,
                       ),
                     ),
-                    const SizedBox(height: 3),
-                    Text(
-                      subtitle,
-                      style: const TextStyle(
-                        color: Color(0xFF82909D),
-                        fontSize: 10,
+                    if (subtitle != null) ...[
+                      const SizedBox(height: 3),
+                      Text(
+                        subtitle!,
+                        style: const TextStyle(
+                          color: Color(0xFF82909D),
+                          fontSize: 11,
+                        ),
                       ),
-                    ),
+                    ],
                   ],
                 ),
               ),
-              ?action,
+              if (action != null) ...[
+                const SizedBox(width: 12),
+                Flexible(
+                  child: Align(
+                    alignment: Alignment.centerRight,
+                    child: action!,
+                  ),
+                ),
+              ],
             ],
           ),
-          const SizedBox(height: 12),
+          const SizedBox(height: 14),
           child,
         ],
       ),
@@ -164,28 +176,30 @@ class SectionCard extends StatelessWidget {
 }
 
 class HorizontalTable extends StatelessWidget {
-  const HorizontalTable({super.key, required this.table});
+  const HorizontalTable({
+    super.key,
+    required this.table,
+    this.currentPage,
+    this.totalPages,
+    this.onPageChanged,
+    this.initialPageSize = 5,
+  });
   final DataTable table;
+  final int? currentPage;
+  final int? totalPages;
+  final ValueChanged<int>? onPageChanged;
+  final int initialPageSize;
 
   @override
-  Widget build(BuildContext context) => HarbourPaginatedTable(table: table);
-}
-
-class MockOnlyNotice extends StatelessWidget {
-  const MockOnlyNotice({super.key});
-
-  @override
-  Widget build(BuildContext context) => Container(
-    width: double.infinity,
-    padding: const EdgeInsets.all(11),
-    decoration: BoxDecoration(
-      color: const Color(0xFFF0F7FA),
-      borderRadius: BorderRadius.circular(9),
-    ),
-    child: const Text(
-      'Prototype only: this change stays in memory and is not sent to a backend.',
-      style: TextStyle(color: Color(0xFF496875), fontSize: 11),
-    ),
+  Widget build(BuildContext context) => HarbourPaginatedTable(
+    table: table,
+    currentPage: currentPage,
+    totalPages: totalPages,
+    onPageChanged: onPageChanged,
+    initialPageSize: initialPageSize,
+    pageSizeOptions: onPageChanged == null
+        ? const [5, 10, 20, 50]
+        : [initialPageSize],
   );
 }
 
@@ -211,44 +225,6 @@ class EmptyState extends StatelessWidget {
         Text(title, style: const TextStyle(fontWeight: FontWeight.w800)),
         const SizedBox(height: 5),
         Text(message, style: const TextStyle(color: Color(0xFF7B8996))),
-      ],
-    ),
-  );
-}
-
-class TableSummary extends StatelessWidget {
-  const TableSummary({
-    super.key,
-    required this.count,
-    required this.label,
-    required this.note,
-  });
-
-  final int count;
-  final String label;
-  final String note;
-
-  @override
-  Widget build(BuildContext context) => Container(
-    padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 15),
-    decoration: const BoxDecoration(
-      border: Border(bottom: BorderSide(color: Color(0xFFE7ECF2))),
-    ),
-    child: Row(
-      children: [
-        Text(
-          '$count $label',
-          style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 13),
-        ),
-        const Spacer(),
-        Flexible(
-          child: Text(
-            note,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: const TextStyle(color: Color(0xFF82909D), fontSize: 10),
-          ),
-        ),
       ],
     ),
   );

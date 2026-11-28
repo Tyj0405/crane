@@ -1753,7 +1753,7 @@ class _ActivitiesTaskCalendarState extends State<_ActivitiesTaskCalendar> {
                     ),
                     const SizedBox(height: 3),
                     Text(
-                      '${widget.tasks.length} operational tasks Â· select a task to open the full task workspace',
+                      '${widget.tasks.length} operational tasks · select a task to open the full task workspace',
                       style: const TextStyle(
                         color: Color(0xFF74848F),
                         fontSize: 11,
@@ -1915,7 +1915,7 @@ class _NavigationOverviewPage extends StatelessWidget {
                                       ),
                                       const SizedBox(height: 3),
                                       Text(
-                                        '${link.value} Â· ${link.helper}',
+                                        '${link.value} · ${link.helper}',
                                         style: const TextStyle(
                                           color: Color(0xFF74848F),
                                           fontSize: 10,
@@ -2429,7 +2429,7 @@ class _PageHeader extends StatelessWidget {
               ),
               SizedBox(width: 6),
               Text(
-                'Port Klang Â· PKG',
+                'Port Klang · PKG',
                 style: TextStyle(fontWeight: FontWeight.w600, fontSize: 12),
               ),
             ],

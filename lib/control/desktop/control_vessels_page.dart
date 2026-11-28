@@ -92,23 +92,15 @@ class ControlRegisteredVesselsPage extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Padding(
     padding: const EdgeInsets.all(24),
-    child: Center(
-      child: SizedBox(
-        width: 1280,
-        child: Card(
-          clipBehavior: Clip.antiAlias,
-          child: _RegisteredVessels(
-            vessels: vessels,
-            onChanged: onVesselChanged,
-            onCreate: onCreate,
-            onUpdate: onUpdate,
-            onDelete: onDelete,
-            onRefresh: onRefresh,
-            loading: loading,
-            errorMessage: errorMessage,
-          ),
-        ),
-      ),
+    child: _RegisteredVessels(
+      vessels: vessels,
+      onChanged: onVesselChanged,
+      onCreate: onCreate,
+      onUpdate: onUpdate,
+      onDelete: onDelete,
+      onRefresh: onRefresh,
+      loading: loading,
+      errorMessage: errorMessage,
     ),
   );
 }
@@ -181,148 +173,155 @@ class _RegisteredVessels extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => SingleChildScrollView(
-    padding: const EdgeInsets.all(18),
-    child: Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        if (loading) const LinearProgressIndicator(),
-        if (errorMessage != null)
-          MaterialBanner(
-            content: Text(errorMessage!),
-            actions: [
-              TextButton(onPressed: onRefresh, child: const Text('Retry')),
-            ],
-          ),
-        Align(
-          alignment: Alignment.centerRight,
-          child: FilledButton.icon(
-            onPressed: loading
-                ? null
-                : () async {
-                    if (onCreate == null) {
-                      showMockAction(
+    child: SectionCard(
+      title: 'Vessel records',
+      subtitle: 'Manage vessel details and navigation status',
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          if (loading) const LinearProgressIndicator(),
+          if (errorMessage != null)
+            MaterialBanner(
+              content: Text(errorMessage!),
+              actions: [
+                TextButton(onPressed: onRefresh, child: const Text('Retry')),
+              ],
+            ),
+          Align(
+            alignment: Alignment.centerRight,
+            child: FilledButton.icon(
+              onPressed: loading
+                  ? null
+                  : () async {
+                      if (onCreate == null) {
+                        showMockAction(
+                          context,
+                          'Create vessel form opened for administrator.',
+                        );
+                        return;
+                      }
+                      final vessel = await _vesselEditorDialog(context);
+                      if (vessel == null || !context.mounted) return;
+                      await _runVesselAction(
                         context,
-                        'Create vessel form opened for administrator.',
+                        () => onCreate!(vessel),
+                        'Vessel registered.',
                       );
-                      return;
-                    }
-                    final vessel = await _vesselEditorDialog(context);
-                    if (vessel == null || !context.mounted) return;
-                    await _runVesselAction(
-                      context,
-                      () => onCreate!(vessel),
-                      'Vessel registered.',
-                    );
-                  },
-            icon: const Icon(Icons.add_rounded, size: 17),
-            label: const Text('Register vessel'),
+                    },
+              icon: const Icon(Icons.add_rounded, size: 17),
+              label: const Text('Register vessel'),
+            ),
           ),
-        ),
-        const SizedBox(height: 12),
-        const Divider(height: 1),
-        const SizedBox(height: 12),
-        ControlTableWrapper(
-          table: DataTable(
-            columns: const [
-              DataColumn(label: Text('VESSEL')),
-              DataColumn(label: Text('TYPE')),
-              DataColumn(label: Text('IMO / MMSI')),
-              DataColumn(label: Text('OWNER')),
-              DataColumn(label: Text('STATUS')),
-              DataColumn(label: Text('LOCATION')),
-              DataColumn(label: Text('UPDATED')),
-              DataColumn(label: Text('ACTION')),
-            ],
-            rows: vessels
-                .map(
-                  (vessel) => DataRow(
-                    cells: [
-                      DataCell(
-                        Text(
-                          '${vessel.name}\n${vessel.callsign}',
-                          style: const TextStyle(fontWeight: FontWeight.w700),
+          const SizedBox(height: 12),
+          const Divider(height: 1),
+          const SizedBox(height: 12),
+          HorizontalTable(
+            table: DataTable(
+              columns: const [
+                DataColumn(label: Text('VESSEL')),
+                DataColumn(label: Text('TYPE')),
+                DataColumn(label: Text('IMO / MMSI')),
+                DataColumn(label: Text('OWNER')),
+                DataColumn(label: Text('STATUS')),
+                DataColumn(label: Text('LOCATION')),
+                DataColumn(label: Text('UPDATED')),
+                DataColumn(label: Text('ACTION')),
+              ],
+              rows: vessels
+                  .map(
+                    (vessel) => DataRow(
+                      cells: [
+                        DataCell(
+                          Text(
+                            '${vessel.name}\n${vessel.callsign}',
+                            style: const TextStyle(fontWeight: FontWeight.w700),
+                          ),
                         ),
-                      ),
-                      DataCell(Text(vessel.type)),
-                      DataCell(Text('${vessel.imo}\n${vessel.mmsi}')),
-                      DataCell(Text(vessel.ownerCompany)),
-                      DataCell(
-                        ControlStatusChip(
-                          label: vessel.status.label,
-                          color: vessel.status.color,
+                        DataCell(Text(vessel.type)),
+                        DataCell(Text('${vessel.imo}\n${vessel.mmsi}')),
+                        DataCell(Text(vessel.ownerCompany)),
+                        DataCell(
+                          StatusChip(
+                            label: vessel.status.label,
+                            color: vessel.status.color,
+                          ),
                         ),
-                      ),
-                      DataCell(Text(vessel.locationLabel)),
-                      DataCell(Text(formatControlDateTime(vessel.updatedAt))),
-                      DataCell(
-                        Row(
-                          children: [
-                            IconButton(
-                              tooltip: 'Edit vessel',
-                              onPressed: () async {
-                                final updated = await _vesselEditorDialog(
-                                  context,
-                                  vessel: vessel,
-                                );
-                                if (updated == null || !context.mounted) return;
-                                if (onUpdate == null) {
-                                  onChanged(updated);
-                                  return;
-                                }
-                                await _runVesselAction(
-                                  context,
-                                  () => onUpdate!(updated),
-                                  'Vessel updated.',
-                                );
-                              },
-                              icon: const Icon(Icons.edit_outlined),
-                            ),
-                            if (onDelete != null)
+                        DataCell(Text(vessel.locationLabel)),
+                        DataCell(Text(formatControlDateTime(vessel.updatedAt))),
+                        DataCell(
+                          Row(
+                            children: [
                               IconButton(
-                                tooltip: 'Delete vessel',
+                                tooltip: 'Edit vessel',
                                 onPressed: () async {
-                                  final confirmed = await showDialog<bool>(
-                                    context: context,
-                                    builder: (context) => AlertDialog(
-                                      title: const Text('Delete vessel?'),
-                                      content: Text(
-                                        '${vessel.name} will be removed from the active vessel list.',
-                                      ),
-                                      actions: [
-                                        TextButton(
-                                          onPressed: () =>
-                                              Navigator.pop(context, false),
-                                          child: const Text('Cancel'),
-                                        ),
-                                        FilledButton(
-                                          onPressed: () =>
-                                              Navigator.pop(context, true),
-                                          child: const Text('Delete'),
-                                        ),
-                                      ],
-                                    ),
+                                  final updated = await _vesselEditorDialog(
+                                    context,
+                                    vessel: vessel,
                                   );
-                                  if (confirmed != true || !context.mounted) {
+                                  if (updated == null || !context.mounted) {
+                                    return;
+                                  }
+                                  if (onUpdate == null) {
+                                    onChanged(updated);
                                     return;
                                   }
                                   await _runVesselAction(
                                     context,
-                                    () => onDelete!(vessel.id),
-                                    'Vessel deleted.',
+                                    () => onUpdate!(updated),
+                                    'Vessel updated.',
                                   );
                                 },
-                                icon: const Icon(Icons.delete_outline_rounded),
+                                icon: const Icon(Icons.edit_outlined),
                               ),
-                          ],
+                              if (onDelete != null)
+                                IconButton(
+                                  tooltip: 'Delete vessel',
+                                  onPressed: () async {
+                                    final confirmed = await showDialog<bool>(
+                                      context: context,
+                                      builder: (context) => AlertDialog(
+                                        title: const Text('Delete vessel?'),
+                                        content: Text(
+                                          '${vessel.name} will be removed from the active vessel list.',
+                                        ),
+                                        actions: [
+                                          TextButton(
+                                            onPressed: () =>
+                                                Navigator.pop(context, false),
+                                            child: const Text('Cancel'),
+                                          ),
+                                          FilledButton(
+                                            onPressed: () =>
+                                                Navigator.pop(context, true),
+                                            child: const Text('Delete'),
+                                          ),
+                                        ],
+                                      ),
+                                    );
+                                    if (confirmed != true || !context.mounted) {
+                                      return;
+                                    }
+                                    await _runVesselAction(
+                                      context,
+                                      () => onDelete!(vessel.id),
+                                      'Vessel deleted.',
+                                    );
+                                  },
+                                  icon: const Icon(
+                                    Icons.delete_outline_rounded,
+                                  ),
+                                ),
+                            ],
+                          ),
                         ),
-                      ),
-                    ],
-                  ),
-                )
-                .toList(),
+                      ],
+                    ),
+                  )
+                  .toList(),
+            ),
           ),
-        ),
-      ],
+        ],
+      ),
     ),
   );
 }
@@ -336,7 +335,7 @@ class _EntryRequests extends StatelessWidget {
   @override
   Widget build(BuildContext context) => SingleChildScrollView(
     padding: const EdgeInsets.all(18),
-    child: ControlTableWrapper(
+    child: HorizontalTable(
       table: DataTable(
         columns: const [
           DataColumn(label: Text('REQUEST')),
@@ -358,7 +357,7 @@ class _EntryRequests extends StatelessWidget {
                     Text(formatControlDateTime(request.estimatedArrival)),
                   ),
                   DataCell(
-                    ControlStatusChip(
+                    StatusChip(
                       label: request.status.label,
                       color: request.status.color,
                     ),

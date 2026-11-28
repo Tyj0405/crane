@@ -74,7 +74,8 @@ class _ControlInfrastructurePageState extends State<ControlInfrastructurePage> {
               ),
               const SizedBox(height: 16),
               const SchemaGapNotice(
-                message: 'Infrastructure records follow the supplied port, terminal, wharf, berth, anchorage, channel and storage schemas. Map positions remain schematic and manually maintained.',
+                message:
+                    'Infrastructure records follow the supplied port, terminal, wharf, berth, anchorage, channel and storage schemas. Map positions remain schematic and manually maintained.',
               ),
               const SizedBox(height: 16),
               if (_showMap)
@@ -83,15 +84,16 @@ class _ControlInfrastructurePageState extends State<ControlInfrastructurePage> {
                   vessels: widget.vessels,
                 )
               else
-                ControlSectionCard(
+                SectionCard(
                   title: 'Port infrastructure records',
-                  subtitle: 'Ports, terminals, wharfs, berths, channels and storage areas',
+                  subtitle:
+                      'Ports, terminals, wharfs, berths, channels and storage areas',
                   action: FilledButton.icon(
                     onPressed: () => _recordDialog(context),
                     icon: const Icon(Icons.add_location_alt_outlined, size: 17),
                     label: const Text('Create infrastructure'),
                   ),
-                  child: ControlTableWrapper(
+                  child: HorizontalTable(
                     table: DataTable(
                       columns: const [
                         DataColumn(label: Text('TYPE')),
@@ -107,7 +109,7 @@ class _ControlInfrastructurePageState extends State<ControlInfrastructurePage> {
                             (record) => DataRow(
                               cells: [
                                 DataCell(
-                                  ControlStatusChip(
+                                  StatusChip(
                                     label: record.type,
                                     color: const Color(0xFF397BC5),
                                   ),
@@ -261,9 +263,10 @@ class _InfrastructureMap extends StatelessWidget {
   final List<VesselRecord> vessels;
 
   @override
-  Widget build(BuildContext context) => ControlSectionCard(
+  Widget build(BuildContext context) => SectionCard(
     title: 'Schematic port map',
-    subtitle: 'Manual record visualization only; Project I explicitly excludes GPS/AIS tracking.',
+    subtitle:
+        'Manual record visualization only; Project I explicitly excludes GPS/AIS tracking.',
     child: Container(
       height: 520,
       decoration: BoxDecoration(

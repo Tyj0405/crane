@@ -1,3 +1,4 @@
+import 'operations/desktop/common.dart';
 import 'dart:async';
 import 'package:flutter/material.dart';
 
@@ -165,7 +166,7 @@ class SystemDashboardPage extends StatelessWidget {
         DashboardTile(
           id: 'incidents',
           title: 'Open incidents',
-          build: (width) => _DashboardMetric(
+          build: (width) => MetricCard(
             width: width,
             label: 'Open incidents',
             value: '${openIncidents.length}',
@@ -178,7 +179,7 @@ class SystemDashboardPage extends StatelessWidget {
         DashboardTile(
           id: 'tasks',
           title: 'Active tasks',
-          build: (width) => _DashboardMetric(
+          build: (width) => MetricCard(
             width: width,
             label: 'Active tasks',
             value: '${activeTasks.length}',
@@ -191,7 +192,7 @@ class SystemDashboardPage extends StatelessWidget {
         DashboardTile(
           id: 'entries',
           title: 'Pending entries',
-          build: (width) => _DashboardMetric(
+          build: (width) => MetricCard(
             width: width,
             label: 'Pending entries',
             value: '—',
@@ -203,7 +204,7 @@ class SystemDashboardPage extends StatelessWidget {
         DashboardTile(
           id: 'vessels',
           title: 'Registered vessels',
-          build: (width) => _DashboardMetric(
+          build: (width) => MetricCard(
             width: width,
             label: 'Registered vessels',
             value: '${vessels.length}',
@@ -216,7 +217,7 @@ class SystemDashboardPage extends StatelessWidget {
         DashboardTile(
           id: 'cargo',
           title: 'Cargo records',
-          build: (width) => _DashboardMetric(
+          build: (width) => MetricCard(
             width: width,
             label: 'Cargo records',
             value: '${cargos.length}',
@@ -229,7 +230,7 @@ class SystemDashboardPage extends StatelessWidget {
         DashboardTile(
           id: 'notifications',
           title: 'Unread notifications',
-          build: (width) => _DashboardMetric(
+          build: (width) => MetricCard(
             width: width,
             label: 'Unread notifications',
             value: unreadNotificationCount?.toString() ?? '—',
@@ -244,7 +245,7 @@ class SystemDashboardPage extends StatelessWidget {
         DashboardTile(
           id: 'infrastructure',
           title: 'Registered infrastructure',
-          build: (width) => _DashboardMetric(
+          build: (width) => MetricCard(
             width: width,
             label: 'Registered infrastructure',
             value: infrastructureCount?.toString() ?? '—',
@@ -258,7 +259,7 @@ class SystemDashboardPage extends StatelessWidget {
         DashboardTile(
           id: 'users',
           title: 'System users',
-          build: (width) => _DashboardMetric(
+          build: (width) => MetricCard(
             width: width,
             label: 'System users',
             value: userCount?.toString() ?? '—',
@@ -270,7 +271,7 @@ class SystemDashboardPage extends StatelessWidget {
         DashboardTile(
           id: 'companies',
           title: 'Companies',
-          build: (width) => _DashboardMetric(
+          build: (width) => MetricCard(
             width: width,
             label: 'Companies',
             value: companyCount?.toString() ?? '—',
@@ -283,11 +284,13 @@ class SystemDashboardPage extends StatelessWidget {
           id: 'recent_incidents',
           title: 'Recent incidents',
           wide: true,
-          build: (_) => _DashboardSection(
+          build: (_) => SectionCard(
             title: 'Recent incidents',
             subtitle: 'Status is derived from each incident’s newest log',
-            actionLabel: 'View incidents',
-            onAction: onOpenIncidents,
+            action: TextButton(
+              onPressed: onOpenIncidents,
+              child: const Text('View incidents'),
+            ),
             child: Column(
               children: incidents
                   .take(4)
@@ -298,7 +301,7 @@ class SystemDashboardPage extends StatelessWidget {
                       title: 'INC-${incident.id} · ${incident.description}',
                       subtitle:
                           '${incident.location} · ${incident.createdByName}',
-                      trailing: _StatusPill(
+                      trailing: StatusChip(
                         label: incident.currentStatus.label,
                         color: incident.currentStatus.color,
                       ),
@@ -312,11 +315,13 @@ class SystemDashboardPage extends StatelessWidget {
           id: 'vessel_attention',
           title: 'Vessel attention',
           wide: true,
-          build: (_) => _DashboardSection(
+          build: (_) => SectionCard(
             title: 'Vessel attention',
             subtitle: 'Current vessel positions',
-            actionLabel: 'View vessels',
-            onAction: onOpenVessels,
+            action: TextButton(
+              onPressed: onOpenVessels,
+              child: const Text('View vessels'),
+            ),
             child: Column(
               children: [
                 ...vessels
@@ -327,7 +332,7 @@ class SystemDashboardPage extends StatelessWidget {
                         iconColor: vessel.status.color,
                         title: vessel.name,
                         subtitle: vessel.locationLabel,
-                        trailing: _StatusPill(
+                        trailing: StatusChip(
                           label: vessel.status.label,
                           color: vessel.status.color,
                         ),
@@ -372,11 +377,13 @@ class _IncidentStatusSummary extends StatelessWidget {
   final VoidCallback onOpenIncidents;
 
   @override
-  Widget build(BuildContext context) => _DashboardSection(
+  Widget build(BuildContext context) => SectionCard(
     title: 'Incident status summary',
     subtitle: 'Current status from the newest incident log',
-    actionLabel: 'View incidents',
-    onAction: onOpenIncidents,
+    action: TextButton(
+      onPressed: onOpenIncidents,
+      child: const Text('View incidents'),
+    ),
     child: Column(
       children: IncidentStatus.values.map((status) {
         final count = incidents
@@ -443,11 +450,13 @@ class _DailyActivityFeed extends StatelessWidget {
       tasks,
       movements,
     ).take(6).toList();
-    return _DashboardSection(
+    return SectionCard(
       title: 'Daily activity feed',
       subtitle: 'Recent cargo, task and incident activities',
-      actionLabel: 'View reports',
-      onAction: onOpenReports,
+      action: TextButton(
+        onPressed: onOpenReports,
+        child: const Text('View reports'),
+      ),
       child: activities.isEmpty
           ? const Text('No operational activities available.')
           : Column(
@@ -557,147 +566,6 @@ List<_DashboardActivity> _buildDashboardActivities(
   return activities;
 }
 
-class _DashboardMetric extends StatelessWidget {
-  const _DashboardMetric({
-    required this.width,
-    required this.label,
-    required this.value,
-    required this.helper,
-    required this.icon,
-    required this.color,
-    this.onTap,
-  });
-
-  final double width;
-  final String label;
-  final String value;
-  final String helper;
-  final IconData icon;
-  final Color color;
-  final VoidCallback? onTap;
-
-  @override
-  Widget build(BuildContext context) => SizedBox(
-    width: width,
-    child: Card(
-      margin: EdgeInsets.zero,
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(minHeight: 124),
-        child: InkWell(
-          onTap: onTap,
-          borderRadius: BorderRadius.circular(16),
-          child: Padding(
-            padding: const EdgeInsets.all(16),
-            child: Row(
-              children: [
-                Container(
-                  width: 44,
-                  height: 44,
-                  decoration: BoxDecoration(
-                    color: color.withValues(alpha: 0.11),
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                  child: Icon(icon, color: color, size: 22),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        value,
-                        style: const TextStyle(
-                          fontSize: 28,
-                          fontWeight: FontWeight.w800,
-                        ),
-                      ),
-                      Text(
-                        label,
-                        style: const TextStyle(
-                          fontSize: 11,
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
-                      Text(
-                        helper,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
-                          color: Color(0xFF7B8995),
-                          fontSize: 10,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
-      ),
-    ),
-  );
-}
-
-class _DashboardSection extends StatelessWidget {
-  const _DashboardSection({
-    required this.title,
-    required this.subtitle,
-    required this.actionLabel,
-    required this.onAction,
-    required this.child,
-  });
-
-  final String title;
-  final String subtitle;
-  final String actionLabel;
-  final VoidCallback onAction;
-  final Widget child;
-
-  @override
-  Widget build(BuildContext context) => Card(
-    margin: EdgeInsets.zero,
-    child: Padding(
-      padding: const EdgeInsets.all(17),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      title,
-                      style: const TextStyle(
-                        fontSize: 14,
-                        fontWeight: FontWeight.w800,
-                      ),
-                    ),
-                    Text(
-                      subtitle,
-                      style: const TextStyle(
-                        color: Color(0xFF798793),
-                        fontSize: 9,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              TextButton(onPressed: onAction, child: Text(actionLabel)),
-            ],
-          ),
-          const Divider(height: 22),
-          child,
-        ],
-      ),
-    ),
-  );
-}
-
 class _DashboardRow extends StatelessWidget {
   const _DashboardRow({
     required this.icon,
@@ -753,26 +621,6 @@ class _DashboardRow extends StatelessWidget {
         const SizedBox(width: 8),
         trailing,
       ],
-    ),
-  );
-}
-
-class _StatusPill extends StatelessWidget {
-  const _StatusPill({required this.label, required this.color});
-
-  final String label;
-  final Color color;
-
-  @override
-  Widget build(BuildContext context) => Container(
-    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
-    decoration: BoxDecoration(
-      color: color.withValues(alpha: 0.1),
-      borderRadius: BorderRadius.circular(20),
-    ),
-    child: Text(
-      label,
-      style: TextStyle(color: color, fontSize: 8, fontWeight: FontWeight.w700),
     ),
   );
 }

@@ -100,205 +100,157 @@ class _NotificationsPageState extends State<NotificationsPage> {
   @override
   Widget build(BuildContext context) {
     final items = _filtered;
-    return Column(
+    return ListView(
+      padding: const EdgeInsets.all(24),
       children: [
         if (widget.loading) const LinearProgressIndicator(minHeight: 3),
-        if (widget.errorMessage case final String message)
-          Padding(
-            padding: const EdgeInsets.fromLTRB(24, 16, 24, 0),
-            child: Center(
-              child: SizedBox(
-                width: 1280,
-                child: MaterialBanner(
-                  content: Text(message),
-                  leading: const Icon(Icons.cloud_off_outlined),
-                  actions: [
-                    TextButton(
+        if (widget.errorMessage case final String message) ...[
+          MaterialBanner(
+            content: Text(message),
+            leading: const Icon(Icons.cloud_off_outlined),
+            actions: [
+              TextButton(
+                onPressed: widget.loading ? null : widget.onRefresh,
+                child: const Text('Retry'),
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+        ],
+        SectionCard(
+          title: 'Notification records',
+          subtitle:
+              '${items.length} notifications · Manage recipients and delivery status',
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              LayoutBuilder(
+                builder: (context, constraints) => Wrap(
+                  alignment: WrapAlignment.start,
+                  spacing: 10,
+                  runSpacing: 10,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    SizedBox(
+                      width: constraints.maxWidth < 700
+                          ? constraints.maxWidth
+                          : 360,
+                      child: TextField(
+                        onChanged: (value) => setState(() => _query = value),
+                        decoration: const InputDecoration(
+                          hintText: 'Search notification, content or creator',
+                          prefixIcon: Icon(Icons.search_rounded),
+                        ),
+                      ),
+                    ),
+                    FilledButton.icon(
+                      onPressed: widget.onCreate == null ? null : _create,
+                      icon: const Icon(Icons.add_alert_outlined),
+                      label: const Text('Create notification'),
+                    ),
+                    IconButton.filledTonal(
+                      tooltip: 'Refresh notifications',
                       onPressed: widget.loading ? null : widget.onRefresh,
-                      child: const Text('Retry'),
+                      icon: const Icon(Icons.refresh_rounded),
                     ),
                   ],
                 ),
               ),
-            ),
-          ),
-        Padding(
-          padding: const EdgeInsets.all(24),
-          child: Center(
-            child: SizedBox(
-              width: 1280,
-              child: Wrap(
-                alignment: WrapAlignment.center,
-                spacing: 10,
-                runSpacing: 10,
-                crossAxisAlignment: WrapCrossAlignment.center,
-                children: [
-                  SizedBox(
-                    width: 420,
-                    child: TextField(
-                      onChanged: (value) => setState(() => _query = value),
-                      decoration: const InputDecoration(
-                        hintText: 'Search notification, content or creator',
-                        prefixIcon: Icon(Icons.search_rounded),
+              const SizedBox(height: 14),
+              const Divider(),
+              items.isEmpty
+                  ? const Padding(
+                      padding: EdgeInsets.all(32),
+                      child: EmptyState(
+                        icon: Icons.notifications_none_rounded,
+                        title: 'No notifications found',
+                        message: 'Create a notification or try another search.',
                       ),
-                    ),
-                  ),
-                  FilledButton.icon(
-                    onPressed: widget.onCreate == null ? null : _create,
-                    icon: const Icon(Icons.add_alert_outlined),
-                    label: const Text('Create notification'),
-                    style: FilledButton.styleFrom(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 18,
-                        vertical: 16,
-                      ),
-                    ),
-                  ),
-                  IconButton.filledTonal(
-                    tooltip: 'Refresh notifications',
-                    onPressed: widget.loading ? null : widget.onRefresh,
-                    icon: const Icon(Icons.refresh_rounded),
-                  ),
-                ],
-              ),
-            ),
-          ),
-        ),
-        Expanded(
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(24, 0, 24, 24),
-            child: Center(
-              child: SizedBox(
-                width: 1280,
-                child: Card(
-                  child: Column(
-                    children: [
-                      TableSummary(
-                        count: items.length,
-                        label: 'notification records',
-                        note: 'Recipient and read totals come from dispatches',
-                      ),
-                      Expanded(
-                        child: items.isEmpty
-                            ? const EmptyState(
-                                icon: Icons.notifications_none_rounded,
-                                title: 'No notifications found',
-                                message:
-                                    'Create a notification or try another search.',
-                              )
-                            : SingleChildScrollView(
-                                child: HorizontalTable(
-                                  table: DataTable(
-                                    showCheckboxColumn: false,
-                                    columns: const [
-                                      DataColumn(label: Text('ID')),
-                                      DataColumn(label: Text('TITLE')),
-                                      DataColumn(label: Text('CREATED BY')),
-                                      DataColumn(label: Text('CREATED AT')),
-                                      DataColumn(label: Text('RECIPIENTS')),
-                                      DataColumn(label: Text('READ')),
-                                      DataColumn(label: Text('ACTION')),
+                    )
+                  : HorizontalTable(
+                      table: DataTable(
+                        showCheckboxColumn: false,
+                        columns: const [
+                          DataColumn(label: Text('ID')),
+                          DataColumn(label: Text('TITLE')),
+                          DataColumn(label: Text('CREATED BY')),
+                          DataColumn(label: Text('CREATED AT')),
+                          DataColumn(label: Text('RECIPIENTS')),
+                          DataColumn(label: Text('READ')),
+                          DataColumn(label: Text('ACTION')),
+                        ],
+                        rows: items.map((item) {
+                          final notification = item.notification;
+                          return DataRow(
+                            onSelectChanged: (_) => _openDetails(item),
+                            cells: [
+                              DataCell(Text('NTF-${notification.id}')),
+                              DataCell(
+                                SizedBox(
+                                  width: 300,
+                                  child: Column(
+                                    mainAxisAlignment: MainAxisAlignment.center,
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Text(
+                                        notification.title,
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: const TextStyle(
+                                          fontWeight: FontWeight.w800,
+                                        ),
+                                      ),
+                                      Text(
+                                        notification.content,
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: const TextStyle(
+                                          color: Color(0xFF71808D),
+                                          fontSize: 11,
+                                        ),
+                                      ),
                                     ],
-                                    rows: items.map((item) {
-                                      final notification = item.notification;
-                                      return DataRow(
-                                        onSelectChanged: (_) =>
-                                            _openDetails(item),
-                                        cells: [
-                                          DataCell(
-                                            Text('NTF-${notification.id}'),
-                                          ),
-                                          DataCell(
-                                            SizedBox(
-                                              width: 300,
-                                              child: Column(
-                                                mainAxisAlignment:
-                                                    MainAxisAlignment.center,
-                                                crossAxisAlignment:
-                                                    CrossAxisAlignment.start,
-                                                children: [
-                                                  Text(
-                                                    notification.title,
-                                                    maxLines: 1,
-                                                    overflow:
-                                                        TextOverflow.ellipsis,
-                                                    style: const TextStyle(
-                                                      fontWeight:
-                                                          FontWeight.w800,
-                                                    ),
-                                                  ),
-                                                  Text(
-                                                    notification.content,
-                                                    maxLines: 1,
-                                                    overflow:
-                                                        TextOverflow.ellipsis,
-                                                    style: const TextStyle(
-                                                      color: Color(0xFF71808D),
-                                                      fontSize: 11,
-                                                    ),
-                                                  ),
-                                                ],
-                                              ),
-                                            ),
-                                          ),
-                                          DataCell(
-                                            Text(notification.createdByName),
-                                          ),
-                                          DataCell(
-                                            Text(
-                                              formatDateTime(
-                                                notification.createdAt,
-                                              ),
-                                            ),
-                                          ),
-                                          DataCell(
-                                            Text('${item.recipientCount}'),
-                                          ),
-                                          DataCell(
-                                            Text(
-                                              '${item.readCount} / ${item.recipientCount}',
-                                            ),
-                                          ),
-                                          DataCell(
-                                            Row(
-                                              mainAxisSize: MainAxisSize.min,
-                                              children: [
-                                                IconButton(
-                                                  tooltip: 'View details',
-                                                  onPressed: () =>
-                                                      _openDetails(item),
-                                                  icon: const Icon(
-                                                    Icons.visibility_outlined,
-                                                  ),
-                                                ),
-                                                IconButton(
-                                                  tooltip:
-                                                      'Dispatch to more users',
-                                                  onPressed:
-                                                      widget.onDispatch == null
-                                                      ? null
-                                                      : () => _dispatch(
-                                                          notification.id,
-                                                        ),
-                                                  icon: const Icon(
-                                                    Icons.send_outlined,
-                                                  ),
-                                                ),
-                                              ],
-                                            ),
-                                          ),
-                                        ],
-                                      );
-                                    }).toList(),
                                   ),
                                 ),
                               ),
+                              DataCell(Text(notification.createdByName)),
+                              DataCell(
+                                Text(formatDateTime(notification.createdAt)),
+                              ),
+                              DataCell(Text('${item.recipientCount}')),
+                              DataCell(
+                                Text(
+                                  '${item.readCount} / ${item.recipientCount}',
+                                ),
+                              ),
+                              DataCell(
+                                Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    IconButton(
+                                      tooltip: 'View details',
+                                      onPressed: () => _openDetails(item),
+                                      icon: const Icon(
+                                        Icons.visibility_outlined,
+                                      ),
+                                    ),
+                                    IconButton(
+                                      tooltip: 'Dispatch to more users',
+                                      onPressed: widget.onDispatch == null
+                                          ? null
+                                          : () => _dispatch(notification.id),
+                                      icon: const Icon(Icons.send_outlined),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ],
+                          );
+                        }).toList(),
                       ),
-                    ],
-                  ),
-                ),
-              ),
-            ),
+                    ),
+            ],
           ),
         ),
       ],

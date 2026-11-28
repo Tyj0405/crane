@@ -8,9 +8,17 @@ class HarbourPaginatedTable extends StatefulWidget {
     required this.table,
     this.initialPageSize = 5,
     this.pageSizeOptions = const [5, 10, 20, 50],
-  });
+    this.currentPage,
+    this.totalPages,
+    this.onPageChanged,
+  }) : assert((currentPage == null) == (onPageChanged == null)),
+       assert((totalPages == null) == (onPageChanged == null));
 
   final DataTable table;
+  // When supplied, rows are already paginated by the server. Page numbers are 1-based.
+  final int? currentPage;
+  final int? totalPages;
+  final ValueChanged<int>? onPageChanged;
   final int initialPageSize;
   final List<int> pageSizeOptions;
 
@@ -38,7 +46,11 @@ class _HarbourPaginatedTableState extends State<HarbourPaginatedTable> {
   }
 
   void _changePage(int pageIndex) {
-    setState(() => _pageIndex = pageIndex);
+    if (widget.onPageChanged case final onPageChanged?) {
+      onPageChanged(pageIndex + 1);
+    } else {
+      setState(() => _pageIndex = pageIndex);
+    }
     if (_horizontalController.hasClients) {
       _horizontalController.jumpTo(0);
     }
@@ -48,11 +60,20 @@ class _HarbourPaginatedTableState extends State<HarbourPaginatedTable> {
   Widget build(BuildContext context) {
     final source = widget.table;
     final rowCount = source.rows.length;
-    final pageCount = math.max(1, (rowCount + _pageSize - 1) ~/ _pageSize);
-    final pageIndex = _pageIndex >= pageCount ? pageCount - 1 : _pageIndex;
-    final firstRow = pageIndex * _pageSize;
+    final serverPaged = widget.onPageChanged != null;
+    final pageCount = math.max(
+      1,
+      widget.totalPages ?? (rowCount + _pageSize - 1) ~/ _pageSize,
+    );
+    final requestedIndex = widget.currentPage == null
+        ? _pageIndex
+        : widget.currentPage! - 1;
+    final pageIndex = requestedIndex.clamp(0, pageCount - 1);
+    final firstRow = serverPaged ? 0 : pageIndex * _pageSize;
     final lastRow = math.min(firstRow + _pageSize, rowCount);
-    final rows = source.rows.sublist(firstRow, lastRow);
+    final rows = serverPaged
+        ? source.rows
+        : source.rows.sublist(firstRow, lastRow);
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -107,13 +128,15 @@ class _HarbourPaginatedTableState extends State<HarbourPaginatedTable> {
                           ),
                         )
                         .toList(),
-                    onChanged: (value) {
-                      if (value == null) return;
-                      setState(() {
-                        _pageSize = value;
-                        _pageIndex = 0;
-                      });
-                    },
+                    onChanged: serverPaged
+                        ? null
+                        : (value) {
+                            if (value == null) return;
+                            setState(() {
+                              _pageSize = value;
+                              _pageIndex = 0;
+                            });
+                          },
                   ),
                 ),
                 IconButton(

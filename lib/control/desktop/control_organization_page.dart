@@ -150,7 +150,7 @@ class _ControlOrganizationPageState extends State<ControlOrganizationPage> {
     final disabled = _busy || _loading || widget.gateway == null;
     return SingleChildScrollView(
       padding: const EdgeInsets.all(24),
-      child: ControlSectionCard(
+      child: SectionCard(
         title: 'Companies',
         subtitle: 'Manage company details and addresses.',
         action: FilledButton.icon(
@@ -205,7 +205,7 @@ class _ControlOrganizationPageState extends State<ControlOrganizationPage> {
             const SizedBox(height: 12),
             if (companies.isEmpty && !_loading && _error == null)
               const Text('No companies found.'),
-            ControlTableWrapper(
+            HorizontalTable(
               table: DataTable(
                 columns: const [
                   DataColumn(label: Text('COMPANY')),

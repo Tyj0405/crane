@@ -338,30 +338,15 @@ class _ReportsPageState extends State<ReportsPage> {
               const SizedBox(height: 14),
               if (_summary != null) _SummaryReport(data: _summary!),
               if (_details != null) ...[
-                _DetailReport(records: _details!.results),
+                _DetailReport(
+                  records: _details!.results,
+                  currentPage: pagination!.currentPage,
+                  totalPages: pagination.totalPage,
+                  onPageChanged: (page) => _generate(page: page),
+                ),
                 const SizedBox(height: 12),
-                Wrap(
-                  crossAxisAlignment: WrapCrossAlignment.center,
-                  spacing: 12,
-                  children: [
-                    Text(
-                      '${pagination!.totalCount} records · Page ${pagination.currentPage} of ${pagination.totalPage}',
-                    ),
-                    IconButton(
-                      tooltip: 'Previous page',
-                      onPressed: pagination.currentPage > 1
-                          ? () => _generate(page: pagination.currentPage - 1)
-                          : null,
-                      icon: const Icon(Icons.chevron_left),
-                    ),
-                    IconButton(
-                      tooltip: 'Next page',
-                      onPressed: pagination.currentPage < pagination.totalPage
-                          ? () => _generate(page: pagination.currentPage + 1)
-                          : null,
-                      icon: const Icon(Icons.chevron_right),
-                    ),
-                  ],
+                Text(
+                  '${pagination.totalCount} records · Page ${pagination.currentPage} of ${pagination.totalPage}',
                 ),
               ],
             ],
@@ -391,28 +376,28 @@ class _SummaryReport extends StatelessWidget {
             spacing: 12,
             runSpacing: 12,
             children: [
-              _ReportMetric(
+              MetricCard(
                 width: width,
                 label: 'Cargo involved',
                 value: '${data.cargoCount}',
                 icon: Icons.inventory_2_outlined,
                 color: const Color(0xFF397BC5),
               ),
-              _ReportMetric(
+              MetricCard(
                 width: width,
                 label: 'Total tasks',
                 value: '${data.taskCount}',
                 icon: Icons.task_alt_outlined,
                 color: const Color(0xFF0B8D83),
               ),
-              _ReportMetric(
+              MetricCard(
                 width: width,
                 label: 'Total incidents',
                 value: '${data.incidentCount}',
                 icon: Icons.warning_amber_rounded,
                 color: const Color(0xFFF09A36),
               ),
-              _ReportMetric(
+              MetricCard(
                 width: width,
                 label: 'Cargo movements',
                 value: '${data.movementCount}',
@@ -468,103 +453,117 @@ class _SummaryReport extends StatelessWidget {
 }
 
 class _DetailReport extends StatelessWidget {
-  const _DetailReport({required this.records});
+  const _DetailReport({
+    required this.records,
+    required this.currentPage,
+    required this.totalPages,
+    required this.onPageChanged,
+  });
+  final int currentPage;
+  final int totalPages;
+  final ValueChanged<int> onPageChanged;
   final List<report.OperationalRecord> records;
 
   @override
   Widget build(BuildContext context) => SectionCard(
     title: 'Operational activity records',
     subtitle: 'Cargo movements, tasks and incidents in the selected period',
-    child: records.isEmpty
-        ? const Padding(
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        if (records.isEmpty)
+          const Padding(
             padding: EdgeInsets.all(24),
             child: Text('No records in this period.'),
-          )
-        : SingleChildScrollView(
-            scrollDirection: Axis.horizontal,
-            child: DataTable(
-              columns: const [
-                DataColumn(label: Text('CREATED AT')),
-                DataColumn(label: Text('REFERENCE')),
-                DataColumn(label: Text('DETAILS')),
-                DataColumn(label: Text('STATUS / OPERATION')),
-                DataColumn(label: Text('LOCATION / VESSEL')),
-                DataColumn(label: Text('PEOPLE')),
-                DataColumn(label: Text('PHOTOS')),
-              ],
-              rows: records.map((record) {
-                var reference = '',
-                    details = '',
-                    status = '',
-                    location = '',
-                    people = '—',
-                    evidence = '—';
-                if (record.hasCargoMovement()) {
-                  final summary = record.cargoMovement,
-                      movement = summary.shippingMovement;
-                  final loading = movement.movementType.value == 1;
-                  reference =
-                      '${loading ? 'ONL' : 'UNL'}-${movement.id}\nSHP-${movement.shippingLabelId}';
-                  details =
-                      '${summary.items.map((item) => 'CGO-${item.id} · ${item.name}').join('\n')}\n${movement.remarks}'
-                          .trim();
-                  status = _statusLabel(
-                    movement.movementType.name,
-                    'SHIPPING_MOVEMENT_TYPE_',
-                  );
-                  location = movement.vessel.name;
-                  evidence = '${summary.evidenceCount}';
-                } else if (record.hasTask()) {
-                  final summary = record.task, task = summary.info;
-                  reference = 'TSK-${task.id}';
-                  details =
-                      '${task.name}\n${task.description}\nDue: ${formatDateTime(task.endAt.toDateTime().toLocal())}';
-                  status = _statusLabel(
-                    summary.latestStatus.name,
-                    'TASK_STATUS_',
-                  );
-                  location = task.port.name;
-                  people =
-                      'Assigned: ${task.assignedUser.username}\nCreated: ${task.createdBy.username}';
-                } else if (record.hasIncident()) {
-                  final summary = record.incident, incident = summary.info;
-                  reference = 'INC-${incident.id}';
-                  details = incident.description;
-                  status = _statusLabel(
-                    summary.latestStatus.name,
-                    'INCIDENT_STATUS_',
-                  );
-                  location = [
-                    incident.port.name,
-                    if (incident.hasBerth()) incident.berth.name,
-                    if (incident.hasWharf()) incident.wharf.name,
-                    if (incident.hasTerminal()) incident.terminal.name,
-                  ].join(' · ');
-                  people = incident.createdBy.username;
-                  evidence = '${summary.evidenceCount}';
-                }
-                return DataRow(
-                  cells: [
-                    DataCell(
-                      Text(
-                        formatDateTime(
-                          record.occurredAt.toDateTime().toLocal(),
-                        ),
-                      ),
-                    ),
-                    DataCell(Text(reference)),
-                    DataCell(SizedBox(width: 300, child: Text(details))),
-                    DataCell(Text(status)),
-                    DataCell(Text(location)),
-                    DataCell(Text(people)),
-                    DataCell(Text(evidence)),
-                  ],
-                );
-              }).toList(),
-              dataRowMinHeight: 60,
-              dataRowMaxHeight: double.infinity,
-            ),
           ),
+        HorizontalTable(
+          currentPage: currentPage,
+          totalPages: totalPages,
+          onPageChanged: onPageChanged,
+          initialPageSize: 20,
+          table: DataTable(
+            columns: const [
+              DataColumn(label: Text('CREATED AT')),
+              DataColumn(label: Text('REFERENCE')),
+              DataColumn(label: Text('DETAILS')),
+              DataColumn(label: Text('STATUS / OPERATION')),
+              DataColumn(label: Text('LOCATION / VESSEL')),
+              DataColumn(label: Text('PEOPLE')),
+              DataColumn(label: Text('PHOTOS')),
+            ],
+            rows: records.map((record) {
+              var reference = '',
+                  details = '',
+                  status = '',
+                  location = '',
+                  people = '—',
+                  evidence = '—';
+              if (record.hasCargoMovement()) {
+                final summary = record.cargoMovement,
+                    movement = summary.shippingMovement;
+                final loading = movement.movementType.value == 1;
+                reference =
+                    '${loading ? 'ONL' : 'UNL'}-${movement.id}\nSHP-${movement.shippingLabelId}';
+                details =
+                    '${summary.items.map((item) => 'CGO-${item.id} · ${item.name}').join('\n')}\n${movement.remarks}'
+                        .trim();
+                status = _statusLabel(
+                  movement.movementType.name,
+                  'SHIPPING_MOVEMENT_TYPE_',
+                );
+                location = movement.vessel.name;
+                evidence = '${summary.evidenceCount}';
+              } else if (record.hasTask()) {
+                final summary = record.task, task = summary.info;
+                reference = 'TSK-${task.id}';
+                details =
+                    '${task.name}\n${task.description}\nDue: ${formatDateTime(task.endAt.toDateTime().toLocal())}';
+                status = _statusLabel(
+                  summary.latestStatus.name,
+                  'TASK_STATUS_',
+                );
+                location = task.port.name;
+                people =
+                    'Assigned: ${task.assignedUser.username}\nCreated: ${task.createdBy.username}';
+              } else if (record.hasIncident()) {
+                final summary = record.incident, incident = summary.info;
+                reference = 'INC-${incident.id}';
+                details = incident.description;
+                status = _statusLabel(
+                  summary.latestStatus.name,
+                  'INCIDENT_STATUS_',
+                );
+                location = [
+                  incident.port.name,
+                  if (incident.hasBerth()) incident.berth.name,
+                  if (incident.hasWharf()) incident.wharf.name,
+                  if (incident.hasTerminal()) incident.terminal.name,
+                ].join(' · ');
+                people = incident.createdBy.username;
+                evidence = '${summary.evidenceCount}';
+              }
+              return DataRow(
+                cells: [
+                  DataCell(
+                    Text(
+                      formatDateTime(record.occurredAt.toDateTime().toLocal()),
+                    ),
+                  ),
+                  DataCell(Text(reference)),
+                  DataCell(SizedBox(width: 300, child: Text(details))),
+                  DataCell(Text(status)),
+                  DataCell(Text(location)),
+                  DataCell(Text(people)),
+                  DataCell(Text(evidence)),
+                ],
+              );
+            }).toList(),
+            dataRowMinHeight: 60,
+            dataRowMaxHeight: double.infinity,
+          ),
+        ),
+      ],
+    ),
   );
 }
 
@@ -777,60 +776,6 @@ class _ReportHeader extends StatelessWidget {
           ],
         ),
       ],
-    ),
-  );
-}
-
-class _ReportMetric extends StatelessWidget {
-  const _ReportMetric({
-    required this.width,
-    required this.label,
-    required this.value,
-    required this.icon,
-    required this.color,
-  });
-
-  final double width;
-  final String label;
-  final String value;
-  final IconData icon;
-  final Color color;
-
-  @override
-  Widget build(BuildContext context) => SizedBox(
-    width: width,
-    child: Card(
-      child: Padding(
-        padding: const EdgeInsets.all(17),
-        child: Row(
-          children: [
-            CircleAvatar(
-              backgroundColor: color.withValues(alpha: 0.11),
-              child: Icon(icon, color: color, size: 20),
-            ),
-            const SizedBox(width: 12),
-            Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  value,
-                  style: const TextStyle(
-                    fontSize: 21,
-                    fontWeight: FontWeight.w800,
-                  ),
-                ),
-                Text(
-                  label,
-                  style: const TextStyle(
-                    color: Color(0xFF758391),
-                    fontSize: 10,
-                  ),
-                ),
-              ],
-            ),
-          ],
-        ),
-      ),
     ),
   );
 }
