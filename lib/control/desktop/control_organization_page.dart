@@ -207,6 +207,8 @@ class _ControlOrganizationPageState extends State<ControlOrganizationPage> {
               const Text('No companies found.'),
             HorizontalTable(
               table: DataTable(
+                dataRowMinHeight: 64,
+                dataRowMaxHeight: double.infinity,
                 columns: const [
                   DataColumn(label: Text('COMPANY')),
                   DataColumn(label: Text('REGISTRATION')),
@@ -223,13 +225,19 @@ class _ControlOrganizationPageState extends State<ControlOrganizationPage> {
                           DataCell(Text('${c.email}\n${c.phoneNumber}')),
                           DataCell(
                             SizedBox(
-                              width: 240,
-                              child: Text(
-                                c.addresses.isEmpty
-                                    ? 'No addresses'
-                                    : c.addresses
-                                          .map(formatCompanyAddress)
-                                          .join('\n'),
+                              width: 340,
+                              child: Padding(
+                                padding: const EdgeInsets.symmetric(
+                                  vertical: 14,
+                                ),
+                                child: Text(
+                                  c.addresses.isEmpty
+                                      ? 'No addresses'
+                                      : c.addresses
+                                            .map(formatCompanyAddress)
+                                            .join('\n\n'),
+                                  softWrap: true,
+                                ),
                               ),
                             ),
                           ),

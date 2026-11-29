@@ -181,27 +181,114 @@ class _HarbourPaginatedTableState extends State<HarbourPaginatedTable> {
     );
   }
 
-  DataTable _tableWithRows(DataTable source, List<DataRow> rows) => DataTable(
-    columns: source.columns,
-    rows: rows,
-    sortColumnIndex: source.sortColumnIndex,
-    sortAscending: source.sortAscending,
-    onSelectAll: source.onSelectAll,
-    decoration: source.decoration,
-    dataRowColor: source.dataRowColor,
-    dataRowMinHeight: source.dataRowMinHeight,
-    dataRowMaxHeight: source.dataRowMaxHeight,
-    dataTextStyle: source.dataTextStyle,
-    headingRowColor: source.headingRowColor,
-    headingRowHeight: source.headingRowHeight,
-    headingTextStyle: source.headingTextStyle,
-    horizontalMargin: source.horizontalMargin,
-    columnSpacing: source.columnSpacing,
-    showCheckboxColumn: source.showCheckboxColumn,
-    showBottomBorder: source.showBottomBorder,
-    dividerThickness: source.dividerThickness,
-    checkboxHorizontalMargin: source.checkboxHorizontalMargin,
-    border: source.border,
-    clipBehavior: source.clipBehavior,
-  );
+  DataTable _tableWithRows(DataTable source, List<DataRow> rows) {
+    // Keep action alignment consistent for all tables using this shared widget.
+    final actionColumns = <int>{
+      for (var i = 0; i < source.columns.length; i++)
+        if (source.columns[i].label is Text &&
+            {'ACTION', 'ACTIONS'}.contains(
+              (source.columns[i].label as Text).data?.trim().toUpperCase(),
+            ))
+          i,
+    };
+    return DataTable(
+      columns: [
+        for (var i = 0; i < source.columns.length; i++)
+          if (!actionColumns.contains(i))
+            source.columns[i]
+          else
+            DataColumn(
+              label: source.columns[i].label,
+              columnWidth: source.columns[i].columnWidth,
+              tooltip: source.columns[i].tooltip,
+              numeric: true,
+              onSort: source.columns[i].onSort,
+              mouseCursor: source.columns[i].mouseCursor,
+              headingRowAlignment: MainAxisAlignment.end,
+            ),
+      ],
+      rows: [
+        for (final row in rows)
+          DataRow(
+            key: row.key,
+            selected: row.selected,
+            onSelectChanged: row.onSelectChanged,
+            onLongPress: row.onLongPress,
+            onHover: row.onHover,
+            color: row.color,
+            mouseCursor: row.mouseCursor,
+            cells: [
+              for (var i = 0; i < row.cells.length; i++)
+                if (!actionColumns.contains(i))
+                  row.cells[i]
+                else
+                  DataCell(
+                    Align(
+                      alignment: Alignment.centerRight,
+                      child: _rightAlignedActions(row.cells[i].child),
+                    ),
+                    placeholder: row.cells[i].placeholder,
+                    showEditIcon: row.cells[i].showEditIcon,
+                    onTap: row.cells[i].onTap,
+                    onLongPress: row.cells[i].onLongPress,
+                    onTapDown: row.cells[i].onTapDown,
+                    onDoubleTap: row.cells[i].onDoubleTap,
+                    onTapCancel: row.cells[i].onTapCancel,
+                  ),
+            ],
+          ),
+      ],
+      sortColumnIndex: source.sortColumnIndex,
+      sortAscending: source.sortAscending,
+      onSelectAll: source.onSelectAll,
+      decoration: source.decoration,
+      dataRowColor: source.dataRowColor,
+      dataRowMinHeight: source.dataRowMinHeight,
+      dataRowMaxHeight: source.dataRowMaxHeight,
+      dataTextStyle: source.dataTextStyle,
+      headingRowColor: source.headingRowColor,
+      headingRowHeight: source.headingRowHeight,
+      headingTextStyle: source.headingTextStyle,
+      horizontalMargin: source.horizontalMargin,
+      columnSpacing: source.columnSpacing,
+      showCheckboxColumn: source.showCheckboxColumn,
+      showBottomBorder: source.showBottomBorder,
+      dividerThickness: source.dividerThickness,
+      checkboxHorizontalMargin: source.checkboxHorizontalMargin,
+      border: source.border,
+      clipBehavior: source.clipBehavior,
+    );
+  }
+
+  Widget _rightAlignedActions(Widget child) {
+    if (child is Row) {
+      return Row(
+        key: child.key,
+        mainAxisAlignment: MainAxisAlignment.end,
+        mainAxisSize: child.mainAxisSize,
+        crossAxisAlignment: child.crossAxisAlignment,
+        textDirection: child.textDirection,
+        verticalDirection: child.verticalDirection,
+        textBaseline: child.textBaseline,
+        spacing: child.spacing,
+        children: child.children,
+      );
+    }
+    if (child is Wrap) {
+      return Wrap(
+        key: child.key,
+        direction: child.direction,
+        alignment: WrapAlignment.end,
+        spacing: child.spacing,
+        runAlignment: child.runAlignment,
+        runSpacing: child.runSpacing,
+        crossAxisAlignment: child.crossAxisAlignment,
+        textDirection: child.textDirection,
+        verticalDirection: child.verticalDirection,
+        clipBehavior: child.clipBehavior,
+        children: child.children,
+      );
+    }
+    return child;
+  }
 }

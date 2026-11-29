@@ -179,140 +179,128 @@ class _UserListState extends State<UserList> {
   }
 
   @override
-  Widget build(BuildContext context) => Column(
-    children: [
-      Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 8),
-        child: Row(
-          children: [
-            Expanded(
-              child: TextField(
-                controller: _search,
-                onSubmitted: (_) => _load(),
-                decoration: const InputDecoration(
-                  labelText: 'Search by name or email',
-                  prefixIcon: Icon(Icons.search),
-                ),
-              ),
-            ),
-            const SizedBox(width: 12),
-            FilledButton(
-              onPressed: _busy ? null : () => _load(),
-              child: const Text('Search'),
-            ),
-            if (widget.roleId == null) ...[
-              const SizedBox(width: 12),
-              OutlinedButton(
-                onPressed: () async {
-                  final saved = await editUserDialog(context, widget.gateway);
-                  if (saved && mounted) await _load();
-                },
-                child: const Text('Create user'),
-              ),
-            ],
-          ],
-        ),
-      ),
-      if (_busy) const LinearProgressIndicator(),
-      if (_error != null)
-        Padding(
-          padding: const EdgeInsets.all(12),
-          child: Row(
-            children: [
-              Expanded(child: Text(_error!)),
-              TextButton(
-                onPressed: _busy ? null : () => _load(),
-                child: const Text('Retry'),
-              ),
-            ],
-          ),
-        ),
-      Expanded(
-        child: _response == null
-            ? const SizedBox.shrink()
-            : SingleChildScrollView(
-                padding: const EdgeInsets.fromLTRB(24, 8, 24, 24),
-                child: SectionCard(
-                  title: widget.roleId == null
-                      ? 'User records'
-                      : 'Related users',
-                  subtitle: '${_response!.results.length} user(s)',
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      if (_response!.results.isEmpty)
-                        const Padding(
-                          padding: EdgeInsets.all(16),
-                          child: Text('No matching users.'),
-                        ),
-                      HorizontalTable(
-                        key: ValueKey(
-                          '${_search.text.trim()}-${widget.roleId}',
-                        ),
-                        table: DataTable(
-                          showCheckboxColumn: false,
-                          columns: const [
-                            DataColumn(label: Text('USER ID')),
-                            DataColumn(label: Text('NAME / USERNAME')),
-                            DataColumn(label: Text('EMAIL')),
-                            DataColumn(label: Text('ROLES')),
-                            DataColumn(label: Text('ACTION')),
-                          ],
-                          rows: _response!.results
-                              .map(
-                                (summary) => DataRow(
-                                  onSelectChanged: (_) =>
-                                      _details(summary.user.id.toInt()),
-                                  cells: [
-                                    DataCell(Text('${summary.user.id}')),
-                                    DataCell(
-                                      Text(
-                                        summary.user.hasDisplayName()
-                                            ? '${summary.user.displayName} (@${summary.user.username})'
-                                            : summary.user.username,
-                                        key: ValueKey(
-                                          'user-${summary.user.id}',
-                                        ),
-                                        style: const TextStyle(
-                                          fontWeight: FontWeight.w700,
-                                        ),
-                                      ),
-                                    ),
-                                    DataCell(Text(summary.user.email)),
-                                    DataCell(
-                                      SizedBox(
-                                        width: 190,
-                                        child: Text(
-                                          summary.roles
-                                              .map((r) => r.name)
-                                              .join(', '),
-                                          maxLines: 2,
-                                          overflow: TextOverflow.ellipsis,
-                                        ),
-                                      ),
-                                    ),
-                                    DataCell(
-                                      IconButton(
-                                        tooltip: 'View user',
-                                        icon: const Icon(
-                                          Icons.visibility_outlined,
-                                        ),
-                                        onPressed: () =>
-                                            _details(summary.user.id.toInt()),
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              )
-                              .toList(),
-                        ),
-                      ),
-                    ],
+  Widget build(BuildContext context) => SingleChildScrollView(
+    padding: const EdgeInsets.all(24),
+    child: SectionCard(
+      title: widget.roleId == null ? 'User records' : 'Related users',
+      subtitle: '${_response?.results.length ?? 0} user(s)',
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Padding(
+            padding: const EdgeInsets.only(bottom: 16),
+            child: Wrap(
+              spacing: 12,
+              runSpacing: 12,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                SizedBox(
+                  width: 340,
+                  child: TextField(
+                    controller: _search,
+                    onSubmitted: (_) => _load(),
+                    decoration: const InputDecoration(
+                      hintText: 'Search by name or email',
+                      prefixIcon: Icon(Icons.search),
+                    ),
                   ),
                 ),
+                FilledButton(
+                  onPressed: _busy ? null : () => _load(),
+                  child: const Text('Search'),
+                ),
+                if (widget.roleId == null) ...[
+                  OutlinedButton(
+                    onPressed: () async {
+                      final saved = await editUserDialog(
+                        context,
+                        widget.gateway,
+                      );
+                      if (saved && mounted) await _load();
+                    },
+                    child: const Text('Create user'),
+                  ),
+                ],
+              ],
+            ),
+          ),
+          if (_busy) const LinearProgressIndicator(),
+          if (_error != null)
+            Padding(
+              padding: const EdgeInsets.all(12),
+              child: Row(
+                children: [
+                  Expanded(child: Text(_error!)),
+                  TextButton(
+                    onPressed: _busy ? null : () => _load(),
+                    child: const Text('Retry'),
+                  ),
+                ],
               ),
+            ),
+          if (_response != null && _response!.results.isEmpty)
+            const Padding(
+              padding: EdgeInsets.all(16),
+              child: Text('No matching users.'),
+            ),
+          if (_response != null)
+            HorizontalTable(
+              key: ValueKey('${_search.text.trim()}-${widget.roleId}'),
+              table: DataTable(
+                showCheckboxColumn: false,
+                columns: const [
+                  DataColumn(label: Text('USER ID')),
+                  DataColumn(label: Text('NAME / USERNAME')),
+                  DataColumn(label: Text('EMAIL')),
+                  DataColumn(label: Text('ROLES')),
+                  DataColumn(label: Text('ACTION')),
+                ],
+                rows: _response!.results
+                    .map(
+                      (summary) => DataRow(
+                        onSelectChanged: (_) =>
+                            _details(summary.user.id.toInt()),
+                        cells: [
+                          DataCell(Text('${summary.user.id}')),
+                          DataCell(
+                            Text(
+                              summary.user.hasDisplayName()
+                                  ? '${summary.user.displayName} (@${summary.user.username})'
+                                  : summary.user.username,
+                              key: ValueKey('user-${summary.user.id}'),
+                              style: const TextStyle(
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                          ),
+                          DataCell(Text(summary.user.email)),
+                          DataCell(
+                            SizedBox(
+                              width: 190,
+                              child: Text(
+                                summary.roles.map((r) => r.name).join(', '),
+                                maxLines: 2,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ),
+                          ),
+                          DataCell(
+                            IconButton(
+                              tooltip: 'View user',
+                              icon: const Icon(Icons.visibility_outlined),
+                              onPressed: () =>
+                                  _details(summary.user.id.toInt()),
+                            ),
+                          ),
+                        ],
+                      ),
+                    )
+                    .toList(),
+              ),
+            ),
+        ],
       ),
-    ],
+    ),
   );
 }
 

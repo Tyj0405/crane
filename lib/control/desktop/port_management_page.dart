@@ -20,6 +20,8 @@ class PortManagementPage extends StatefulWidget {
 
 class _PortManagementPageState extends State<PortManagementPage> {
   late List<InfrastructureRecord> _records = widget.records;
+  int? _selectedPortId;
+  String _query = '';
 
   @override
   void didUpdateWidget(covariant PortManagementPage oldWidget) {
@@ -212,14 +214,31 @@ class _PortManagementPageState extends State<PortManagementPage> {
     );
   }
 
-  void _openRecord(InfrastructureRecord record) => _edit(record);
+  void _openRecord(InfrastructureRecord record) {
+    if (widget.storage) {
+      _edit(record);
+    } else {
+      setState(() => _selectedPortId = record.id);
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
+    final query = _query.trim().toLowerCase();
+    final selected = widget.storage
+        ? null
+        : _records
+              .where((r) => r.type == 'Port' && r.id == _selectedPortId)
+              .firstOrNull;
     final records = _records
         .where(
           (r) =>
               widget.storage ? storageTypes.contains(r.type) : r.type == 'Port',
+        )
+        .where(
+          (r) => '${r.name} ${r.identification} ${r.type} ${r.locationLabel}'
+              .toLowerCase()
+              .contains(query),
         )
         .toList();
     return ListView(
@@ -234,18 +253,54 @@ class _PortManagementPageState extends State<PortManagementPage> {
           ),
         ),
         const SizedBox(height: 16),
-        SectionCard(
-          title: widget.storage ? 'Storage facilities' : 'Ports',
-          subtitle: '${records.length} record(s)',
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              if (records.isEmpty)
-                const Padding(
-                  padding: EdgeInsets.all(16),
-                  child: Text('No records.'),
+        if (selected != null) ...[
+          Align(
+            alignment: Alignment.centerLeft,
+            child: TextButton.icon(
+              onPressed: () => setState(() => _selectedPortId = null),
+              icon: const Icon(Icons.arrow_back),
+              label: const Text('Back to ports'),
+            ),
+          ),
+          const SizedBox(height: 12),
+          _PortDetails(
+            key: ValueKey('port-hierarchy-${selected.id}'),
+            record: selected,
+            records: _records,
+            onSave: _save,
+            onAdd: _add,
+            onDelete: _delete,
+            validateName: _validateName,
+          ),
+        ] else
+          SectionCard(
+            title: widget.storage ? 'Storage facilities' : 'Ports',
+            subtitle: '${records.length} record(s)',
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 360),
+                    child: TextFormField(
+                      initialValue: _query,
+                      onChanged: (value) => setState(() => _query = value),
+                      decoration: InputDecoration(
+                        hintText: widget.storage
+                            ? 'Search storage, identification or location'
+                            : 'Search port, identification or location',
+                        prefixIcon: const Icon(Icons.search_rounded),
+                      ),
+                    ),
+                  ),
                 ),
-              if (widget.storage)
+                const SizedBox(height: 16),
+                if (records.isEmpty)
+                  const Padding(
+                    padding: EdgeInsets.all(16),
+                    child: Text('No records.'),
+                  ),
                 HorizontalTable(
                   table: DataTable(
                     showCheckboxColumn: false,
@@ -306,24 +361,10 @@ class _PortManagementPageState extends State<PortManagementPage> {
                         )
                         .toList(),
                   ),
-                )
-              else
-                for (final port in records)
-                  Padding(
-                    padding: const EdgeInsets.only(bottom: 12),
-                    child: _PortDetails(
-                      key: ValueKey('port-hierarchy-${port.id}'),
-                      record: port,
-                      records: _records,
-                      onSave: _save,
-                      onAdd: _add,
-                      onDelete: _delete,
-                      validateName: _validateName,
-                    ),
-                  ),
-            ],
+                ),
+              ],
+            ),
           ),
-        ),
       ],
     );
   }
@@ -361,6 +402,7 @@ class _PortDetailsState extends State<_PortDetails> {
     text: widget.record.locationLabel,
   );
   bool _editing = false;
+  late bool _expanded = widget.record.type == 'Port';
 
   void _reset() {
     _name.text = widget.record.name;
@@ -445,175 +487,216 @@ class _PortDetailsState extends State<_PortDetails> {
         borderSide: BorderSide(color: colors.error, width: 1.5),
       ),
     );
-    return SectionCard(
-      key: ValueKey('facility-${record.type}-${record.id}'),
-      title: record.name,
-      subtitle: record.type,
-      action: _editing
-          ? StatusChip(label: 'Editing', color: colors.primary)
-          : null,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
+    return Card(
+      child: ExpansionTile(
+        key: ValueKey('facility-${record.type}-${record.id}'),
+        initiallyExpanded: _expanded,
+        maintainState: true,
+        onExpansionChanged: (value) => setState(() => _expanded = value),
+        shape: const Border(),
+        collapsedShape: const Border(),
+        tilePadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+        childrenPadding: const EdgeInsets.fromLTRB(12, 8, 12, 16),
+        leading: Icon(
+          _expanded ? Icons.folder_open_outlined : Icons.folder_outlined,
+          color: colors.primary,
+        ),
+        title: Text(
+          record.name,
+          style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w700),
+        ),
+        subtitle: Text('${record.type} · ${children.length} child facilities'),
         children: [
-          Form(
-            key: _form,
-            child: LayoutBuilder(
-              builder: (context, constraints) {
-                final width = constraints.maxWidth >= 650
-                    ? (constraints.maxWidth - 16) / 2
-                    : constraints.maxWidth;
-                return Wrap(
-                  spacing: 16,
-                  runSpacing: 20,
-                  children: [
-                    SizedBox(
-                      width: width,
-                      child: TextFormField(
-                        controller: _name,
-                        readOnly: !_editing,
-                        style: const TextStyle(
-                          fontSize: 18,
-                          fontWeight: FontWeight.w600,
-                          color: Color(0xFF1C2E3D),
-                        ),
-                        decoration: fieldDecoration.copyWith(
-                          labelText: 'Name',
-                          prefixIcon: const Icon(
-                            Icons.business_outlined,
-                            size: 21,
-                          ),
-                        ),
-                        validator: (value) =>
-                            widget.validateName(value, current: record),
-                      ),
-                    ),
-                    SizedBox(
-                      width: width,
-                      child: TextFormField(
-                        controller: _identification,
-                        readOnly: !_editing,
-                        style: const TextStyle(
-                          fontSize: 18,
-                          fontWeight: FontWeight.w600,
-                          color: Color(0xFF1C2E3D),
-                        ),
-                        decoration: fieldDecoration.copyWith(
-                          labelText: 'Identification',
-                          prefixIcon: const Icon(Icons.tag, size: 21),
-                        ),
-                        validator: requiredText,
-                      ),
-                    ),
-                    SizedBox(
-                      width: constraints.maxWidth,
-                      child: TextFormField(
-                        controller: _location,
-                        readOnly: !_editing || record.type != 'Port',
-                        style: const TextStyle(
-                          fontSize: 16,
-                          color: Color(0xFF536273),
-                        ),
-                        decoration: fieldDecoration.copyWith(
-                          fillColor: record.type != 'Port'
-                              ? const Color(0xFFF7F9FC)
-                              : fieldDecoration.fillColor,
-                          prefixIcon: Icon(
-                            record.type == 'Port'
-                                ? Icons.location_on_outlined
-                                : Icons.account_tree_outlined,
-                            size: 21,
-                          ),
-                          labelText: record.type == 'Port'
-                              ? 'Location'
-                              : 'Parent',
-                          suffixIcon: record.type != 'Port'
-                              ? const Icon(Icons.lock_outline, size: 18)
-                              : null,
-                        ),
-                        validator: requiredText,
-                      ),
-                    ),
-                  ],
-                );
-              },
+          if (_editing)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 12),
+              child: StatusChip(label: 'Editing', color: colors.primary),
             ),
-          ),
-          const SizedBox(height: 20),
-          Wrap(
-            spacing: 8,
-            runSpacing: 8,
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              if (_editing) ...[
-                FilledButton.icon(
-                  onPressed: () {
-                    if (!_form.currentState!.validate()) return;
-                    widget.onSave(
-                      record,
-                      _name.text.trim(),
-                      _identification.text.trim(),
-                      _location.text.trim(),
+              Form(
+                key: _form,
+                child: LayoutBuilder(
+                  builder: (context, constraints) {
+                    final width = constraints.maxWidth >= 650
+                        ? (constraints.maxWidth - 16) / 2
+                        : constraints.maxWidth;
+                    return Wrap(
+                      spacing: 16,
+                      runSpacing: 20,
+                      children: [
+                        SizedBox(
+                          width: width,
+                          child: TextFormField(
+                            controller: _name,
+                            readOnly: !_editing,
+                            style: const TextStyle(
+                              fontSize: 18,
+                              fontWeight: FontWeight.w600,
+                              color: Color(0xFF1C2E3D),
+                            ),
+                            decoration: fieldDecoration.copyWith(
+                              labelText: 'Name',
+                              prefixIcon: const Icon(
+                                Icons.business_outlined,
+                                size: 21,
+                              ),
+                            ),
+                            validator: (value) =>
+                                widget.validateName(value, current: record),
+                          ),
+                        ),
+                        SizedBox(
+                          width: width,
+                          child: TextFormField(
+                            controller: _identification,
+                            readOnly: !_editing,
+                            style: const TextStyle(
+                              fontSize: 18,
+                              fontWeight: FontWeight.w600,
+                              color: Color(0xFF1C2E3D),
+                            ),
+                            decoration: fieldDecoration.copyWith(
+                              labelText: 'Identification',
+                              prefixIcon: const Icon(Icons.tag, size: 21),
+                            ),
+                            validator: requiredText,
+                          ),
+                        ),
+                        SizedBox(
+                          width: constraints.maxWidth,
+                          child: TextFormField(
+                            controller: _location,
+                            readOnly: !_editing || record.type != 'Port',
+                            style: const TextStyle(
+                              fontSize: 16,
+                              color: Color(0xFF536273),
+                            ),
+                            decoration: fieldDecoration.copyWith(
+                              fillColor: record.type != 'Port'
+                                  ? const Color(0xFFF7F9FC)
+                                  : fieldDecoration.fillColor,
+                              prefixIcon: Icon(
+                                record.type == 'Port'
+                                    ? Icons.location_on_outlined
+                                    : Icons.account_tree_outlined,
+                                size: 21,
+                              ),
+                              labelText: record.type == 'Port'
+                                  ? 'Location'
+                                  : 'Parent',
+                              suffixIcon: record.type != 'Port'
+                                  ? const Icon(Icons.lock_outline, size: 18)
+                                  : null,
+                            ),
+                            validator: requiredText,
+                          ),
+                        ),
+                      ],
                     );
-                    setState(() => _editing = false);
                   },
-                  icon: const Icon(Icons.check),
-                  label: const Text('Save changes'),
                 ),
-                TextButton(
-                  onPressed: () {
-                    setState(() {
-                      _editing = false;
-                      _reset();
-                    });
-                    _form.currentState?.reset();
-                  },
-                  child: const Text('Cancel'),
-                ),
-              ] else ...[
-                OutlinedButton.icon(
-                  onPressed: () => setState(() => _editing = true),
-                  icon: const Icon(Icons.edit_outlined),
-                  label: Text('Edit ${record.type}'),
-                ),
-                for (final type in childTypes)
-                  OutlinedButton.icon(
-                    onPressed: () => widget.onAdd(record, type),
-                    icon: const Icon(Icons.add),
-                    label: Text('Add $type'),
-                  ),
-                if (record.type != 'Port')
-                  TextButton.icon(
-                    style: TextButton.styleFrom(foregroundColor: colors.error),
-                    onPressed: () => widget.onDelete(record),
-                    icon: const Icon(Icons.delete_outline),
-                    label: Text('Delete ${record.type}'),
+              ),
+              const SizedBox(height: 20),
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  if (_editing) ...[
+                    FilledButton.icon(
+                      onPressed: () {
+                        if (!_form.currentState!.validate()) return;
+                        widget.onSave(
+                          record,
+                          _name.text.trim(),
+                          _identification.text.trim(),
+                          _location.text.trim(),
+                        );
+                        setState(() => _editing = false);
+                      },
+                      icon: const Icon(Icons.check),
+                      label: const Text('Save changes'),
+                    ),
+                    TextButton(
+                      onPressed: () {
+                        setState(() {
+                          _editing = false;
+                          _reset();
+                        });
+                        _form.currentState?.reset();
+                      },
+                      child: const Text('Cancel'),
+                    ),
+                  ] else ...[
+                    OutlinedButton.icon(
+                      onPressed: () => setState(() => _editing = true),
+                      icon: const Icon(Icons.edit_outlined),
+                      label: Text('Edit ${record.type}'),
+                    ),
+                    for (final type in childTypes)
+                      OutlinedButton.icon(
+                        onPressed: () => widget.onAdd(record, type),
+                        icon: const Icon(Icons.add),
+                        label: Text('Add $type'),
+                      ),
+                    if (record.type != 'Port')
+                      TextButton.icon(
+                        style: TextButton.styleFrom(
+                          foregroundColor: colors.error,
+                        ),
+                        onPressed: () => widget.onDelete(record),
+                        icon: const Icon(Icons.delete_outline),
+                        label: Text('Delete ${record.type}'),
+                      ),
+                  ],
+                ],
+              ),
+              if (childTypes.isNotEmpty) ...[
+                const SizedBox(height: 18),
+                if (children.isEmpty)
+                  Text(
+                    'No child facilities yet.',
+                    style: TextStyle(
+                      color: Theme.of(context).colorScheme.onSurfaceVariant,
+                    ),
                   ),
               ],
+              for (final child in children)
+                Container(
+                  decoration: const BoxDecoration(
+                    border: Border(
+                      left: BorderSide(color: Color(0xFFCDDCE2), width: 1.5),
+                    ),
+                  ),
+                  padding: const EdgeInsets.only(top: 12),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Padding(
+                        padding: EdgeInsets.only(top: 28),
+                        child: SizedBox(
+                          width: 16,
+                          child: Divider(height: 1, color: Color(0xFFCDDCE2)),
+                        ),
+                      ),
+                      Expanded(
+                        child: _PortDetails(
+                          key: ValueKey('node-${child.type}-${child.id}'),
+                          record: child,
+                          records: widget.records,
+                          ancestors: path,
+                          onSave: widget.onSave,
+                          onAdd: widget.onAdd,
+                          onDelete: widget.onDelete,
+                          validateName: widget.validateName,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
             ],
           ),
-          if (childTypes.isNotEmpty) ...[
-            const SizedBox(height: 18),
-            if (children.isEmpty)
-              Text(
-                'No child facilities yet.',
-                style: TextStyle(
-                  color: Theme.of(context).colorScheme.onSurfaceVariant,
-                ),
-              ),
-          ],
-          for (final child in children)
-            Padding(
-              padding: const EdgeInsets.only(top: 12),
-              child: _PortDetails(
-                key: ValueKey('node-${child.type}-${child.id}'),
-                record: child,
-                records: widget.records,
-                ancestors: path,
-                onSave: widget.onSave,
-                onAdd: widget.onAdd,
-                onDelete: widget.onDelete,
-                validateName: widget.validateName,
-              ),
-            ),
         ],
       ),
     );

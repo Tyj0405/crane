@@ -306,9 +306,16 @@ class _CargoPageState extends State<CargoPage> {
                       width: 360,
                       child: TextField(
                         onChanged: (value) => setState(() => _query = value),
-                        decoration: const InputDecoration(
-                          hintText: 'Search this sub-dashboard',
-                          prefixIcon: Icon(Icons.search_rounded),
+                        decoration: InputDecoration(
+                          hintText: switch (_view) {
+                            CargoView.shippingLabels =>
+                              'Search shipping label or company',
+                            CargoView.containers => 'Search container or cargo',
+                            CargoView.movements =>
+                              'Search vessel or movement type',
+                            _ => 'Search cargo ID or name',
+                          },
+                          prefixIcon: const Icon(Icons.search_rounded),
                         ),
                       ),
                     ),
