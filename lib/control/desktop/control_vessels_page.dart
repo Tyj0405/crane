@@ -150,7 +150,7 @@ class ControlShipLogPage extends StatelessWidget {
   );
 }
 
-class _RegisteredVessels extends StatelessWidget {
+class _RegisteredVessels extends StatefulWidget {
   const _RegisteredVessels({
     required this.vessels,
     required this.onChanged,
@@ -172,6 +172,12 @@ class _RegisteredVessels extends StatelessWidget {
   final String? errorMessage;
 
   @override
+  State<_RegisteredVessels> createState() => _RegisteredVesselsState();
+}
+
+class _RegisteredVesselsState extends State<_RegisteredVessels> {
+  String _query = '';
+  @override
   Widget build(BuildContext context) => SingleChildScrollView(
     child: SectionCard(
       title: 'Vessel records',
@@ -179,38 +185,60 @@ class _RegisteredVessels extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          if (loading) const LinearProgressIndicator(),
-          if (errorMessage != null)
+          if (widget.loading) const LinearProgressIndicator(),
+          if (widget.errorMessage != null)
             MaterialBanner(
-              content: Text(errorMessage!),
+              content: Text(widget.errorMessage!),
               actions: [
-                TextButton(onPressed: onRefresh, child: const Text('Retry')),
+                TextButton(
+                  onPressed: widget.onRefresh,
+                  child: const Text('Retry'),
+                ),
               ],
             ),
-          Align(
-            alignment: Alignment.centerRight,
-            child: FilledButton.icon(
-              onPressed: loading
-                  ? null
-                  : () async {
-                      if (onCreate == null) {
-                        showMockAction(
+          Wrap(
+            spacing: 12,
+            runSpacing: 12,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              SizedBox(
+                width: 360,
+                child: TextField(
+                  onChanged: (value) => setState(() => _query = value),
+                  decoration: const InputDecoration(
+                    hintText: 'Search vessel, IMO, MMSI or owner',
+                    prefixIcon: Icon(Icons.search_rounded),
+                  ),
+                ),
+              ),
+              FilledButton.icon(
+                onPressed: widget.loading
+                    ? null
+                    : () async {
+                        if (widget.onCreate == null) {
+                          showMockAction(
+                            context,
+                            'Create vessel form opened for administrator.',
+                          );
+                          return;
+                        }
+                        final vessel = await _vesselEditorDialog(context);
+                        if (vessel == null || !context.mounted) return;
+                        await _runVesselAction(
                           context,
-                          'Create vessel form opened for administrator.',
+                          () => widget.onCreate!(vessel),
+                          'Vessel registered.',
                         );
-                        return;
-                      }
-                      final vessel = await _vesselEditorDialog(context);
-                      if (vessel == null || !context.mounted) return;
-                      await _runVesselAction(
-                        context,
-                        () => onCreate!(vessel),
-                        'Vessel registered.',
-                      );
-                    },
-              icon: const Icon(Icons.add_rounded, size: 17),
-              label: const Text('Register vessel'),
-            ),
+                      },
+                icon: const Icon(Icons.add_rounded, size: 17),
+                label: const Text('Register vessel'),
+              ),
+              IconButton.filledTonal(
+                tooltip: 'Refresh vessels',
+                onPressed: widget.loading ? null : widget.onRefresh,
+                icon: const Icon(Icons.refresh_rounded),
+              ),
+            ],
           ),
           const SizedBox(height: 12),
           const Divider(height: 1),
@@ -227,7 +255,13 @@ class _RegisteredVessels extends StatelessWidget {
                 DataColumn(label: Text('UPDATED')),
                 DataColumn(label: Text('ACTION')),
               ],
-              rows: vessels
+              rows: widget.vessels
+                  .where(
+                    (vessel) =>
+                        '${vessel.name} ${vessel.callsign} ${vessel.imo} ${vessel.mmsi} ${vessel.ownerCompany}'
+                            .toLowerCase()
+                            .contains(_query.trim().toLowerCase()),
+                  )
                   .map(
                     (vessel) => DataRow(
                       cells: [
@@ -261,19 +295,19 @@ class _RegisteredVessels extends StatelessWidget {
                                   if (updated == null || !context.mounted) {
                                     return;
                                   }
-                                  if (onUpdate == null) {
-                                    onChanged(updated);
+                                  if (widget.onUpdate == null) {
+                                    widget.onChanged(updated);
                                     return;
                                   }
                                   await _runVesselAction(
                                     context,
-                                    () => onUpdate!(updated),
+                                    () => widget.onUpdate!(updated),
                                     'Vessel updated.',
                                   );
                                 },
                                 icon: const Icon(Icons.edit_outlined),
                               ),
-                              if (onDelete != null)
+                              if (widget.onDelete != null)
                                 IconButton(
                                   tooltip: 'Delete vessel',
                                   onPressed: () async {
@@ -303,7 +337,7 @@ class _RegisteredVessels extends StatelessWidget {
                                     }
                                     await _runVesselAction(
                                       context,
-                                      () => onDelete!(vessel.id),
+                                      () => widget.onDelete!(vessel.id),
                                       'Vessel deleted.',
                                     );
                                   },

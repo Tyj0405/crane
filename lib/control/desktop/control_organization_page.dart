@@ -153,31 +153,33 @@ class _ControlOrganizationPageState extends State<ControlOrganizationPage> {
       child: SectionCard(
         title: 'Companies',
         subtitle: 'Manage company details and addresses.',
-        action: FilledButton.icon(
-          onPressed: disabled ? null : () => _open(),
-          icon: const Icon(Icons.add_business),
-          label: const Text('Create company'),
-        ),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Row(
+            Wrap(
+              spacing: 12,
+              runSpacing: 12,
+              crossAxisAlignment: WrapCrossAlignment.center,
               children: [
-                Expanded(
+                SizedBox(
+                  width: 360,
                   child: TextField(
-                    onChanged: (value) => setState(() {
-                      _query = value;
-                    }),
+                    onChanged: (value) => setState(() => _query = value),
                     decoration: const InputDecoration(
-                      labelText: 'Search company, registration or email',
-                      prefixIcon: Icon(Icons.search),
+                      hintText: 'Search company, registration or email',
+                      prefixIcon: Icon(Icons.search_rounded),
                     ),
                   ),
                 ),
-                IconButton(
+                FilledButton.icon(
+                  onPressed: disabled ? null : () => _open(),
+                  icon: const Icon(Icons.add_business),
+                  label: const Text('Create company'),
+                ),
+                IconButton.filledTonal(
                   tooltip: 'Refresh companies',
                   onPressed: disabled ? null : _load,
-                  icon: const Icon(Icons.refresh),
+                  icon: const Icon(Icons.refresh_rounded),
                 ),
               ],
             ),

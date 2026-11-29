@@ -28,6 +28,7 @@ class TaskPage extends StatefulWidget {
     required this.onAddLog,
     required this.onAssign,
     this.administration,
+    this.onRefresh,
   });
 
   final List<PortTask> tasks;
@@ -35,6 +36,7 @@ class TaskPage extends StatefulWidget {
   final void Function(PortTask, TaskLog) onAddLog;
   final TaskAssignmentCallback onAssign;
   final AdministrationGateway? administration;
+  final Future<void> Function()? onRefresh;
 
   @override
   State<TaskPage> createState() => _TaskPageState();
@@ -42,6 +44,7 @@ class TaskPage extends StatefulWidget {
 
 class _TaskPageState extends State<TaskPage> {
   String _query = '';
+  bool _refreshing = false;
   TaskStatus? _status;
   _TaskViewMode _viewMode = _TaskViewMode.table;
   DateTime _visibleMonth = DateTime(DateTime.now().year, DateTime.now().month);
@@ -260,6 +263,22 @@ class _TaskPageState extends State<TaskPage> {
                       onPressed: () => _exportCalendar(items),
                       icon: const Icon(Icons.file_download_outlined),
                       label: const Text('Export ICS'),
+                    ),
+                    IconButton.filledTonal(
+                      tooltip: 'Refresh tasks',
+                      onPressed: widget.onRefresh == null || _refreshing
+                          ? null
+                          : () async {
+                              setState(() => _refreshing = true);
+                              try {
+                                await widget.onRefresh!();
+                              } finally {
+                                if (mounted) {
+                                  setState(() => _refreshing = false);
+                                }
+                              }
+                            },
+                      icon: const Icon(Icons.refresh_rounded),
                     ),
                     FilledButton.icon(
                       onPressed: _create,

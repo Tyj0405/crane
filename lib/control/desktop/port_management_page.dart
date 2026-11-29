@@ -214,6 +214,102 @@ class _PortManagementPageState extends State<PortManagementPage> {
     );
   }
 
+  Future<void> _create() async {
+    final storage = widget.storage;
+    final name = TextEditingController();
+    final identification = TextEditingController();
+    final location = TextEditingController();
+    final capacity = TextEditingController(text: '0');
+    var type = storage ? 'Warehouse' : 'Port';
+    InfrastructureRecord? parent;
+    final wharfs = _records.where((r) => r.type == 'Wharf').toList();
+    await showDialog<bool>(
+      context: context,
+      builder: (_) => ActionDialog(
+        title: storage ? 'Create storage' : 'Create port',
+        submitLabel: 'Create in preview',
+        controllers: [name, identification, location, capacity],
+        fields: [
+          const Text(
+            'Preview only. Changes remain in this sign-in and are not sent to the server.',
+          ),
+          if (storage)
+            DropdownButtonFormField<String>(
+              initialValue: type,
+              isExpanded: true,
+              decoration: const InputDecoration(labelText: 'Storage type'),
+              items: storageTypes
+                  .map(
+                    (value) =>
+                        DropdownMenuItem(value: value, child: Text(value)),
+                  )
+                  .toList(),
+              onChanged: (value) {
+                if (value != null) type = value;
+              },
+            ),
+          TextFormField(
+            controller: name,
+            decoration: const InputDecoration(labelText: 'Name'),
+            validator: (value) => _validateName(value),
+          ),
+          TextFormField(
+            controller: identification,
+            decoration: const InputDecoration(labelText: 'Identification'),
+            validator: requiredText,
+          ),
+          if (storage) ...[
+            if (wharfs.isEmpty)
+              const Text(
+                'Create a wharf in Port details before adding storage.',
+              ),
+            DropdownButtonFormField<InfrastructureRecord>(
+              isExpanded: true,
+              decoration: const InputDecoration(labelText: 'Wharf'),
+              items: wharfs
+                  .map((r) => DropdownMenuItem(value: r, child: Text(r.name)))
+                  .toList(),
+              onChanged: (value) => parent = value,
+              validator: (value) => value == null ? 'Select a wharf.' : null,
+            ),
+            TextFormField(
+              controller: capacity,
+              keyboardType: TextInputType.number,
+              decoration: const InputDecoration(labelText: 'Capacity'),
+              validator: (value) {
+                final number = int.tryParse(value?.trim() ?? '');
+                return number == null || number < 0
+                    ? 'Enter a whole number of zero or more.'
+                    : null;
+              },
+            ),
+          ] else
+            TextFormField(
+              controller: location,
+              decoration: const InputDecoration(labelText: 'Location'),
+              validator: requiredText,
+            ),
+        ],
+        submit: () async {
+          final id =
+              _records.fold<int>(0, (max, r) => r.id > max ? r.id : max) + 1;
+          _publish([
+            ..._records,
+            InfrastructureRecord(
+              id: id,
+              type: type,
+              name: name.text.trim(),
+              identification: identification.text.trim(),
+              locationLabel: storage ? parent!.name : location.text.trim(),
+              currentUsage: 0,
+              usageLimit: storage ? int.parse(capacity.text.trim()) : 0,
+            ),
+          ]);
+        },
+      ),
+    );
+  }
+
   void _openRecord(InfrastructureRecord record) {
     if (widget.storage) {
       _edit(record);
@@ -279,21 +375,32 @@ class _PortManagementPageState extends State<PortManagementPage> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                Align(
-                  alignment: Alignment.centerLeft,
-                  child: ConstrainedBox(
-                    constraints: const BoxConstraints(maxWidth: 360),
-                    child: TextFormField(
-                      initialValue: _query,
-                      onChanged: (value) => setState(() => _query = value),
-                      decoration: InputDecoration(
-                        hintText: widget.storage
-                            ? 'Search storage, identification or location'
-                            : 'Search port, identification or location',
-                        prefixIcon: const Icon(Icons.search_rounded),
+                Wrap(
+                  spacing: 12,
+                  runSpacing: 12,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    SizedBox(
+                      width: 360,
+                      child: TextFormField(
+                        initialValue: _query,
+                        onChanged: (value) => setState(() => _query = value),
+                        decoration: InputDecoration(
+                          hintText: widget.storage
+                              ? 'Search storage, identification or location'
+                              : 'Search port, identification or location',
+                          prefixIcon: const Icon(Icons.search_rounded),
+                        ),
                       ),
                     ),
-                  ),
+                    FilledButton.icon(
+                      onPressed: _create,
+                      icon: const Icon(Icons.add),
+                      label: Text(
+                        widget.storage ? 'Create storage' : 'Create port',
+                      ),
+                    ),
+                  ],
                 ),
                 const SizedBox(height: 16),
                 if (records.isEmpty)

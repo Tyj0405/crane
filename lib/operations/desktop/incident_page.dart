@@ -171,6 +171,11 @@ class _IncidentPageState extends State<IncidentPage> {
                       icon: const Icon(Icons.add_rounded),
                       label: const Text('Report incident'),
                     ),
+                    IconButton.filledTonal(
+                      tooltip: 'Refresh incidents',
+                      onPressed: widget.loading ? null : widget.onRefresh,
+                      icon: const Icon(Icons.refresh_rounded),
+                    ),
                   ],
                 ),
               ),

@@ -244,6 +244,11 @@ class _UserListState extends State<UserList> {
                     child: const Text('Create user'),
                   ),
                 ],
+                IconButton.filledTonal(
+                  tooltip: 'Refresh users',
+                  onPressed: _busy ? null : _load,
+                  icon: const Icon(Icons.refresh_rounded),
+                ),
               ],
             ),
           ),
@@ -638,29 +643,181 @@ class _RolesList extends StatefulWidget {
 
 class _RolesListState extends State<_RolesList> {
   late Future<List<types.Role>> _future = widget.gateway.listRoles();
+  String _query = '';
+
+  void _reload() {
+    final request = widget.gateway.listRoles();
+    setState(() {
+      _future = request;
+    });
+  }
+
+  Future<void> _createRole() async {
+    final name = TextEditingController();
+    final remark = TextEditingController();
+    final policies = <ResourcePolicy>{};
+    final groups = <String, List<ResourcePolicy>>{};
+    for (final policy in ResourcePolicy.values.where((p) => p.value != 0)) {
+      final group = policy.name.endsWith('_USER')
+          ? 'Users'
+          : policy.name.endsWith('_TENANT')
+          ? 'Tenants'
+          : policy.name.endsWith('_COMPANY')
+          ? 'Companies'
+          : 'Other permissions';
+      groups.putIfAbsent(group, () => []).add(policy);
+    }
+    final saved = await showDialog<bool>(
+      context: context,
+      builder: (_) => ActionDialog(
+        title: 'Create role',
+        submitLabel: 'Create role',
+        controllers: [name, remark],
+        fields: [
+          TextFormField(
+            controller: name,
+            decoration: const InputDecoration(labelText: 'Role name'),
+            validator: requiredText,
+          ),
+          TextFormField(
+            controller: remark,
+            decoration: const InputDecoration(labelText: 'Remarks (optional)'),
+            maxLines: 2,
+          ),
+          StatefulBuilder(
+            builder: (context, update) {
+              final colors = Theme.of(context).colorScheme;
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Row(
+                    children: [
+                      const Expanded(
+                        child: Text(
+                          'Permissions',
+                          style: TextStyle(
+                            fontSize: 16,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ),
+                      StatusChip(
+                        label: '${policies.length} selected',
+                        color: colors.primary,
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 6),
+                  const Text(
+                    'Tick the permissions to grant to this role.',
+                    style: TextStyle(color: Color(0xFF667788), fontSize: 13),
+                  ),
+                  const SizedBox(height: 16),
+                  for (final group in groups.entries) ...[
+                    Card(
+                      clipBehavior: Clip.antiAlias,
+                      child: ExpansionTile(
+                        key: ValueKey('role-policy-group-${group.key}'),
+                        initiallyExpanded: group.key == groups.keys.first,
+                        maintainState: true,
+                        shape: const Border(),
+                        collapsedShape: const Border(),
+                        tilePadding: const EdgeInsets.symmetric(
+                          horizontal: 16,
+                          vertical: 2,
+                        ),
+                        childrenPadding: const EdgeInsets.fromLTRB(8, 0, 8, 8),
+                        leading: Icon(switch (group.key) {
+                          'Users' => Icons.people_outline,
+                          'Tenants' => Icons.domain_outlined,
+                          'Companies' => Icons.business_outlined,
+                          _ => Icons.shield_outlined,
+                        }, color: colors.primary),
+                        title: Text(
+                          group.key,
+                          style: const TextStyle(
+                            fontSize: 15,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                        subtitle: Text(
+                          '${group.value.where(policies.contains).length} of ${group.value.length} selected',
+                          style: const TextStyle(
+                            fontSize: 12,
+                            color: Color(0xFF667788),
+                          ),
+                        ),
+                        children: [
+                          for (final policy in group.value)
+                            Padding(
+                              padding: const EdgeInsets.only(bottom: 4),
+                              child: CheckboxListTile(
+                                key: ValueKey('role-policy-${policy.value}'),
+                                value: policies.contains(policy),
+                                onChanged: (checked) => update(() {
+                                  if (checked == true) {
+                                    policies.add(policy);
+                                  } else {
+                                    policies.remove(policy);
+                                  }
+                                }),
+                                controlAffinity:
+                                    ListTileControlAffinity.leading,
+                                dense: true,
+                                contentPadding: const EdgeInsets.symmetric(
+                                  horizontal: 8,
+                                ),
+                                shape: RoundedRectangleBorder(
+                                  borderRadius: BorderRadius.circular(10),
+                                ),
+                                tileColor: policies.contains(policy)
+                                    ? colors.primary.withValues(alpha: 0.07)
+                                    : const Color(0xFFF7F9FC),
+                                title: Text(
+                                  '${policyLabel(policy)[0].toUpperCase()}${policyLabel(policy).substring(1)}',
+                                  style: const TextStyle(fontSize: 14),
+                                ),
+                              ),
+                            ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                  ],
+                ],
+              );
+            },
+          ),
+        ],
+        submit: () => widget.gateway.createRole(
+          types.RoleCreate(
+            name: name.text.trim(),
+            remark: remark.text.trim().isEmpty ? null : remark.text.trim(),
+            policies: policies.map(
+              (policy) => types.RolePolicy(
+                resource: policy,
+                action: PolicyAction.POLICY_ACTION_ALLOW,
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    if (saved == true && mounted) _reload();
+  }
+
   @override
   Widget build(BuildContext context) => FutureBuilder<List<types.Role>>(
     future: _future,
     builder: (context, snapshot) {
-      if (snapshot.hasError) {
-        return Center(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Text(HarbourApiException.from(snapshot.error!).message),
-              TextButton(
-                onPressed: () => setState(() {
-                  _future = widget.gateway.listRoles();
-                }),
-                child: const Text('Retry'),
-              ),
-            ],
-          ),
-        );
-      }
-      if (!snapshot.hasData) {
-        return const Center(child: CircularProgressIndicator());
-      }
+      final loading = snapshot.connectionState == ConnectionState.waiting;
+      final roles = (snapshot.data ?? <types.Role>[])
+          .where(
+            (role) => '${role.name} ${role.remark}'.toLowerCase().contains(
+              _query.trim().toLowerCase(),
+            ),
+          )
+          .toList();
       void openRole(types.Role role) {
         showDialog<void>(
           context: context,
@@ -713,11 +870,50 @@ class _RolesListState extends State<_RolesList> {
 
       return SectionCard(
         title: 'Roles',
-        subtitle: '${snapshot.data!.length} role(s)',
+        subtitle: '${roles.length} role(s)',
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            if (snapshot.data!.isEmpty)
+            Wrap(
+              spacing: 12,
+              runSpacing: 12,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                SizedBox(
+                  width: 360,
+                  child: TextField(
+                    onChanged: (value) => setState(() => _query = value),
+                    decoration: const InputDecoration(
+                      hintText: 'Search role or remarks',
+                      prefixIcon: Icon(Icons.search_rounded),
+                    ),
+                  ),
+                ),
+                FilledButton.icon(
+                  onPressed: loading ? null : _createRole,
+                  icon: const Icon(Icons.add),
+                  label: const Text('Create role'),
+                ),
+                IconButton.filledTonal(
+                  tooltip: 'Refresh roles',
+                  onPressed: loading ? null : _reload,
+                  icon: const Icon(Icons.refresh_rounded),
+                ),
+              ],
+            ),
+            const SizedBox(height: 14),
+            if (loading) const LinearProgressIndicator(),
+            if (snapshot.hasError) ...[
+              Text(HarbourApiException.from(snapshot.error!).message),
+              Align(
+                alignment: Alignment.centerLeft,
+                child: TextButton(
+                  onPressed: loading ? null : _reload,
+                  child: const Text('Retry'),
+                ),
+              ),
+            ],
+            if (!loading && !snapshot.hasError && roles.isEmpty)
               const Padding(
                 padding: EdgeInsets.all(16),
                 child: Text('No roles available.'),
@@ -732,7 +928,7 @@ class _RolesListState extends State<_RolesList> {
                   DataColumn(label: Text('POLICIES')),
                   DataColumn(label: Text('ACTION')),
                 ],
-                rows: snapshot.data!
+                rows: roles
                     .map(
                       (role) => DataRow(
                         onSelectChanged: (_) => openRole(role),
