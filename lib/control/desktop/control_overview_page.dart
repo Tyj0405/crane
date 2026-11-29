@@ -87,7 +87,7 @@ class ControlOverviewPage extends StatelessWidget {
                 spacing: 14,
                 runSpacing: 14,
                 children: [
-                  ControlMetricCard(
+                  MetricCard(
                     width: width,
                     label: 'Registered companies',
                     value: '${companies.length}',
@@ -95,7 +95,7 @@ class ControlOverviewPage extends StatelessWidget {
                     icon: Icons.apartment_rounded,
                     color: const Color(0xFF397BC5),
                   ),
-                  ControlMetricCard(
+                  MetricCard(
                     width: width,
                     label: 'Tenant users',
                     value: '${users.length}',
@@ -103,7 +103,7 @@ class ControlOverviewPage extends StatelessWidget {
                     icon: Icons.manage_accounts_outlined,
                     color: const Color(0xFF7B6A9D),
                   ),
-                  ControlMetricCard(
+                  MetricCard(
                     width: width,
                     label: 'Vessels in view',
                     value: '${vessels.length}',
@@ -111,7 +111,7 @@ class ControlOverviewPage extends StatelessWidget {
                     icon: Icons.directions_boat_outlined,
                     color: const Color(0xFF0B8D83),
                   ),
-                  ControlMetricCard(
+                  MetricCard(
                     width: width,
                     label: 'Pending entries',
                     value: '$pendingEntries',
@@ -126,7 +126,7 @@ class ControlOverviewPage extends StatelessWidget {
           const SizedBox(height: 18),
           LayoutBuilder(
             builder: (context, constraints) {
-              final vesselCard = ControlSectionCard(
+              final vesselCard = SectionCard(
                 title: 'Live vessel control board',
                 subtitle:
                     'Status values follow vessel_navigation_status; location updates are manual, not GPS.',
@@ -173,7 +173,7 @@ class ControlOverviewPage extends StatelessWidget {
                                   ],
                                 ),
                               ),
-                              ControlStatusChip(
+                              StatusChip(
                                 label: vessel.status.label,
                                 color: vessel.status.color,
                               ),
@@ -184,7 +184,7 @@ class ControlOverviewPage extends StatelessWidget {
                       .toList(),
                 ),
               );
-              final capacityCard = ControlSectionCard(
+              final capacityCard = SectionCard(
                 title: 'Infrastructure capacity',
                 subtitle:
                     '$occupied of ${infrastructures.length} records currently in use',

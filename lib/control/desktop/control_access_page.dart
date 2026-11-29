@@ -74,7 +74,7 @@ class _ControlAccessPageState extends State<ControlAccessPage> {
     ),
   );
 
-  Widget _users(BuildContext context) => ControlSectionCard(
+  Widget _users(BuildContext context) => SectionCard(
     title: 'Tenant users',
     subtitle:
         'users + tenant_users with configured sign-in and multifactor methods',
@@ -85,7 +85,7 @@ class _ControlAccessPageState extends State<ControlAccessPage> {
     ),
     child: Column(
       children: [
-        ControlTableWrapper(
+        HorizontalTable(
           table: DataTable(
             columns: const [
               DataColumn(label: Text('USER')),
@@ -114,7 +114,7 @@ class _ControlAccessPageState extends State<ControlAccessPage> {
                         ),
                       ),
                       DataCell(
-                        ControlStatusChip(
+                        StatusChip(
                           label: user.twoFactorRequired
                               ? 'Required'
                               : 'Optional',
@@ -161,7 +161,7 @@ class _ControlAccessPageState extends State<ControlAccessPage> {
     ),
   );
 
-  Widget _roles(BuildContext context) => ControlSectionCard(
+  Widget _roles(BuildContext context) => SectionCard(
     title: 'Roles and resource policies',
     subtitle: 'roles + resources + resource_policies + roles_policies',
     action: FilledButton.icon(
@@ -266,7 +266,7 @@ class _ControlAccessPageState extends State<ControlAccessPage> {
     final policies = assignments.entries.toList()
       ..sort((a, b) => a.key.compareTo(b.key));
 
-    return ControlSectionCard(
+    return SectionCard(
       title: 'Resource policies',
       subtitle: 'resources + resource_policies + roles_policies',
       action: FilledButton.icon(
@@ -275,7 +275,7 @@ class _ControlAccessPageState extends State<ControlAccessPage> {
         icon: const Icon(Icons.add_moderator_outlined, size: 17),
         label: const Text('Create policy'),
       ),
-      child: ControlTableWrapper(
+      child: HorizontalTable(
         table: DataTable(
           columns: const [
             DataColumn(label: Text('POLICY')),

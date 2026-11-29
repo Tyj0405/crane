@@ -94,7 +94,7 @@ class ControlShipperPage extends StatelessWidget {
           const SizedBox(height: 16),
           LayoutBuilder(
             builder: (context, constraints) {
-              final vesselsCard = ControlSectionCard(
+              final vesselsCard = SectionCard(
                 title: 'Company vessels',
                 subtitle:
                     'Registered vessel information visible to this company',
@@ -117,7 +117,7 @@ class ControlShipperPage extends StatelessWidget {
                                 subtitle: Text(
                                   '${vessel.imo} · ${vessel.locationLabel}',
                                 ),
-                                trailing: ControlStatusChip(
+                                trailing: StatusChip(
                                   label: vessel.status.label,
                                   color: vessel.status.color,
                                 ),
@@ -126,7 +126,7 @@ class ControlShipperPage extends StatelessWidget {
                             .toList(),
                       ),
               );
-              final requestsCard = ControlSectionCard(
+              final requestsCard = SectionCard(
                 title: 'Entry request status',
                 subtitle: 'Company can only view its own requests',
                 child: Column(
@@ -141,7 +141,7 @@ class ControlShipperPage extends StatelessWidget {
                           subtitle: Text(
                             'ETA ${formatControlDateTime(request.estimatedArrival)}',
                           ),
-                          trailing: ControlStatusChip(
+                          trailing: StatusChip(
                             label: request.status.label,
                             color: request.status.color,
                           ),

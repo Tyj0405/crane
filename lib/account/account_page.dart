@@ -1,3 +1,4 @@
+import '../operations/desktop/common.dart';
 import '../auth/auth_flow.dart';
 import '../api/account_security_api.dart';
 import 'security_methods_dialog.dart';
@@ -325,42 +326,35 @@ class _SecurityCard extends StatelessWidget {
   final VoidCallback? onChangePassword;
 
   @override
-  Widget build(BuildContext context) => Card(
-    child: Padding(
-      padding: const EdgeInsets.all(18),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          const Text(
-            'Security',
-            style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800),
+  Widget build(BuildContext context) => SectionCard(
+    title: 'Security',
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        if (!known)
+          const Text('Verify your identity to view your 2FA methods.'),
+        if (known) _method('Email verification', status.emailEnabled),
+        if (known)
+          _method(
+            status.authenticatorName == null
+                ? 'Authenticator app'
+                : 'Authenticator · ${status.authenticatorName}',
+            status.authenticatorEnabled,
           ),
-          const SizedBox(height: 14),
-          if (!known)
-            const Text('Verify your identity to view your 2FA methods.'),
-          if (known) _method('Email verification', status.emailEnabled),
-          if (known)
-            _method(
-              status.authenticatorName == null
-                  ? 'Authenticator app'
-                  : 'Authenticator · ${status.authenticatorName}',
-              status.authenticatorEnabled,
-            ),
-          if (known) _method('SMS verification', status.smsEnabled),
-          if (onManage != null)
-            OutlinedButton.icon(
-              onPressed: onManage,
-              icon: const Icon(Icons.security),
-              label: const Text('Manage 2FA methods'),
-            ),
-          const SizedBox(height: 10),
+        if (known) _method('SMS verification', status.smsEnabled),
+        if (onManage != null)
           OutlinedButton.icon(
-            onPressed: onChangePassword,
-            icon: const Icon(Icons.password_rounded, size: 18),
-            label: const Text('Change password'),
+            onPressed: onManage,
+            icon: const Icon(Icons.security),
+            label: const Text('Manage 2FA methods'),
           ),
-        ],
-      ),
+        const SizedBox(height: 10),
+        OutlinedButton.icon(
+          onPressed: onChangePassword,
+          icon: const Icon(Icons.password_rounded, size: 18),
+          label: const Text('Change password'),
+        ),
+      ],
     ),
   );
 
@@ -382,33 +376,26 @@ class _LoginHistoryCard extends StatelessWidget {
   final List<AccountLoginRecord> history;
 
   @override
-  Widget build(BuildContext context) => Card(
-    child: Padding(
-      padding: const EdgeInsets.all(18),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          const Text(
-            'Recent sign-ins',
-            style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800),
-          ),
-          const SizedBox(height: 10),
-          if (history.isEmpty)
-            const Text('No login history is available.')
-          else
-            ...history
-                .take(8)
-                .map(
-                  (item) => ListTile(
-                    dense: true,
-                    contentPadding: EdgeInsets.zero,
-                    leading: const Icon(Icons.login_rounded),
-                    title: Text(_formatDateTime(item.loggedInAt)),
-                    subtitle: Text(item.ipAddress),
-                  ),
+  Widget build(BuildContext context) => SectionCard(
+    title: 'Recent sign-ins',
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        if (history.isEmpty)
+          const Text('No login history is available.')
+        else
+          ...history
+              .take(8)
+              .map(
+                (item) => ListTile(
+                  dense: true,
+                  contentPadding: EdgeInsets.zero,
+                  leading: const Icon(Icons.login_rounded),
+                  title: Text(_formatDateTime(item.loggedInAt)),
+                  subtitle: Text(item.ipAddress),
                 ),
-        ],
-      ),
+              ),
+      ],
     ),
   );
 }

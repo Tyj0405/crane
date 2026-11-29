@@ -236,147 +236,134 @@ class _CargoPageState extends State<CargoPage> {
           },
         ),
         const SizedBox(height: 18),
-        Card(
-          child: Padding(
-            padding: const EdgeInsets.all(18),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  _viewTitle,
-                  style: const TextStyle(
-                    color: Color(0xFF1C2E3D),
-                    fontSize: 16,
-                    fontWeight: FontWeight.w800,
-                  ),
-                ),
-                const SizedBox(height: 3),
-                Text(
-                  _viewDescription,
-                  style: const TextStyle(
-                    color: Color(0xFF82909D),
-                    fontSize: 11,
-                  ),
-                ),
-                const SizedBox(height: 14),
-                Wrap(
-                  spacing: 8,
-                  children: [
-                    if (widget.availableViews.contains(CargoView.overview))
-                      _ViewChip(
-                        label: 'Overview',
-                        selected: _view == CargoView.overview,
-                        onTap: () => _selectView(CargoView.overview),
-                      ),
-                    if (widget.availableViews.contains(
-                      CargoView.shippingLabels,
-                    ))
-                      _ViewChip(
-                        label: 'Shipping labels',
-                        selected: _view == CargoView.shippingLabels,
-                        onTap: () => _selectView(CargoView.shippingLabels),
-                      ),
-                    if (widget.availableViews.contains(CargoView.catalogue))
-                      _ViewChip(
-                        label: 'Cargo records',
-                        selected: _view == CargoView.catalogue,
-                        onTap: () => _selectView(CargoView.catalogue),
-                      ),
-                    if (widget.availableViews.contains(CargoView.containers))
-                      _ViewChip(
-                        label: 'Containers',
-                        selected: _view == CargoView.containers,
-                        onTap: () => _selectView(CargoView.containers),
-                      ),
-                    if (widget.availableViews.contains(CargoView.movements))
-                      _ViewChip(
-                        label: _isCargoDashboard
-                            ? 'Cargo tracking'
-                            : 'Movement records',
-                        selected: _view == CargoView.movements,
-                        onTap: () => _selectView(CargoView.movements),
-                      ),
-                  ],
-                ),
-                const SizedBox(height: 14),
-                Container(
-                  width: double.infinity,
-                  padding: const EdgeInsets.all(11),
-                  decoration: BoxDecoration(
-                    color: const Color(0xFFF2F7F8),
-                    borderRadius: BorderRadius.circular(9),
-                  ),
-                  child: Text(
-                    _scopeMessage,
-                    style: const TextStyle(
-                      color: Color(0xFF4E6B73),
-                      fontSize: 10,
+        SectionCard(
+          title: _viewTitle,
+          subtitle: _viewDescription,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Wrap(
+                spacing: 8,
+                children: [
+                  if (widget.availableViews.contains(CargoView.overview))
+                    _ViewChip(
+                      label: 'Overview',
+                      selected: _view == CargoView.overview,
+                      onTap: () => _selectView(CargoView.overview),
                     ),
+                  if (widget.availableViews.contains(CargoView.shippingLabels))
+                    _ViewChip(
+                      label: 'Shipping labels',
+                      selected: _view == CargoView.shippingLabels,
+                      onTap: () => _selectView(CargoView.shippingLabels),
+                    ),
+                  if (widget.availableViews.contains(CargoView.catalogue))
+                    _ViewChip(
+                      label: 'Cargo records',
+                      selected: _view == CargoView.catalogue,
+                      onTap: () => _selectView(CargoView.catalogue),
+                    ),
+                  if (widget.availableViews.contains(CargoView.containers))
+                    _ViewChip(
+                      label: 'Containers',
+                      selected: _view == CargoView.containers,
+                      onTap: () => _selectView(CargoView.containers),
+                    ),
+                  if (widget.availableViews.contains(CargoView.movements))
+                    _ViewChip(
+                      label: _isCargoDashboard
+                          ? 'Cargo tracking'
+                          : 'Movement records',
+                      selected: _view == CargoView.movements,
+                      onTap: () => _selectView(CargoView.movements),
+                    ),
+                ],
+              ),
+              const SizedBox(height: 14),
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.all(11),
+                decoration: BoxDecoration(
+                  color: const Color(0xFFF2F7F8),
+                  borderRadius: BorderRadius.circular(9),
+                ),
+                child: Text(
+                  _scopeMessage,
+                  style: const TextStyle(
+                    color: Color(0xFF4E6B73),
+                    fontSize: 10,
                   ),
                 ),
-                const SizedBox(height: 14),
-                Wrap(
-                  spacing: 12,
-                  runSpacing: 12,
-                  crossAxisAlignment: WrapCrossAlignment.center,
-                  children: [
-                    if (_view != CargoView.overview) ...[
-                      SizedBox(
-                        width: 360,
-                        child: TextField(
-                          onChanged: (value) => setState(() => _query = value),
-                          decoration: const InputDecoration(
-                            hintText: 'Search this sub-dashboard',
-                            prefixIcon: Icon(Icons.search_rounded),
-                          ),
+              ),
+              const SizedBox(height: 14),
+              Wrap(
+                spacing: 12,
+                runSpacing: 12,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  if (_view != CargoView.overview) ...[
+                    SizedBox(
+                      width: 360,
+                      child: TextField(
+                        onChanged: (value) => setState(() => _query = value),
+                        decoration: InputDecoration(
+                          hintText: switch (_view) {
+                            CargoView.shippingLabels =>
+                              'Search shipping label or company',
+                            CargoView.containers => 'Search container or cargo',
+                            CargoView.movements =>
+                              'Search vessel or movement type',
+                            _ => 'Search cargo ID or name',
+                          },
+                          prefixIcon: const Icon(Icons.search_rounded),
                         ),
                       ),
-                    ],
-                    if (_view == CargoView.movements && _isCargoDashboard)
-                      SizedBox(
-                        width: 240,
-                        child: DropdownButtonFormField<String>(
-                          initialValue: _movementFilter,
-                          isExpanded: true,
-                          decoration: const InputDecoration(
-                            labelText: 'Current cargo status',
-                          ),
-                          items: const [
-                            DropdownMenuItem(
-                              value: 'All movements',
-                              child: Text('All movements'),
-                            ),
-                            DropdownMenuItem(
-                              value: 'Registered',
-                              child: Text('Registered'),
-                            ),
-                            DropdownMenuItem(
-                              value: 'Onloading',
-                              child: Text('Onloading'),
-                            ),
-                            DropdownMenuItem(
-                              value: 'Unloading',
-                              child: Text('Unloading'),
-                            ),
-                          ],
-                          onChanged: (value) => setState(
-                            () => _movementFilter = value ?? 'All movements',
-                          ),
-                        ),
-                      ),
-                    if (_primaryActionLabel != null)
-                      FilledButton.icon(
-                        onPressed: _openPrimaryAction,
-                        icon: Icon(_primaryActionIcon),
-                        label: Text(_primaryActionLabel!),
-                      ),
+                    ),
                   ],
-                ),
-                const SizedBox(height: 14),
-                const Divider(),
-                _table(),
-              ],
-            ),
+                  if (_view == CargoView.movements && _isCargoDashboard)
+                    SizedBox(
+                      width: 240,
+                      child: DropdownButtonFormField<String>(
+                        initialValue: _movementFilter,
+                        isExpanded: true,
+                        decoration: const InputDecoration(
+                          labelText: 'Current cargo status',
+                        ),
+                        items: const [
+                          DropdownMenuItem(
+                            value: 'All movements',
+                            child: Text('All movements'),
+                          ),
+                          DropdownMenuItem(
+                            value: 'Registered',
+                            child: Text('Registered'),
+                          ),
+                          DropdownMenuItem(
+                            value: 'Onloading',
+                            child: Text('Onloading'),
+                          ),
+                          DropdownMenuItem(
+                            value: 'Unloading',
+                            child: Text('Unloading'),
+                          ),
+                        ],
+                        onChanged: (value) => setState(
+                          () => _movementFilter = value ?? 'All movements',
+                        ),
+                      ),
+                    ),
+                  if (_primaryActionLabel != null)
+                    FilledButton.icon(
+                      onPressed: _openPrimaryAction,
+                      icon: Icon(_primaryActionIcon),
+                      label: Text(_primaryActionLabel!),
+                    ),
+                ],
+              ),
+              const SizedBox(height: 14),
+              const Divider(),
+              _table(),
+            ],
           ),
         ),
       ],
@@ -420,7 +407,7 @@ class _CargoPageState extends State<CargoPage> {
 
   String get _scopeMessage => switch (_view) {
     CargoView.overview =>
-      'Workflow: register cargo â†’ link a container or shipping label â†’ record loading/unloading â†’ review current status and history.',
+      'Workflow: register cargo → link a container or shipping label → record loading/unloading → review current status and history.',
     CargoView.shippingLabels =>
       'Shipping labels connect cargo with companies, ordered routes and later vessel movements.',
     CargoView.catalogue =>
@@ -608,7 +595,7 @@ class _CargoPageState extends State<CargoPage> {
     showDialog<void>(
       context: context,
       builder: (context) => AlertDialog(
-        title: Text('CGO-${resolvedCargo.id} Â· ${resolvedCargo.name}'),
+        title: Text('CGO-${resolvedCargo.id} · ${resolvedCargo.name}'),
         content: SizedBox(
           width: 720,
           child: SingleChildScrollView(
@@ -628,7 +615,7 @@ class _CargoPageState extends State<CargoPage> {
                 ),
                 _DetailLine(
                   'Unit dimensions',
-                  '${resolvedCargo.unitHeightM} Ã— ${resolvedCargo.unitWidthM} Ã— ${resolvedCargo.unitLengthM} m',
+                  '${resolvedCargo.unitHeightM} × ${resolvedCargo.unitWidthM} × ${resolvedCargo.unitLengthM} m',
                 ),
                 const SizedBox(height: 16),
                 const _DialogSectionTitle('Related records'),
@@ -682,10 +669,10 @@ class _CargoPageState extends State<CargoPage> {
                         ),
                       ),
                       title: Text(
-                        '${movement.type.label} Â· ${movement.vesselName}',
+                        '${movement.type.label} · ${movement.vesselName}',
                       ),
                       subtitle: Text(
-                        '${formatDateTime(movement.createdAt)} Â· SHP-${movement.shippingLabelId}\n${movement.remarks ?? 'No remarks'}',
+                        '${formatDateTime(movement.createdAt)} · SHP-${movement.shippingLabelId}\n${movement.remarks ?? 'No remarks'}',
                       ),
                       trailing: Text(
                         '${_movementEvidenceCount(movement)} image(s)',
@@ -860,12 +847,12 @@ class _CargoPageState extends State<CargoPage> {
                     ),
                   ),
                   title: Text(
-                    '${movement.type.label} Â· ${movement.items.map((item) => item.cargoName).join(', ')}',
+                    '${movement.type.label} · ${movement.items.map((item) => item.cargoName).join(', ')}',
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                   ),
                   subtitle: Text(
-                    '${movement.vesselName} Â· SHP-${movement.shippingLabelId}',
+                    '${movement.vesselName} · SHP-${movement.shippingLabelId}',
                   ),
                   trailing: Text(formatDateTime(movement.createdAt)),
                   onTap: () => _showMovementDetails(movement),
@@ -990,7 +977,7 @@ class _CargoPageState extends State<CargoPage> {
                     SizedBox(
                       width: 230,
                       child: Text(
-                        routes.map((r) => r.addressLabel).join(' â†’ '),
+                        routes.map((r) => r.addressLabel).join(' → '),
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                       ),
@@ -999,7 +986,7 @@ class _CargoPageState extends State<CargoPage> {
                   DataCell(Text('${label.items.length}')),
                   DataCell(Text('${_labelEvidenceCount(label)} image(s)')),
                   DataCell(Text(formatDateTime(label.createdAt))),
-                  DataCell(Text(label.remarks ?? 'â€”')),
+                  DataCell(Text(label.remarks ?? '—')),
                   DataCell(
                     TextButton.icon(
                       onPressed: () => _showShippingLabelDetails(label),
@@ -1027,7 +1014,7 @@ class _CargoPageState extends State<CargoPage> {
               DataColumn(label: Text('NAME')),
               DataColumn(label: Text('QUANTITY')),
               DataColumn(label: Text('UNIT OF MEASURE')),
-              DataColumn(label: Text('UNIT SIZE (H Ã— W Ã— L)')),
+              DataColumn(label: Text('UNIT SIZE (H × W × L)')),
               DataColumn(label: Text('ACTIONS')),
             ],
             rows: cargos.map((cargo) {
@@ -1048,7 +1035,7 @@ class _CargoPageState extends State<CargoPage> {
                   DataCell(Text(cargo.unitAbbreviation)),
                   DataCell(
                     Text(
-                      '${cargo.unitHeightM} Ã— ${cargo.unitWidthM} Ã— ${cargo.unitLengthM} m',
+                      '${cargo.unitHeightM} × ${cargo.unitWidthM} × ${cargo.unitLengthM} m',
                     ),
                   ),
                   DataCell(
@@ -1104,7 +1091,7 @@ class _CargoPageState extends State<CargoPage> {
             rows: containers.map((container) {
               final cargoNames = widget.cargos
                   .where((cargo) => container.cargoIds.contains(cargo.id))
-                  .map((cargo) => 'CGO-${cargo.id} Â· ${cargo.name}')
+                  .map((cargo) => 'CGO-${cargo.id} · ${cargo.name}')
                   .join(', ');
               return DataRow(
                 cells: [
@@ -1120,7 +1107,7 @@ class _CargoPageState extends State<CargoPage> {
                   DataCell(
                     SizedBox(
                       width: 320,
-                      child: Text(cargoNames.isEmpty ? 'â€”' : cargoNames),
+                      child: Text(cargoNames.isEmpty ? '—' : cargoNames),
                     ),
                   ),
                   const DataCell(Text('container_cargos')),
@@ -1185,7 +1172,7 @@ class _CargoPageState extends State<CargoPage> {
                         Text('${_movementEvidenceCount(movement)} image(s)'),
                       ),
                       DataCell(Text(formatDateTime(movement.createdAt))),
-                      DataCell(Text(movement.remarks ?? 'â€”')),
+                      DataCell(Text(movement.remarks ?? '—')),
                       DataCell(
                         TextButton.icon(
                           onPressed: () => _showMovementDetails(movement),
@@ -1747,7 +1734,7 @@ class _ContainerFormDialogState extends State<_ContainerFormDialog> {
                   children: widget.cargos
                       .map(
                         (cargo) => FilterChip(
-                          label: Text('CGO-${cargo.id} Â· ${cargo.name}'),
+                          label: Text('CGO-${cargo.id} · ${cargo.name}'),
                           selected: _cargoIds.contains(cargo.id),
                           onSelected: _saving
                               ? null
@@ -2111,7 +2098,7 @@ class _ShippingLabelFormDialogState extends State<_ShippingLabelFormDialog> {
                         children: widget.cargos
                             .map(
                               (cargo) => FilterChip(
-                                label: Text('CGO-${cargo.id} Â· ${cargo.name}'),
+                                label: Text('CGO-${cargo.id} · ${cargo.name}'),
                                 selected: _cargoIds.contains(cargo.id),
                                 onSelected: (selected) => setState(() {
                                   if (selected) {
@@ -2148,7 +2135,7 @@ class _ShippingLabelFormDialogState extends State<_ShippingLabelFormDialog> {
                                 crossAxisAlignment: CrossAxisAlignment.start,
                                 children: [
                                   Text(
-                                    'CGO-${cargo.id} Â· ${cargo.name}',
+                                    'CGO-${cargo.id} · ${cargo.name}',
                                     style: const TextStyle(
                                       fontWeight: FontWeight.w700,
                                     ),

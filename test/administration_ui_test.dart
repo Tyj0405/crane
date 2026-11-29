@@ -33,6 +33,40 @@ Finder field(String label) => find.byWidgetPredicate(
 );
 
 void main() {
+  testWidgets('user table includes later server pages and resets on search', (
+    tester,
+  ) async {
+    final api = PagedAdmin();
+    await mount(tester, UsersPage(gateway: api));
+    expect(api.calls, [('', null, 1), ('', null, 2)]);
+    expect(find.text('25 user(s)'), findsOneWidget);
+    expect(find.byKey(const ValueKey('user-1')), findsOneWidget);
+    expect(find.byKey(const ValueKey('user-21')), findsNothing);
+    for (var page = 0; page < 4; page++) {
+      await tester.ensureVisible(find.byTooltip('Next page'));
+      await tester.tap(find.byTooltip('Next page'));
+      await tester.pumpAndSettle();
+    }
+    expect(find.byKey(const ValueKey('user-21')), findsOneWidget);
+    expect(
+      tester
+          .widget<IconButton>(
+            find.byWidgetPredicate(
+              (w) => w is IconButton && w.tooltip == 'Next page',
+            ),
+          )
+          .onPressed,
+      isNull,
+    );
+    await tester.enterText(field('Search by name or email'), 'Alice');
+    await tester.tap(find.text('Search'));
+    await tester.pumpAndSettle();
+    expect(api.calls.last, ('Alice', null, 1));
+    expect(find.byKey(const ValueKey('user-42')), findsOneWidget);
+    expect(find.text('of 1'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets(
     'details and role failures retry without async setState; editing refreshes details',
     (tester) async {
@@ -297,21 +331,125 @@ void main() {
           ),
         ),
       );
-      await tester.tap(find.text('Port one'));
-      await tester.pumpAndSettle();
-      expect(find.text('Terminal one'), findsOneWidget);
-      expect(find.text('Other terminal'), findsNothing);
+      final port = find.byKey(const ValueKey('facility-Port-1'));
+      final terminal = find.byKey(const ValueKey('facility-Terminal-2'));
+      final wharf = find.byKey(const ValueKey('facility-Wharf-3'));
+      expect(find.descendant(of: port, matching: terminal), findsOneWidget);
+      expect(find.descendant(of: terminal, matching: wharf), findsOneWidget);
+      expect(
+        find.descendant(of: port, matching: find.text('Other terminal')),
+        findsNothing,
+      );
+      expect(find.text('Terminal one'), findsWidgets);
       expect(find.text('Yard one'), findsNothing);
-      await tester.tap(find.byTooltip('Edit Terminal'));
+      await tester.ensureVisible(
+        find.descendant(
+          of: terminal,
+          matching: find.widgetWithText(OutlinedButton, 'Edit Terminal'),
+        ),
+      );
       await tester.pumpAndSettle();
-      await tester.enterText(field('Name'), 'Renamed terminal');
-      await tester.tap(find.text('Apply to preview'));
+      await tester.tap(
+        find.descendant(
+          of: terminal,
+          matching: find.widgetWithText(OutlinedButton, 'Edit Terminal'),
+        ),
+      );
       await tester.pumpAndSettle();
-      expect(find.text('Renamed terminal'), findsOneWidget);
-      expect(find.text('Wharf one'), findsOneWidget);
+      final terminalName = find
+          .descendant(of: terminal, matching: field('Name'))
+          .first;
+      await tester.enterText(terminalName, 'Cancelled name');
+      await tester.tap(
+        find.descendant(
+          of: terminal,
+          matching: find.widgetWithText(TextButton, 'Cancel'),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(records[1].name, 'Terminal one');
+      expect(
+        tester.widget<TextField>(terminalName).controller!.text,
+        'Terminal one',
+      );
+      await tester.tap(
+        find.descendant(
+          of: terminal,
+          matching: find.widgetWithText(OutlinedButton, 'Edit Terminal'),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.enterText(terminalName, 'Other terminal');
+      await tester.tap(
+        find.descendant(of: terminal, matching: find.text('Save changes')),
+      );
+      await tester.pumpAndSettle();
+      expect(
+        find.text('This name is already used by another facility.'),
+        findsOneWidget,
+      );
+      expect(records[1].name, 'Terminal one');
+      await tester.enterText(terminalName, 'Renamed terminal');
+      await tester.tap(
+        find.descendant(of: terminal, matching: find.text('Save changes')),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Renamed terminal'), findsWidgets);
+      expect(find.text('Wharf one'), findsWidgets);
       expect(records[2].locationLabel, 'Renamed terminal');
+      Future<void> tapVisible(Finder finder) async {
+        await tester.ensureVisible(finder);
+        await tester.pumpAndSettle();
+        await tester.tap(finder);
+        await tester.pumpAndSettle();
+      }
+
+      await tapVisible(
+        find.descendant(of: terminal, matching: find.text('Delete Terminal')),
+      );
+      expect(find.text('Remove child facilities first'), findsOneWidget);
       await tester.tap(find.text('Close'));
       await tester.pumpAndSettle();
+      expect(records.any((r) => r.id == 2), isTrue);
+      await tapVisible(
+        find.descendant(of: wharf, matching: find.text('Delete Wharf')),
+      );
+      expect(find.text('Remove child facilities first'), findsOneWidget);
+      await tester.tap(find.text('Close'));
+      await tester.pumpAndSettle();
+      await tapVisible(
+        find.descendant(of: terminal, matching: find.text('Add Wharf')),
+      );
+      final dialog = find.byType(AlertDialog);
+      await tester.enterText(
+        find.descendant(of: dialog, matching: field('Name')),
+        'New wharf',
+      );
+      await tester.enterText(
+        find.descendant(of: dialog, matching: field('Identification')),
+        'WH-NEW',
+      );
+      await tester.tap(find.text('Add to preview'));
+      await tester.pumpAndSettle();
+      final created = records.singleWhere((r) => r.name == 'New wharf');
+      expect(created.type, 'Wharf');
+      expect(created.locationLabel, 'Renamed terminal');
+      final newWharf = find.byKey(ValueKey('facility-Wharf-${created.id}'));
+      expect(find.descendant(of: terminal, matching: newWharf), findsOneWidget);
+      await tapVisible(
+        find.descendant(of: newWharf, matching: find.text('Delete Wharf')),
+      );
+      await tester.tap(find.text('Cancel'));
+      await tester.pumpAndSettle();
+      expect(records.any((r) => r.id == created.id), isTrue);
+      await tapVisible(
+        find.descendant(of: newWharf, matching: find.text('Delete Wharf')),
+      );
+      await tester.tap(find.widgetWithText(FilledButton, 'Delete'));
+      await tester.pumpAndSettle();
+      expect(records.any((r) => r.id == created.id), isFalse);
+      expect(records.any((r) => r.name == 'Yard one'), isTrue);
+
       await tester.pumpWidget(
         MaterialApp(
           home: Scaffold(
@@ -436,5 +574,32 @@ class FakeSecurity implements AccountSecurityGateway {
   Future<void> disableTotp() async {
     events.add('disable totp');
     methods.clearTotp();
+  }
+}
+
+class PagedAdmin extends FakeAdmin {
+  @override
+  Future<u.ListUsersResponse> listUsers({
+    String query = '',
+    int? roleId,
+    int page = 1,
+  }) async {
+    if (query.isNotEmpty) {
+      return super.listUsers(query: query, roleId: roleId, page: page);
+    }
+    calls.add((query, roleId, page));
+    return u.ListUsersResponse(
+      results: List.generate(page == 1 ? 20 : 5, (index) {
+        final id = (page - 1) * 20 + index + 1;
+        return u.UserSummary(
+          user: t.User(
+            id: Int64(id),
+            username: 'staff$id',
+            email: 'staff$id@example.test',
+          ),
+        );
+      }),
+      pagination: t.PaginationResponse(currentPage: page, totalPage: 2),
+    );
   }
 }

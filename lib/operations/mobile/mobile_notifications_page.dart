@@ -40,7 +40,16 @@ class _MobileNotificationsPageState extends State<MobileNotificationsPage> {
 
   Future<void> _open(HarbourUserNotification item) async {
     if (!item.isRead) {
-      await widget.onMarkRead?.call(item.notification.id);
+      try {
+        await widget.onMarkRead?.call(item.notification.id);
+      } catch (error) {
+        if (mounted) {
+          ScaffoldMessenger.of(
+            context,
+          ).showSnackBar(SnackBar(content: Text('$error')));
+        }
+        return;
+      }
     }
     if (!mounted) return;
     await showModalBottomSheet<void>(

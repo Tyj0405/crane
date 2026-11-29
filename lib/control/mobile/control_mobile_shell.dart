@@ -266,7 +266,7 @@ class _MobileOverview extends StatelessWidget {
                         vessel.locationLabel,
                         style: const TextStyle(fontSize: 9),
                       ),
-                      trailing: ControlStatusChip(
+                      trailing: StatusChip(
                         label: vessel.status.label,
                         color: vessel.status.color,
                       ),
@@ -409,7 +409,7 @@ class _MobileVessels extends StatelessWidget {
                         ),
                       ),
                     ),
-                    ControlStatusChip(
+                    StatusChip(
                       label: vessel.status.label,
                       color: vessel.status.color,
                     ),
