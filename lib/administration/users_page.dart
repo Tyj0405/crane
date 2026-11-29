@@ -31,6 +31,7 @@ class UsersPage extends StatefulWidget {
 
 class _UsersPageState extends State<UsersPage> {
   int _tab = 0;
+
   @override
   Widget build(BuildContext context) => Column(
     children: [
@@ -39,19 +40,34 @@ class _UsersPageState extends State<UsersPage> {
         child: SegmentedButton<int>(
           segments: const [
             ButtonSegment(value: 0, label: Text('Users')),
-            ButtonSegment(value: 1, label: Text('Roles')),
-            ButtonSegment(value: 2, label: Text('Policies')),
+            ButtonSegment(value: 1, label: Text('Roles & Policies')),
           ],
           selected: {_tab},
           onSelectionChanged: (value) => setState(() => _tab = value.first),
         ),
       ),
       Expanded(
-        child: _tab == 2
-            ? ListView(
-                padding: const EdgeInsets.all(24),
-                children: [
-                  SectionCard(
+        child: _tab == 0
+            ? widget.gateway == null
+                  ? const Center(child: Text('Sign in to manage users.'))
+                  : UserList(
+                      gateway: widget.gateway!,
+                      currentUserId: widget.currentUserId,
+                      onImpersonate: widget.onImpersonate,
+                    )
+            : LayoutBuilder(
+                builder: (context, constraints) {
+                  final roles = widget.gateway == null
+                      ? const SectionCard(
+                          title: 'Roles',
+                          child: Text('Sign in to manage roles.'),
+                        )
+                      : _RolesList(
+                          gateway: widget.gateway!,
+                          onImpersonate: widget.onImpersonate,
+                          currentUserId: widget.currentUserId,
+                        );
+                  final policies = SectionCard(
                     title: 'Available policies',
                     subtitle:
                         'Roles determine whether each policy is allowed or denied.',
@@ -76,21 +92,28 @@ class _UsersPageState extends State<UsersPage> {
                             .toList(),
                       ),
                     ),
-                  ),
-                ],
-              )
-            : widget.gateway == null
-            ? const Center(child: Text('Sign in to manage users.'))
-            : _tab == 0
-            ? UserList(
-                gateway: widget.gateway!,
-                currentUserId: widget.currentUserId,
-                onImpersonate: widget.onImpersonate,
-              )
-            : _RolesList(
-                gateway: widget.gateway!,
-                onImpersonate: widget.onImpersonate,
-                currentUserId: widget.currentUserId,
+                  );
+                  return SingleChildScrollView(
+                    padding: const EdgeInsets.all(24),
+                    child: constraints.maxWidth >= 900
+                        ? Row(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Expanded(child: roles),
+                              const SizedBox(width: 20),
+                              Expanded(child: policies),
+                            ],
+                          )
+                        : Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              roles,
+                              const SizedBox(height: 20),
+                              policies,
+                            ],
+                          ),
+                  );
+                },
               ),
       ),
     ],
@@ -688,69 +711,66 @@ class _RolesListState extends State<_RolesList> {
         );
       }
 
-      return SingleChildScrollView(
-        padding: const EdgeInsets.all(24),
-        child: SectionCard(
-          title: 'Roles',
-          subtitle: '${snapshot.data!.length} role(s)',
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              if (snapshot.data!.isEmpty)
-                const Padding(
-                  padding: EdgeInsets.all(16),
-                  child: Text('No roles available.'),
-                ),
-              HorizontalTable(
-                table: DataTable(
-                  showCheckboxColumn: false,
-                  columns: const [
-                    DataColumn(label: Text('ROLE ID')),
-                    DataColumn(label: Text('NAME')),
-                    DataColumn(label: Text('REMARKS')),
-                    DataColumn(label: Text('POLICIES')),
-                    DataColumn(label: Text('ACTION')),
-                  ],
-                  rows: snapshot.data!
-                      .map(
-                        (role) => DataRow(
-                          onSelectChanged: (_) => openRole(role),
-                          cells: [
-                            DataCell(Text('${role.id}')),
-                            DataCell(
-                              Text(
-                                role.name,
-                                style: const TextStyle(
-                                  fontWeight: FontWeight.w700,
-                                ),
-                              ),
-                            ),
-                            DataCell(
-                              SizedBox(
-                                width: 240,
-                                child: Text(
-                                  role.remark,
-                                  maxLines: 2,
-                                  overflow: TextOverflow.ellipsis,
-                                ),
-                              ),
-                            ),
-                            DataCell(Text('${role.policies.length}')),
-                            DataCell(
-                              IconButton(
-                                tooltip: 'View role',
-                                icon: const Icon(Icons.visibility_outlined),
-                                onPressed: () => openRole(role),
-                              ),
-                            ),
-                          ],
-                        ),
-                      )
-                      .toList(),
-                ),
+      return SectionCard(
+        title: 'Roles',
+        subtitle: '${snapshot.data!.length} role(s)',
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            if (snapshot.data!.isEmpty)
+              const Padding(
+                padding: EdgeInsets.all(16),
+                child: Text('No roles available.'),
               ),
-            ],
-          ),
+            HorizontalTable(
+              table: DataTable(
+                showCheckboxColumn: false,
+                columns: const [
+                  DataColumn(label: Text('ROLE ID')),
+                  DataColumn(label: Text('NAME')),
+                  DataColumn(label: Text('REMARKS')),
+                  DataColumn(label: Text('POLICIES')),
+                  DataColumn(label: Text('ACTION')),
+                ],
+                rows: snapshot.data!
+                    .map(
+                      (role) => DataRow(
+                        onSelectChanged: (_) => openRole(role),
+                        cells: [
+                          DataCell(Text('${role.id}')),
+                          DataCell(
+                            Text(
+                              role.name,
+                              style: const TextStyle(
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                          ),
+                          DataCell(
+                            SizedBox(
+                              width: 240,
+                              child: Text(
+                                role.remark,
+                                maxLines: 2,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ),
+                          ),
+                          DataCell(Text('${role.policies.length}')),
+                          DataCell(
+                            IconButton(
+                              tooltip: 'View role',
+                              icon: const Icon(Icons.visibility_outlined),
+                              onPressed: () => openRole(role),
+                            ),
+                          ),
+                        ],
+                      ),
+                    )
+                    .toList(),
+              ),
+            ),
+          ],
         ),
       );
     },
