@@ -21,8 +21,8 @@ class MobileIncidentsPage extends StatefulWidget {
   final Future<void> Function()? onChanged;
   final int staffId;
   final List<Incident> incidents;
-  final ValueChanged<Incident> onCreate;
-  final void Function(Incident, IncidentLog) onAddLog;
+  final Future<void> Function(Incident) onCreate;
+  final Future<void> Function(Incident, IncidentLog) onAddLog;
 
   @override
   State<MobileIncidentsPage> createState() => _MobileIncidentsPageState();
@@ -42,12 +42,14 @@ class _MobileIncidentsPageState extends State<MobileIncidentsPage> {
     );
     final incident = await showModalBottomSheet<Incident>(
       context: context,
+      isDismissible: false,
+      enableDrag: false,
       isScrollControlled: true,
       showDragHandle: true,
-      builder: (_) => _ReportIncidentSheet(nextId: maxId + 1),
+      builder: (_) =>
+          _ReportIncidentSheet(nextId: maxId + 1, onSubmit: widget.onCreate),
     );
     if (incident == null) return;
-    widget.onCreate(incident);
     if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
       const SnackBar(content: Text('Incident submission sent to Harbour.')),
@@ -58,14 +60,18 @@ class _MobileIncidentsPageState extends State<MobileIncidentsPage> {
     final maxId = widget.incidents
         .expand((item) => item.logs)
         .fold<int>(0, (max, log) => log.id > max ? log.id : max);
-    final log = await showModalBottomSheet<IncidentLog>(
+    await showModalBottomSheet<IncidentLog>(
       context: context,
+      isDismissible: false,
+      enableDrag: false,
       isScrollControlled: true,
       showDragHandle: true,
-      builder: (_) =>
-          _IncidentStatusSheet(incident: incident, nextId: maxId + 1),
+      builder: (_) => _IncidentStatusSheet(
+        incident: incident,
+        nextId: maxId + 1,
+        onSubmit: (log) => widget.onAddLog(incident, log),
+      ),
     );
-    if (log != null) widget.onAddLog(incident, log);
   }
 
   Future<void> _details(Incident incident) async {
@@ -200,14 +206,19 @@ class _MobileIncidentsPageState extends State<MobileIncidentsPage> {
 }
 
 class _ReportIncidentSheet extends StatefulWidget {
-  const _ReportIncidentSheet({required this.nextId});
+  const _ReportIncidentSheet({required this.onSubmit, required this.nextId});
   final int nextId;
+
+  final Future<void> Function(Incident) onSubmit;
 
   @override
   State<_ReportIncidentSheet> createState() => _ReportIncidentSheetState();
 }
 
 class _ReportIncidentSheetState extends State<_ReportIncidentSheet> {
+  bool _saving = false;
+  String? _submitError;
+
   final _form = GlobalKey<FormState>();
   final _description = TextEditingController();
   final _portId = TextEditingController(text: '1');
@@ -235,15 +246,15 @@ class _ReportIncidentSheetState extends State<_ReportIncidentSheet> {
     super.dispose();
   }
 
-  void _submit() {
+  Future<void> _submit() async {
+    if (_saving) return;
     if (!_form.currentState!.validate()) return;
     final now = DateTime.now();
     final portId = int.parse(_portId.text);
     final specificId = _locationType == 'Port only'
         ? null
         : int.parse(_specificLocationId.text);
-    Navigator.pop(
-      context,
+    await _persist(
       Incident(
         id: widget.nextId,
         description: _description.text.trim(),
@@ -273,93 +284,140 @@ class _ReportIncidentSheetState extends State<_ReportIncidentSheet> {
     );
   }
 
+  Future<void> _persist(Incident value) async {
+    FocusScope.of(context).unfocus();
+    setState(() {
+      _saving = true;
+      _submitError = null;
+    });
+    try {
+      await widget.onSubmit(value);
+      if (mounted) Navigator.pop(context, value);
+    } catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _saving = false;
+        _submitError = HarbourApiException.from(error).message;
+      });
+    }
+  }
+
   @override
-  Widget build(BuildContext context) => Padding(
-    padding: EdgeInsets.fromLTRB(
-      18,
-      0,
-      18,
-      MediaQuery.viewInsetsOf(context).bottom + 20,
-    ),
-    child: SingleChildScrollView(
-      child: Form(
-        key: _form,
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            const Text(
-              'Submit incident report',
-              style: TextStyle(fontSize: 19, fontWeight: FontWeight.w800),
-            ),
-            const SizedBox(height: 5),
-            const Text(
-              'Report an operational issue from the field.',
-              style: TextStyle(color: Color(0xFF6F7F8B), fontSize: 11),
-            ),
-            const SizedBox(height: 14),
-            TextFormField(
-              controller: _portId,
-              keyboardType: TextInputType.number,
-              decoration: const InputDecoration(labelText: 'Port ID'),
-              validator: _positiveId,
-            ),
-            const SizedBox(height: 12),
-            DropdownButtonFormField<String>(
-              initialValue: _locationType,
-              decoration: const InputDecoration(
-                labelText: 'Specific location (optional)',
-              ),
-              items: const [
-                DropdownMenuItem(value: 'Port only', child: Text('Port only')),
-                DropdownMenuItem(value: 'Berth', child: Text('Berth')),
-                DropdownMenuItem(value: 'Wharf', child: Text('Wharf')),
-                DropdownMenuItem(value: 'Terminal', child: Text('Terminal')),
+  Widget build(BuildContext context) => PopScope(
+    canPop: !_saving,
+    child: AbsorbPointer(
+      absorbing: _saving,
+      child: Padding(
+        padding: EdgeInsets.fromLTRB(
+          18,
+          0,
+          18,
+          MediaQuery.viewInsetsOf(context).bottom + 20,
+        ),
+        child: SingleChildScrollView(
+          child: Form(
+            key: _form,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                if (_saving) const LinearProgressIndicator(),
+                if (_submitError != null)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 12),
+                    child: Text(
+                      _submitError!,
+                      style: TextStyle(
+                        color: Theme.of(context).colorScheme.error,
+                      ),
+                    ),
+                  ),
+
+                const Text(
+                  'Submit incident report',
+                  style: TextStyle(fontSize: 19, fontWeight: FontWeight.w800),
+                ),
+                const SizedBox(height: 5),
+                const Text(
+                  'Report an operational issue from the field.',
+                  style: TextStyle(color: Color(0xFF6F7F8B), fontSize: 11),
+                ),
+                const SizedBox(height: 14),
+                TextFormField(
+                  controller: _portId,
+                  keyboardType: TextInputType.number,
+                  decoration: const InputDecoration(labelText: 'Port ID'),
+                  validator: _positiveId,
+                ),
+                const SizedBox(height: 12),
+                DropdownButtonFormField<String>(
+                  initialValue: _locationType,
+                  decoration: const InputDecoration(
+                    labelText: 'Specific location (optional)',
+                  ),
+                  items: const [
+                    DropdownMenuItem(
+                      value: 'Port only',
+                      child: Text('Port only'),
+                    ),
+                    DropdownMenuItem(value: 'Berth', child: Text('Berth')),
+                    DropdownMenuItem(value: 'Wharf', child: Text('Wharf')),
+                    DropdownMenuItem(
+                      value: 'Terminal',
+                      child: Text('Terminal'),
+                    ),
+                  ],
+                  onChanged: (value) => setState(() => _locationType = value!),
+                ),
+                if (_locationType != 'Port only') ...[
+                  const SizedBox(height: 12),
+                  TextFormField(
+                    controller: _specificLocationId,
+                    keyboardType: TextInputType.number,
+                    decoration: InputDecoration(labelText: '$_locationType ID'),
+                    validator: _positiveId,
+                  ),
+                ],
+                const SizedBox(height: 12),
+                TextFormField(
+                  controller: _description,
+                  maxLines: 5,
+                  decoration: const InputDecoration(
+                    labelText: 'Incident description',
+                    alignLabelWithHint: true,
+                  ),
+                  validator: (value) => value == null || value.trim().isEmpty
+                      ? 'Incident description is required.'
+                      : null,
+                ),
+                const SizedBox(height: 12),
+                _IncidentEvidenceEditor(
+                  images: _evidence,
+                  onTakePhoto: () => _addEvidence(ImageSource.camera),
+                  onChoosePhoto: () => _addEvidence(ImageSource.gallery),
+                  onRemove: (index) =>
+                      setState(() => _evidence.removeAt(index)),
+                ),
+                const SizedBox(height: 10),
+                const MobileMockNotice(
+                  message:
+                      'A submitted incident starts in Open status. Photos are optional supporting evidence.',
+                ),
+                const SizedBox(height: 15),
+                TextButton(
+                  onPressed: _saving ? null : () => Navigator.pop(context),
+                  child: const Text('Cancel'),
+                ),
+                SizedBox(
+                  width: double.infinity,
+                  child: FilledButton.icon(
+                    onPressed: _saving ? null : _submit,
+                    icon: const Icon(Icons.send_rounded),
+                    label: const Text('Submit incident report'),
+                  ),
+                ),
               ],
-              onChanged: (value) => setState(() => _locationType = value!),
             ),
-            if (_locationType != 'Port only') ...[
-              const SizedBox(height: 12),
-              TextFormField(
-                controller: _specificLocationId,
-                keyboardType: TextInputType.number,
-                decoration: InputDecoration(labelText: '$_locationType ID'),
-                validator: _positiveId,
-              ),
-            ],
-            const SizedBox(height: 12),
-            TextFormField(
-              controller: _description,
-              maxLines: 5,
-              decoration: const InputDecoration(
-                labelText: 'Incident description',
-                alignLabelWithHint: true,
-              ),
-              validator: (value) => value == null || value.trim().isEmpty
-                  ? 'Incident description is required.'
-                  : null,
-            ),
-            const SizedBox(height: 12),
-            _IncidentEvidenceEditor(
-              images: _evidence,
-              onTakePhoto: () => _addEvidence(ImageSource.camera),
-              onChoosePhoto: () => _addEvidence(ImageSource.gallery),
-              onRemove: (index) => setState(() => _evidence.removeAt(index)),
-            ),
-            const SizedBox(height: 10),
-            const MobileMockNotice(
-              message:
-                  'A submitted incident starts in Open status. Photos are optional supporting evidence.',
-            ),
-            const SizedBox(height: 15),
-            SizedBox(
-              width: double.infinity,
-              child: FilledButton.icon(
-                onPressed: _submit,
-                icon: const Icon(Icons.send_rounded),
-                label: const Text('Submit incident report'),
-              ),
-            ),
-          ],
+          ),
         ),
       ),
     ),
@@ -504,15 +562,24 @@ class _IncidentDetailsSheet extends StatelessWidget {
 }
 
 class _IncidentStatusSheet extends StatefulWidget {
-  const _IncidentStatusSheet({required this.incident, required this.nextId});
+  const _IncidentStatusSheet({
+    required this.onSubmit,
+    required this.incident,
+    required this.nextId,
+  });
   final Incident incident;
   final int nextId;
+
+  final Future<void> Function(IncidentLog) onSubmit;
 
   @override
   State<_IncidentStatusSheet> createState() => _IncidentStatusSheetState();
 }
 
 class _IncidentStatusSheetState extends State<_IncidentStatusSheet> {
+  bool _saving = false;
+  String? _submitError;
+
   final _form = GlobalKey<FormState>();
   final _description = TextEditingController();
   final _remarks = TextEditingController();
@@ -538,10 +605,10 @@ class _IncidentStatusSheetState extends State<_IncidentStatusSheet> {
     super.dispose();
   }
 
-  void _submit() {
+  Future<void> _submit() async {
+    if (_saving) return;
     if (!_form.currentState!.validate()) return;
-    Navigator.pop(
-      context,
+    await _persist(
       IncidentLog(
         id: widget.nextId,
         status: _status,
@@ -553,78 +620,122 @@ class _IncidentStatusSheetState extends State<_IncidentStatusSheet> {
     );
   }
 
+  Future<void> _persist(IncidentLog value) async {
+    FocusScope.of(context).unfocus();
+    setState(() {
+      _saving = true;
+      _submitError = null;
+    });
+    try {
+      await widget.onSubmit(value);
+      if (mounted) Navigator.pop(context, value);
+    } catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _saving = false;
+        _submitError = HarbourApiException.from(error).message;
+      });
+    }
+  }
+
   @override
-  Widget build(BuildContext context) => Padding(
-    padding: EdgeInsets.fromLTRB(
-      18,
-      0,
-      18,
-      MediaQuery.viewInsetsOf(context).bottom + 20,
-    ),
-    child: SingleChildScrollView(
-      child: Form(
-        key: _form,
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            const Text(
-              'Update incident status',
-              style: TextStyle(fontSize: 19, fontWeight: FontWeight.w800),
-            ),
-            const SizedBox(height: 5),
-            Text(
-              'INC-${widget.incident.id} · Current: ${widget.incident.currentStatus.label}',
-              style: const TextStyle(color: Color(0xFF6F7F8B), fontSize: 11),
-            ),
-            const SizedBox(height: 14),
-            DropdownButtonFormField<IncidentStatus>(
-              initialValue: _status,
-              decoration: const InputDecoration(labelText: 'New status'),
-              items: IncidentStatus.values
-                  .map(
-                    (status) => DropdownMenuItem(
-                      value: status,
-                      child: Text(status.label),
+  Widget build(BuildContext context) => PopScope(
+    canPop: !_saving,
+    child: AbsorbPointer(
+      absorbing: _saving,
+      child: Padding(
+        padding: EdgeInsets.fromLTRB(
+          18,
+          0,
+          18,
+          MediaQuery.viewInsetsOf(context).bottom + 20,
+        ),
+        child: SingleChildScrollView(
+          child: Form(
+            key: _form,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                if (_saving) const LinearProgressIndicator(),
+                if (_submitError != null)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 12),
+                    child: Text(
+                      _submitError!,
+                      style: TextStyle(
+                        color: Theme.of(context).colorScheme.error,
+                      ),
                     ),
-                  )
-                  .toList(),
-              onChanged: (value) => setState(() => _status = value!),
+                  ),
+
+                const Text(
+                  'Update incident status',
+                  style: TextStyle(fontSize: 19, fontWeight: FontWeight.w800),
+                ),
+                const SizedBox(height: 5),
+                Text(
+                  'INC-${widget.incident.id} · Current: ${widget.incident.currentStatus.label}',
+                  style: const TextStyle(
+                    color: Color(0xFF6F7F8B),
+                    fontSize: 11,
+                  ),
+                ),
+                const SizedBox(height: 14),
+                DropdownButtonFormField<IncidentStatus>(
+                  initialValue: _status,
+                  decoration: const InputDecoration(labelText: 'New status'),
+                  items: IncidentStatus.values
+                      .map(
+                        (status) => DropdownMenuItem(
+                          value: status,
+                          child: Text(status.label),
+                        ),
+                      )
+                      .toList(),
+                  onChanged: (value) => setState(() => _status = value!),
+                ),
+                const SizedBox(height: 12),
+                TextFormField(
+                  controller: _description,
+                  decoration: const InputDecoration(
+                    labelText: 'Update description',
+                  ),
+                  validator: (value) => value == null || value.trim().isEmpty
+                      ? 'Update description is required.'
+                      : null,
+                ),
+                const SizedBox(height: 12),
+                TextFormField(
+                  controller: _remarks,
+                  maxLines: 3,
+                  decoration: const InputDecoration(
+                    labelText: 'Remarks (optional)',
+                  ),
+                ),
+                const SizedBox(height: 12),
+                _IncidentEvidenceEditor(
+                  images: _evidence,
+                  onTakePhoto: () => _addEvidence(ImageSource.camera),
+                  onChoosePhoto: () => _addEvidence(ImageSource.gallery),
+                  onRemove: (index) =>
+                      setState(() => _evidence.removeAt(index)),
+                ),
+                const SizedBox(height: 15),
+                TextButton(
+                  onPressed: _saving ? null : () => Navigator.pop(context),
+                  child: const Text('Cancel'),
+                ),
+                SizedBox(
+                  width: double.infinity,
+                  child: FilledButton.icon(
+                    onPressed: _saving ? null : _submit,
+                    icon: const Icon(Icons.check_circle_outline_rounded),
+                    label: const Text('Submit status update'),
+                  ),
+                ),
+              ],
             ),
-            const SizedBox(height: 12),
-            TextFormField(
-              controller: _description,
-              decoration: const InputDecoration(
-                labelText: 'Update description',
-              ),
-              validator: (value) => value == null || value.trim().isEmpty
-                  ? 'Update description is required.'
-                  : null,
-            ),
-            const SizedBox(height: 12),
-            TextFormField(
-              controller: _remarks,
-              maxLines: 3,
-              decoration: const InputDecoration(
-                labelText: 'Remarks (optional)',
-              ),
-            ),
-            const SizedBox(height: 12),
-            _IncidentEvidenceEditor(
-              images: _evidence,
-              onTakePhoto: () => _addEvidence(ImageSource.camera),
-              onChoosePhoto: () => _addEvidence(ImageSource.gallery),
-              onRemove: (index) => setState(() => _evidence.removeAt(index)),
-            ),
-            const SizedBox(height: 15),
-            SizedBox(
-              width: double.infinity,
-              child: FilledButton.icon(
-                onPressed: _submit,
-                icon: const Icon(Icons.check_circle_outline_rounded),
-                label: const Text('Submit status update'),
-              ),
-            ),
-          ],
+          ),
         ),
       ),
     ),

@@ -1,6 +1,7 @@
 import 'dashboard_layout_store.dart';
 import 'administration/users_page.dart';
 import 'control/desktop/port_management_page.dart';
+
 import 'dart:async';
 import 'dart:typed_data';
 
@@ -417,19 +418,19 @@ class _UnifiedHarbourShellState extends State<UnifiedHarbourShell> {
     }
   }
 
-  void _addIncident(Incident value) {
+  Future<void> _addIncident(Incident value) async {
     final api = _api;
     if (api == null) {
       setState(() => _incidents = [value, ..._incidents]);
       return;
     }
-    unawaited(_createIncident(api, value));
+    await _createIncident(api, value);
   }
 
-  void _addIncidentLog(Incident incident, IncidentLog log) {
+  Future<void> _addIncidentLog(Incident incident, IncidentLog log) async {
     final api = _api;
     if (api != null) {
-      unawaited(_appendIncidentLog(api, incident, log));
+      await _appendIncidentLog(api, incident, log);
       return;
     }
     final index = _incidents.indexWhere((item) => item.id == incident.id);
@@ -440,10 +441,10 @@ class _UnifiedHarbourShellState extends State<UnifiedHarbourShell> {
     });
   }
 
-  void _editIncident(IncidentEdit value) {
+  Future<void> _editIncident(IncidentEdit value) async {
     final api = _api;
     if (api != null) {
-      unawaited(_updateIncident(api, value));
+      await _updateIncident(api, value);
       return;
     }
 
@@ -588,9 +589,7 @@ class _UnifiedHarbourShellState extends State<UnifiedHarbourShell> {
       await _loadIncidents();
       if (mounted) _showMessage('Incident INC-$id was created.');
     } catch (error) {
-      if (mounted) {
-        _showMessage(HarbourApiException.from(error).message, error: true);
-      }
+      throw HarbourApiException.from(error);
     }
   }
 
@@ -600,9 +599,7 @@ class _UnifiedHarbourShellState extends State<UnifiedHarbourShell> {
       await _loadIncidents();
       if (mounted) _showMessage('INC-${value.incidentId} was updated.');
     } catch (error) {
-      if (mounted) {
-        _showMessage(HarbourApiException.from(error).message, error: true);
-      }
+      throw HarbourApiException.from(error);
     }
   }
 
@@ -616,9 +613,7 @@ class _UnifiedHarbourShellState extends State<UnifiedHarbourShell> {
       await _loadIncidents();
       if (mounted) _showMessage('INC-${incident.id} status was updated.');
     } catch (error) {
-      if (mounted) {
-        _showMessage(HarbourApiException.from(error).message, error: true);
-      }
+      throw HarbourApiException.from(error);
     }
   }
 
@@ -631,19 +626,19 @@ class _UnifiedHarbourShellState extends State<UnifiedHarbourShell> {
     );
   }
 
-  void _addTask(PortTask value) {
+  Future<void> _addTask(PortTask value) async {
     final api = _api;
     if (api == null) {
       setState(() => _tasks = [value, ..._tasks]);
       return;
     }
-    unawaited(_createTask(api, value));
+    await _createTask(api, value);
   }
 
-  void _addTaskLog(PortTask task, TaskLog log) {
+  Future<void> _addTaskLog(PortTask task, TaskLog log) async {
     final api = _api;
     if (api != null) {
-      unawaited(_appendTaskLog(api, task, log));
+      await _appendTaskLog(api, task, log);
       return;
     }
     final index = _tasks.indexWhere((item) => item.id == task.id);
@@ -653,12 +648,14 @@ class _UnifiedHarbourShellState extends State<UnifiedHarbourShell> {
     });
   }
 
-  void _assignTasks(Set<int> taskIds, int assignedUserId, String assigneeName) {
+  Future<void> _assignTasks(
+    Set<int> taskIds,
+    int assignedUserId,
+    String assigneeName,
+  ) async {
     final api = _api;
     if (api != null) {
-      unawaited(
-        _assignTasksOnServer(api, taskIds, assignedUserId, assigneeName),
-      );
+      await _assignTasksOnServer(api, taskIds, assignedUserId, assigneeName);
       return;
     }
     setState(() {
@@ -734,9 +731,7 @@ class _UnifiedHarbourShellState extends State<UnifiedHarbourShell> {
       await _loadTasks();
       if (mounted) _showMessage('Task TSK-$id was created.');
     } catch (error) {
-      if (mounted) {
-        _showMessage(HarbourApiException.from(error).message, error: true);
-      }
+      throw HarbourApiException.from(error);
     }
   }
 
@@ -750,9 +745,7 @@ class _UnifiedHarbourShellState extends State<UnifiedHarbourShell> {
       await _loadTasks();
       if (mounted) _showMessage('TSK-${task.id} progress was updated.');
     } catch (error) {
-      if (mounted) {
-        _showMessage(HarbourApiException.from(error).message, error: true);
-      }
+      throw HarbourApiException.from(error);
     }
   }
 
@@ -785,9 +778,7 @@ class _UnifiedHarbourShellState extends State<UnifiedHarbourShell> {
         );
       }
     } catch (error) {
-      if (mounted) {
-        _showMessage(HarbourApiException.from(error).message, error: true);
-      }
+      throw HarbourApiException.from(error);
     }
   }
 

@@ -1,3 +1,5 @@
+import '../../api/harbour_api.dart';
+
 import 'package:flutter/material.dart';
 
 import '../models.dart';
@@ -13,7 +15,7 @@ class MobileTasksPage extends StatefulWidget {
 
   final int staffId;
   final List<PortTask> tasks;
-  final void Function(PortTask, TaskLog) onAddLog;
+  final Future<void> Function(PortTask, TaskLog) onAddLog;
 
   @override
   State<MobileTasksPage> createState() => _MobileTasksPageState();
@@ -39,12 +41,17 @@ class _MobileTasksPageState extends State<MobileTasksPage> {
         .fold<int>(0, (max, log) => log.id > max ? log.id : max);
     final log = await showModalBottomSheet<TaskLog>(
       context: context,
+      isDismissible: false,
+      enableDrag: false,
       isScrollControlled: true,
       showDragHandle: true,
-      builder: (_) => _TaskProgressSheet(task: task, nextId: maxId + 1),
+      builder: (_) => _TaskProgressSheet(
+        task: task,
+        nextId: maxId + 1,
+        onSubmit: (log) => widget.onAddLog(task, log),
+      ),
     );
     if (log == null) return;
-    widget.onAddLog(task, log);
     if (!mounted) return;
     ScaffoldMessenger.of(
       context,
@@ -344,15 +351,24 @@ class _TaskDetailsSheet extends StatelessWidget {
 }
 
 class _TaskProgressSheet extends StatefulWidget {
-  const _TaskProgressSheet({required this.task, required this.nextId});
+  const _TaskProgressSheet({
+    required this.onSubmit,
+    required this.task,
+    required this.nextId,
+  });
   final PortTask task;
   final int nextId;
+
+  final Future<void> Function(TaskLog) onSubmit;
 
   @override
   State<_TaskProgressSheet> createState() => _TaskProgressSheetState();
 }
 
 class _TaskProgressSheetState extends State<_TaskProgressSheet> {
+  bool _saving = false;
+  String? _submitError;
+
   final _form = GlobalKey<FormState>();
   final _description = TextEditingController();
   final _remarks = TextEditingController();
@@ -365,10 +381,10 @@ class _TaskProgressSheetState extends State<_TaskProgressSheet> {
     super.dispose();
   }
 
-  void _submit() {
+  Future<void> _submit() async {
+    if (_saving) return;
     if (!_form.currentState!.validate()) return;
-    Navigator.pop(
-      context,
+    await _persist(
       TaskLog(
         id: widget.nextId,
         status: _status,
@@ -379,76 +395,121 @@ class _TaskProgressSheetState extends State<_TaskProgressSheet> {
     );
   }
 
+  Future<void> _persist(TaskLog value) async {
+    FocusScope.of(context).unfocus();
+    setState(() {
+      _saving = true;
+      _submitError = null;
+    });
+    try {
+      await widget.onSubmit(value);
+      if (mounted) Navigator.pop(context, value);
+    } catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _saving = false;
+        _submitError = HarbourApiException.from(error).message;
+      });
+    }
+  }
+
   @override
-  Widget build(BuildContext context) => Padding(
-    padding: EdgeInsets.fromLTRB(
-      18,
-      0,
-      18,
-      MediaQuery.viewInsetsOf(context).bottom + 20,
-    ),
-    child: SingleChildScrollView(
-      child: Form(
-        key: _form,
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            const Text(
-              'Update task progress',
-              style: TextStyle(fontSize: 19, fontWeight: FontWeight.w800),
-            ),
-            const SizedBox(height: 5),
-            Text(
-              'TSK-${widget.task.id} · ${widget.task.name}',
-              style: const TextStyle(color: Color(0xFF6F7F8B), fontSize: 11),
-            ),
-            const SizedBox(height: 16),
-            const MobileMockNotice(
-              message:
-                  'The current schema stores task status through task_logs. It has no progress percentage field.',
-            ),
-            const SizedBox(height: 14),
-            DropdownButtonFormField<TaskStatus>(
-              initialValue: _status,
-              decoration: const InputDecoration(labelText: 'New task status'),
-              items: TaskStatus.values
-                  .map(
-                    (status) => DropdownMenuItem(
-                      value: status,
-                      child: Text(status.label),
+  Widget build(BuildContext context) => PopScope(
+    canPop: !_saving,
+    child: AbsorbPointer(
+      absorbing: _saving,
+      child: Padding(
+        padding: EdgeInsets.fromLTRB(
+          18,
+          0,
+          18,
+          MediaQuery.viewInsetsOf(context).bottom + 20,
+        ),
+        child: SingleChildScrollView(
+          child: Form(
+            key: _form,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                if (_saving) const LinearProgressIndicator(),
+                if (_submitError != null)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 12),
+                    child: Text(
+                      _submitError!,
+                      style: TextStyle(
+                        color: Theme.of(context).colorScheme.error,
+                      ),
                     ),
-                  )
-                  .toList(),
-              onChanged: (value) => setState(() => _status = value!),
+                  ),
+
+                const Text(
+                  'Update task progress',
+                  style: TextStyle(fontSize: 19, fontWeight: FontWeight.w800),
+                ),
+                const SizedBox(height: 5),
+                Text(
+                  'TSK-${widget.task.id} · ${widget.task.name}',
+                  style: const TextStyle(
+                    color: Color(0xFF6F7F8B),
+                    fontSize: 11,
+                  ),
+                ),
+                const SizedBox(height: 16),
+                const MobileMockNotice(
+                  message:
+                      'The current schema stores task status through task_logs. It has no progress percentage field.',
+                ),
+                const SizedBox(height: 14),
+                DropdownButtonFormField<TaskStatus>(
+                  initialValue: _status,
+                  decoration: const InputDecoration(
+                    labelText: 'New task status',
+                  ),
+                  items: TaskStatus.values
+                      .map(
+                        (status) => DropdownMenuItem(
+                          value: status,
+                          child: Text(status.label),
+                        ),
+                      )
+                      .toList(),
+                  onChanged: (value) => setState(() => _status = value!),
+                ),
+                const SizedBox(height: 12),
+                TextFormField(
+                  controller: _description,
+                  decoration: const InputDecoration(
+                    labelText: 'Progress description',
+                  ),
+                  validator: (value) => value == null || value.trim().isEmpty
+                      ? 'Progress description is required.'
+                      : null,
+                ),
+                const SizedBox(height: 12),
+                TextFormField(
+                  controller: _remarks,
+                  maxLines: 3,
+                  decoration: const InputDecoration(
+                    labelText: 'Remarks (optional)',
+                  ),
+                ),
+                const SizedBox(height: 15),
+                TextButton(
+                  onPressed: _saving ? null : () => Navigator.pop(context),
+                  child: const Text('Cancel'),
+                ),
+                SizedBox(
+                  width: double.infinity,
+                  child: FilledButton.icon(
+                    onPressed: _saving ? null : _submit,
+                    icon: const Icon(Icons.check_circle_outline_rounded),
+                    label: const Text('Submit progress update'),
+                  ),
+                ),
+              ],
             ),
-            const SizedBox(height: 12),
-            TextFormField(
-              controller: _description,
-              decoration: const InputDecoration(
-                labelText: 'Progress description',
-              ),
-              validator: (value) => value == null || value.trim().isEmpty
-                  ? 'Progress description is required.'
-                  : null,
-            ),
-            const SizedBox(height: 12),
-            TextFormField(
-              controller: _remarks,
-              maxLines: 3,
-              decoration: const InputDecoration(
-                labelText: 'Remarks (optional)',
-              ),
-            ),
-            const SizedBox(height: 15),
-            SizedBox(
-              width: double.infinity,
-              child: FilledButton.icon(
-                onPressed: _submit,
-                icon: const Icon(Icons.check_circle_outline_rounded),
-                label: const Text('Submit progress update'),
-              ),
-            ),
-          ],
+          ),
         ),
       ),
     ),
