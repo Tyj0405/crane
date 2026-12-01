@@ -97,6 +97,7 @@ class CargoPage extends StatefulWidget {
 class _CargoPageState extends State<CargoPage> {
   late CargoView _view;
   String _query = '';
+  bool _refreshing = false;
   String _movementFilter = 'All movements';
 
   @override
@@ -106,6 +107,31 @@ class _CargoPageState extends State<CargoPage> {
         ? widget.initialView
         : widget.availableViews.first;
   }
+
+  Future<void> _refresh() async {
+    if (_refreshing || widget.loading || widget.onRefresh == null) return;
+    setState(() => _refreshing = true);
+    try {
+      await widget.onRefresh!();
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(HarbourApiException.from(error).message)),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _refreshing = false);
+    }
+  }
+
+  String get _refreshTooltip => switch (_view) {
+    CargoView.overview => 'Refresh cargo overview',
+    CargoView.catalogue => 'Refresh cargo records',
+    CargoView.containers => 'Refresh containers',
+    CargoView.shippingLabels => 'Refresh shipping labels',
+    CargoView.movements =>
+      _isCargoDashboard ? 'Refresh cargo tracking' : 'Refresh movement records',
+  };
 
   void _selectView(CargoView view) {
     final onViewSelected = widget.onViewSelected;
@@ -121,14 +147,18 @@ class _CargoPageState extends State<CargoPage> {
     padding: const EdgeInsets.all(24),
     child: Column(
       children: [
-        if (widget.loading) const LinearProgressIndicator(minHeight: 3),
+        if (widget.loading || _refreshing)
+          const LinearProgressIndicator(minHeight: 3),
         if (widget.errorMessage case final String message) ...[
           MaterialBanner(
             content: Text(message),
             leading: const Icon(Icons.cloud_off_outlined),
             actions: [
               TextButton(
-                onPressed: widget.loading ? null : widget.onRefresh,
+                onPressed:
+                    widget.loading || _refreshing || widget.onRefresh == null
+                    ? null
+                    : _refresh,
                 child: const Text('Retry'),
               ),
             ],
@@ -358,6 +388,16 @@ class _CargoPageState extends State<CargoPage> {
                       icon: Icon(_primaryActionIcon),
                       label: Text(_primaryActionLabel!),
                     ),
+                  IconButton.filledTonal(
+                    tooltip: _refreshTooltip,
+                    onPressed:
+                        widget.loading ||
+                            _refreshing ||
+                            widget.onRefresh == null
+                        ? null
+                        : _refresh,
+                    icon: const Icon(Icons.refresh_rounded),
+                  ),
                 ],
               ),
               const SizedBox(height: 14),

@@ -12,8 +12,11 @@ String newAuthenticatorSecret() {
   return List.generate(32, (_) => alphabet[random.nextInt(32)]).join();
 }
 
+enum SecurityMethod { email, authenticator }
+
 class SecurityMethodsDialog extends StatefulWidget {
-  const SecurityMethodsDialog({super.key, required this.gateway});
+  const SecurityMethodsDialog({super.key, required this.gateway, this.method});
+  final SecurityMethod? method;
   final AccountSecurityGateway gateway;
   @override
   State<SecurityMethodsDialog> createState() => _SecurityMethodsDialogState();
@@ -164,7 +167,11 @@ class _SecurityMethodsDialogState extends State<SecurityMethodsDialog> {
   Widget build(BuildContext context) => PopScope(
     canPop: !_busy,
     child: AlertDialog(
-      title: const Text('Two-factor authentication'),
+      title: Text(switch (widget.method) {
+        SecurityMethod.email => 'Manage email verification',
+        SecurityMethod.authenticator => 'Manage authenticator app',
+        null => 'Two-factor authentication',
+      }),
       content: SizedBox(
         width: 520,
         child: SingleChildScrollView(
@@ -189,18 +196,13 @@ class _SecurityMethodsDialogState extends State<SecurityMethodsDialog> {
                   child: const Text('Verify identity'),
                 ),
               ] else ...[
-                _method('Email', _methods!.hasEmail()),
-                _method('Authenticator app', _methods!.hasTotp()),
-                if (_methods!.hasTotp())
-                  Text('Authenticator: ${_methods!.totp.name}'),
-                ListTile(
-                  title: const Text('SMS'),
-                  subtitle: Text(
-                    _methods!.hasSms()
-                        ? 'Enabled · management is not available on this server.'
-                        : 'Not enabled · management is not available on this server.',
-                  ),
-                ),
+                if (widget.method != SecurityMethod.authenticator)
+                  _method('Email', _methods!.hasEmail()),
+                if (widget.method != SecurityMethod.email) ...[
+                  _method('Authenticator app', _methods!.hasTotp()),
+                  if (_methods!.hasTotp())
+                    Text('Authenticator: ${_methods!.totp.name}'),
+                ],
               ],
               if (_busy) const LinearProgressIndicator(),
               if (_error != null)
