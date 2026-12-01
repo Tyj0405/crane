@@ -10,10 +10,12 @@ class PortManagementPage extends StatefulWidget {
     required this.records,
     required this.onChanged,
     this.storage = false,
+    this.onRefresh,
   });
   final List<InfrastructureRecord> records;
   final ValueChanged<List<InfrastructureRecord>> onChanged;
   final bool storage;
+  final Future<void> Function()? onRefresh;
   @override
   State<PortManagementPage> createState() => _PortManagementPageState();
 }
@@ -22,6 +24,23 @@ class _PortManagementPageState extends State<PortManagementPage> {
   late List<InfrastructureRecord> _records = widget.records;
   int? _selectedPortId;
   String _query = '';
+  bool _refreshing = false;
+
+  Future<void> _refresh() async {
+    if (_refreshing || widget.onRefresh == null) return;
+    setState(() => _refreshing = true);
+    try {
+      await widget.onRefresh!();
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Could not refresh records: $error')),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _refreshing = false);
+    }
+  }
 
   @override
   void didUpdateWidget(covariant PortManagementPage oldWidget) {
@@ -400,9 +419,21 @@ class _PortManagementPageState extends State<PortManagementPage> {
                         widget.storage ? 'Create storage' : 'Create port',
                       ),
                     ),
+                    IconButton.filledTonal(
+                      tooltip: widget.onRefresh == null
+                          ? 'Refresh unavailable: server connection has not been added'
+                          : widget.storage
+                          ? 'Refresh storage'
+                          : 'Refresh ports',
+                      onPressed: widget.onRefresh == null || _refreshing
+                          ? null
+                          : _refresh,
+                      icon: const Icon(Icons.refresh_rounded),
+                    ),
                   ],
                 ),
                 const SizedBox(height: 16),
+                if (_refreshing) const LinearProgressIndicator(minHeight: 3),
                 if (records.isEmpty)
                   const Padding(
                     padding: EdgeInsets.all(16),

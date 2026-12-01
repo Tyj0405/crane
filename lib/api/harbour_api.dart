@@ -841,21 +841,31 @@ final class ConnectIncidentGateway implements IncidentGateway {
   @override
   Future<List<Incident>> listIncidents() async {
     try {
-      final response = await _client.listIncidents(
-        incidentv1.ListIncidentsRequest(
-          pagination: typesv1.PaginationRequest(page: 1, pageSize: 100),
-        ),
-      );
-
-      // The list RPC intentionally returns summaries. Fetching the details here
-      // keeps the existing desktop and mobile timelines accurate while only the
-      // Incident module is being migrated away from mock data.
-      return await Future.wait(
-        response.results.map((summary) async {
-          final details = await getIncident(summary.info.id.toInt());
-          return details.copyWith(serverEvidenceCount: summary.evidenceCount);
-        }),
-      );
+      final incidents = <Incident>[];
+      var page = 1;
+      var totalPage = 1;
+      do {
+        final response = await _client.listIncidents(
+          incidentv1.ListIncidentsRequest(
+            pagination: typesv1.PaginationRequest(page: page, pageSize: 100),
+          ),
+        );
+        // Load details one page at a time to retain histories and evidence
+        // without starting detail requests for every page simultaneously.
+        incidents.addAll(
+          await Future.wait(
+            response.results.map((summary) async {
+              final details = await getIncident(summary.info.id.toInt());
+              return details.copyWith(
+                serverEvidenceCount: summary.evidenceCount,
+              );
+            }),
+          ),
+        );
+        totalPage = response.pagination.totalPage;
+        page++;
+      } while (page <= totalPage);
+      return incidents;
     } catch (error) {
       throw HarbourApiException.from(error);
     }
@@ -1068,14 +1078,24 @@ final class ConnectTaskGateway implements TaskGateway {
   @override
   Future<List<PortTask>> listTasks() async {
     try {
-      final response = await _client.listTasks(
-        taskv1.ListTasksRequest(
-          pagination: typesv1.PaginationRequest(page: 1, pageSize: 100),
-        ),
-      );
-      return await Future.wait(
-        response.results.map((summary) => getTask(summary.info.id.toInt())),
-      );
+      final tasks = <PortTask>[];
+      var page = 1;
+      var totalPage = 1;
+      do {
+        final response = await _client.listTasks(
+          taskv1.ListTasksRequest(
+            pagination: typesv1.PaginationRequest(page: page, pageSize: 100),
+          ),
+        );
+        tasks.addAll(
+          await Future.wait(
+            response.results.map((summary) => getTask(summary.info.id.toInt())),
+          ),
+        );
+        totalPage = response.pagination.totalPage;
+        page++;
+      } while (page <= totalPage);
+      return tasks;
     } catch (error) {
       throw HarbourApiException.from(error);
     }
@@ -2008,14 +2028,22 @@ final class ConnectNotificationGateway implements NotificationGateway {
     bool? isImportant,
   }) async {
     try {
-      final request = notificationv1.ListMyNotificationsRequest(
-        pagination: typesv1.PaginationRequest(page: 1, pageSize: 200),
-      );
-      if (read != null) request.read = read;
-      if (isImportant != null) request.isImportant = isImportant;
+      final notifications = <HarbourUserNotification>[];
+      var page = 1;
+      var totalPage = 1;
+      do {
+        final request = notificationv1.ListMyNotificationsRequest(
+          pagination: typesv1.PaginationRequest(page: page, pageSize: 200),
+        );
+        if (read != null) request.read = read;
+        if (isImportant != null) request.isImportant = isImportant;
 
-      final response = await _userClient.listMyNotifications(request);
-      return response.results.map(_userNotificationFromProto).toList();
+        final response = await _userClient.listMyNotifications(request);
+        notifications.addAll(response.results.map(_userNotificationFromProto));
+        totalPage = response.pagination.totalPage;
+        page++;
+      } while (page <= totalPage);
+      return notifications;
     } catch (error) {
       throw HarbourApiException.from(error);
     }
@@ -2039,13 +2067,23 @@ final class ConnectNotificationGateway implements NotificationGateway {
     String query = '',
   }) async {
     try {
-      final response = await _adminClient.listNotifications(
-        notificationv1.ListNotificationsRequest(
-          query: query,
-          pagination: typesv1.PaginationRequest(page: 1, pageSize: 200),
-        ),
-      );
-      return response.notifications.map(_notificationSummaryFromProto).toList();
+      final notifications = <HarbourNotificationSummary>[];
+      var page = 1;
+      var totalPage = 1;
+      do {
+        final response = await _adminClient.listNotifications(
+          notificationv1.ListNotificationsRequest(
+            query: query,
+            pagination: typesv1.PaginationRequest(page: page, pageSize: 200),
+          ),
+        );
+        notifications.addAll(
+          response.notifications.map(_notificationSummaryFromProto),
+        );
+        totalPage = response.pagination.totalPage;
+        page++;
+      } while (page <= totalPage);
+      return notifications;
     } catch (error) {
       throw HarbourApiException.from(error);
     }

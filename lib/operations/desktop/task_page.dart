@@ -1,6 +1,8 @@
+import '../../api/harbour_api.dart';
 import '../../api/administration_api.dart';
 import '../../gen/harbour/types/v1/user.pb.dart' as types;
 import '../task_assignee_field.dart';
+
 import 'package:flutter/material.dart';
 
 import '../models.dart';
@@ -9,7 +11,11 @@ import 'task_calendar_export.dart';
 import 'task_ics.dart';
 
 typedef TaskAssignmentCallback =
-    void Function(Set<int> taskIds, int assignedUserId, String assigneeName);
+    Future<void> Function(
+      Set<int> taskIds,
+      int assignedUserId,
+      String assigneeName,
+    );
 
 enum _TaskViewMode { table, calendar }
 
@@ -32,8 +38,8 @@ class TaskPage extends StatefulWidget {
   });
 
   final List<PortTask> tasks;
-  final ValueChanged<PortTask> onCreate;
-  final void Function(PortTask, TaskLog) onAddLog;
+  final Future<void> Function(PortTask) onCreate;
+  final Future<void> Function(PortTask, TaskLog) onAddLog;
   final TaskAssignmentCallback onAssign;
   final AdministrationGateway? administration;
   final Future<void> Function()? onRefresh;
@@ -78,23 +84,30 @@ class _TaskPageState extends State<TaskPage> {
       0,
       (max, item) => item.id > max ? item.id : max,
     );
-    final task = await showDialog<PortTask>(
+    await showDialog<PortTask>(
       context: context,
-      builder: (_) =>
-          _TaskForm(nextId: maxId + 1, administration: widget.administration),
+      barrierDismissible: false,
+      builder: (_) => _TaskForm(
+        nextId: maxId + 1,
+        administration: widget.administration,
+        onSubmit: widget.onCreate,
+      ),
     );
-    if (task != null) widget.onCreate(task);
   }
 
   Future<void> _appendLog(PortTask task) async {
     final maxId = widget.tasks
         .expand((item) => item.logs)
         .fold<int>(0, (max, log) => log.id > max ? log.id : max);
-    final log = await showDialog<TaskLog>(
+    await showDialog<TaskLog>(
       context: context,
-      builder: (_) => _TaskLogForm(task: task, nextId: maxId + 1),
+      barrierDismissible: false,
+      builder: (_) => _TaskLogForm(
+        task: task,
+        nextId: maxId + 1,
+        onSubmit: (log) => widget.onAddLog(task, log),
+      ),
     );
-    if (log != null) widget.onAddLog(task, log);
   }
 
   Future<void> _assignTasks(Iterable<PortTask> tasks) async {
@@ -103,18 +116,18 @@ class _TaskPageState extends State<TaskPage> {
 
     final choice = await showDialog<_TaskAssigneeOption>(
       context: context,
+      barrierDismissible: false,
       builder: (_) => _TaskAssignmentDialog(
         tasks: selected,
+        onSubmit: (choice) => widget.onAssign(
+          selected.map((task) => task.id).toSet(),
+          choice.id,
+          choice.name,
+        ),
         administration: widget.administration,
       ),
     );
-    if (choice == null) return;
-
-    widget.onAssign(
-      selected.map((task) => task.id).toSet(),
-      choice.id,
-      choice.name,
-    );
+    if (choice == null || !mounted) return;
     setState(() => _selectedTaskIds.clear());
   }
 
@@ -264,6 +277,11 @@ class _TaskPageState extends State<TaskPage> {
                       icon: const Icon(Icons.file_download_outlined),
                       label: const Text('Export ICS'),
                     ),
+                    FilledButton.icon(
+                      onPressed: _create,
+                      icon: const Icon(Icons.add_task_rounded),
+                      label: const Text('Create task'),
+                    ),
                     IconButton.filledTonal(
                       tooltip: 'Refresh tasks',
                       onPressed: widget.onRefresh == null || _refreshing
@@ -272,6 +290,16 @@ class _TaskPageState extends State<TaskPage> {
                               setState(() => _refreshing = true);
                               try {
                                 await widget.onRefresh!();
+                              } catch (error) {
+                                if (context.mounted) {
+                                  ScaffoldMessenger.of(context).showSnackBar(
+                                    SnackBar(
+                                      content: Text(
+                                        HarbourApiException.from(error).message,
+                                      ),
+                                    ),
+                                  );
+                                }
                               } finally {
                                 if (mounted) {
                                   setState(() => _refreshing = false);
@@ -279,11 +307,6 @@ class _TaskPageState extends State<TaskPage> {
                               }
                             },
                       icon: const Icon(Icons.refresh_rounded),
-                    ),
-                    FilledButton.icon(
-                      onPressed: _create,
-                      icon: const Icon(Icons.add_task_rounded),
-                      label: const Text('Create task'),
                     ),
                   ],
                 ),
@@ -690,6 +713,7 @@ class _TaskCalendarDay extends StatelessWidget {
 
 class _TaskAssignmentDialog extends StatefulWidget {
   const _TaskAssignmentDialog({
+    required this.onSubmit,
     required this.tasks,
     required this.administration,
   });
@@ -697,74 +721,127 @@ class _TaskAssignmentDialog extends StatefulWidget {
 
   final List<PortTask> tasks;
 
+  final Future<void> Function(_TaskAssigneeOption) onSubmit;
+
   @override
   State<_TaskAssignmentDialog> createState() => _TaskAssignmentDialogState();
 }
 
 class _TaskAssignmentDialogState extends State<_TaskAssignmentDialog> {
+  bool _saving = false;
+  String? _submitError;
+
   final _form = GlobalKey<FormState>();
   types.User? _employee;
 
-  void _save() {
+  Future<void> _save() async {
+    if (_saving) return;
     if (!_form.currentState!.validate()) return;
-    Navigator.pop(
-      context,
+    await _persist(
       _TaskAssigneeOption(_employee!.id.toInt(), taskAssigneeName(_employee!)),
     );
   }
 
+  Future<void> _persist(_TaskAssigneeOption value) async {
+    FocusScope.of(context).unfocus();
+    setState(() {
+      _saving = true;
+      _submitError = null;
+    });
+    try {
+      await widget.onSubmit(value);
+      if (mounted) Navigator.pop(context, value);
+    } catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _saving = false;
+        _submitError = HarbourApiException.from(error).message;
+      });
+    }
+  }
+
   @override
-  Widget build(BuildContext context) => AlertDialog(
-    title: Text(
-      widget.tasks.length == 1
-          ? 'Reassign task'
-          : 'Assign ${widget.tasks.length} tasks',
-    ),
-    content: SizedBox(
-      width: 480,
-      child: Form(
-        key: _form,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              widget.tasks.map((task) => 'TSK-${task.id}').join(', '),
-              style: const TextStyle(color: Color(0xFF667685), fontSize: 12),
-            ),
-            const SizedBox(height: 12),
-            TaskAssigneeField(
-              gateway: widget.administration,
-              onChanged: (user) => _employee = user,
-            ),
-          ],
+  Widget build(BuildContext context) => PopScope(
+    canPop: !_saving,
+    child: AbsorbPointer(
+      absorbing: _saving,
+      child: AlertDialog(
+        title: Text(
+          widget.tasks.length == 1
+              ? 'Reassign task'
+              : 'Assign ${widget.tasks.length} tasks',
         ),
+        content: SizedBox(
+          width: 480,
+          child: Form(
+            key: _form,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                if (_saving) const LinearProgressIndicator(),
+                if (_submitError != null)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 12),
+                    child: Text(
+                      _submitError!,
+                      style: TextStyle(
+                        color: Theme.of(context).colorScheme.error,
+                      ),
+                    ),
+                  ),
+
+                Text(
+                  widget.tasks.map((task) => 'TSK-${task.id}').join(', '),
+                  style: const TextStyle(
+                    color: Color(0xFF667685),
+                    fontSize: 12,
+                  ),
+                ),
+                const SizedBox(height: 12),
+                TaskAssigneeField(
+                  gateway: widget.administration,
+                  onChanged: (user) => _employee = user,
+                ),
+              ],
+            ),
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: _saving ? null : () => Navigator.pop(context),
+            child: const Text('Cancel'),
+          ),
+          FilledButton.icon(
+            onPressed: _saving ? null : _save,
+            icon: const Icon(Icons.assignment_ind_outlined),
+            label: const Text('Save assignment'),
+          ),
+        ],
       ),
     ),
-    actions: [
-      TextButton(
-        onPressed: () => Navigator.pop(context),
-        child: const Text('Cancel'),
-      ),
-      FilledButton.icon(
-        onPressed: _save,
-        icon: const Icon(Icons.assignment_ind_outlined),
-        label: const Text('Save assignment'),
-      ),
-    ],
   );
 }
 
 class _TaskForm extends StatefulWidget {
-  const _TaskForm({required this.nextId, required this.administration});
+  const _TaskForm({
+    required this.onSubmit,
+    required this.nextId,
+    required this.administration,
+  });
   final AdministrationGateway? administration;
   final int nextId;
+
+  final Future<void> Function(PortTask) onSubmit;
 
   @override
   State<_TaskForm> createState() => _TaskFormState();
 }
 
 class _TaskFormState extends State<_TaskForm> {
+  bool _saving = false;
+  String? _submitError;
+
   final _form = GlobalKey<FormState>();
   final _name = TextEditingController();
   final _description = TextEditingController();
@@ -822,7 +899,8 @@ class _TaskFormState extends State<_TaskForm> {
     });
   }
 
-  void _save() {
+  Future<void> _save() async {
+    if (_saving) return;
     if (!_form.currentState!.validate()) return;
     final now = DateTime.now();
     if (_deadline == null || !_deadline!.isAfter(_startAt)) {
@@ -835,8 +913,7 @@ class _TaskFormState extends State<_TaskForm> {
     }
     final assignedUserId = _employee!.id.toInt();
     final portId = int.parse(_portId.text);
-    Navigator.pop(
-      context,
+    await _persist(
       PortTask(
         id: widget.nextId,
         userId: assignedUserId,
@@ -863,108 +940,158 @@ class _TaskFormState extends State<_TaskForm> {
     );
   }
 
+  Future<void> _persist(PortTask value) async {
+    FocusScope.of(context).unfocus();
+    setState(() {
+      _saving = true;
+      _submitError = null;
+    });
+    try {
+      await widget.onSubmit(value);
+      if (mounted) Navigator.pop(context, value);
+    } catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _saving = false;
+        _submitError = HarbourApiException.from(error).message;
+      });
+    }
+  }
+
   @override
-  Widget build(BuildContext context) => AlertDialog(
-    title: const Text('Create daily task'),
-    content: SizedBox(
-      width: 500,
-      child: SingleChildScrollView(
-        child: Form(
-          key: _form,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              TextFormField(
-                controller: _name,
-                decoration: const InputDecoration(labelText: 'Task name'),
-                validator: (value) => value == null || value.trim().isEmpty
-                    ? 'Task name is required.'
-                    : null,
+  Widget build(BuildContext context) => PopScope(
+    canPop: !_saving,
+    child: AbsorbPointer(
+      absorbing: _saving,
+      child: AlertDialog(
+        title: const Text('Create daily task'),
+        content: SizedBox(
+          width: 500,
+          child: SingleChildScrollView(
+            child: Form(
+              key: _form,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  if (_saving) const LinearProgressIndicator(),
+                  if (_submitError != null)
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 12),
+                      child: Text(
+                        _submitError!,
+                        style: TextStyle(
+                          color: Theme.of(context).colorScheme.error,
+                        ),
+                      ),
+                    ),
+
+                  TextFormField(
+                    controller: _name,
+                    decoration: const InputDecoration(labelText: 'Task name'),
+                    validator: (value) => value == null || value.trim().isEmpty
+                        ? 'Task name is required.'
+                        : null,
+                  ),
+                  const SizedBox(height: 14),
+                  TextFormField(
+                    controller: _description,
+                    maxLines: 3,
+                    decoration: const InputDecoration(labelText: 'Description'),
+                    validator: (value) => value == null || value.trim().isEmpty
+                        ? 'Description is required.'
+                        : null,
+                  ),
+                  const SizedBox(height: 14),
+                  TaskAssigneeField(
+                    gateway: widget.administration,
+                    onChanged: (user) => _employee = user,
+                  ),
+                  const SizedBox(height: 14),
+                  const Text('Schedule set by administrator'),
+                  ListTile(
+                    contentPadding: EdgeInsets.zero,
+                    title: const Text('Start date and time'),
+                    subtitle: Text(formatDateTime(_startAt)),
+                    trailing: IconButton(
+                      key: const ValueKey('task-start-picker'),
+                      tooltip: 'Set start date and time',
+                      onPressed: () => _pickSchedule(false),
+                      icon: const Icon(Icons.event),
+                    ),
+                  ),
+                  ListTile(
+                    contentPadding: EdgeInsets.zero,
+                    title: const Text('Deadline (required)'),
+                    subtitle: Text(
+                      _deadline == null
+                          ? 'Choose date and time'
+                          : formatDateTime(_deadline!),
+                    ),
+                    trailing: IconButton(
+                      key: const ValueKey('task-deadline-picker'),
+                      tooltip: 'Set deadline',
+                      onPressed: () => _pickSchedule(true),
+                      icon: const Icon(Icons.event),
+                    ),
+                  ),
+                  if (_scheduleError != null)
+                    Text(
+                      _scheduleError!,
+                      style: TextStyle(
+                        color: Theme.of(context).colorScheme.error,
+                      ),
+                    ),
+                  const SizedBox(height: 14),
+                  TextFormField(
+                    controller: _portId,
+                    keyboardType: TextInputType.number,
+                    decoration: const InputDecoration(labelText: 'Port ID'),
+                    validator: (value) {
+                      final id = int.tryParse(value?.trim() ?? '');
+                      return id == null || id <= 0
+                          ? 'Enter a valid Port ID.'
+                          : null;
+                    },
+                  ),
+                ],
               ),
-              const SizedBox(height: 14),
-              TextFormField(
-                controller: _description,
-                maxLines: 3,
-                decoration: const InputDecoration(labelText: 'Description'),
-                validator: (value) => value == null || value.trim().isEmpty
-                    ? 'Description is required.'
-                    : null,
-              ),
-              const SizedBox(height: 14),
-              TaskAssigneeField(
-                gateway: widget.administration,
-                onChanged: (user) => _employee = user,
-              ),
-              const SizedBox(height: 14),
-              const Text('Schedule set by administrator'),
-              ListTile(
-                contentPadding: EdgeInsets.zero,
-                title: const Text('Start date and time'),
-                subtitle: Text(formatDateTime(_startAt)),
-                trailing: IconButton(
-                  key: const ValueKey('task-start-picker'),
-                  tooltip: 'Set start date and time',
-                  onPressed: () => _pickSchedule(false),
-                  icon: const Icon(Icons.event),
-                ),
-              ),
-              ListTile(
-                contentPadding: EdgeInsets.zero,
-                title: const Text('Deadline (required)'),
-                subtitle: Text(
-                  _deadline == null
-                      ? 'Choose date and time'
-                      : formatDateTime(_deadline!),
-                ),
-                trailing: IconButton(
-                  key: const ValueKey('task-deadline-picker'),
-                  tooltip: 'Set deadline',
-                  onPressed: () => _pickSchedule(true),
-                  icon: const Icon(Icons.event),
-                ),
-              ),
-              if (_scheduleError != null)
-                Text(
-                  _scheduleError!,
-                  style: TextStyle(color: Theme.of(context).colorScheme.error),
-                ),
-              const SizedBox(height: 14),
-              TextFormField(
-                controller: _portId,
-                keyboardType: TextInputType.number,
-                decoration: const InputDecoration(labelText: 'Port ID'),
-                validator: (value) {
-                  final id = int.tryParse(value?.trim() ?? '');
-                  return id == null || id <= 0
-                      ? 'Enter a valid Port ID.'
-                      : null;
-                },
-              ),
-            ],
+            ),
           ),
         ),
+        actions: [
+          TextButton(
+            onPressed: _saving ? null : () => Navigator.pop(context),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: _saving ? null : _save,
+            child: const Text('Create task'),
+          ),
+        ],
       ),
     ),
-    actions: [
-      TextButton(
-        onPressed: () => Navigator.pop(context),
-        child: const Text('Cancel'),
-      ),
-      FilledButton(onPressed: _save, child: const Text('Create task')),
-    ],
   );
 }
 
 class _TaskLogForm extends StatefulWidget {
-  const _TaskLogForm({required this.task, required this.nextId});
+  const _TaskLogForm({
+    required this.onSubmit,
+    required this.task,
+    required this.nextId,
+  });
   final PortTask task;
   final int nextId;
+
+  final Future<void> Function(TaskLog) onSubmit;
 
   @override
   State<_TaskLogForm> createState() => _TaskLogFormState();
 }
 
 class _TaskLogFormState extends State<_TaskLogForm> {
+  bool _saving = false;
+  String? _submitError;
+
   final _form = GlobalKey<FormState>();
   final _description = TextEditingController();
   final _remarks = TextEditingController();
@@ -977,10 +1104,10 @@ class _TaskLogFormState extends State<_TaskLogForm> {
     super.dispose();
   }
 
-  void _save() {
+  Future<void> _save() async {
+    if (_saving) return;
     if (!_form.currentState!.validate()) return;
-    Navigator.pop(
-      context,
+    await _persist(
       TaskLog(
         id: widget.nextId,
         status: _status,
@@ -991,50 +1118,93 @@ class _TaskLogFormState extends State<_TaskLogForm> {
     );
   }
 
+  Future<void> _persist(TaskLog value) async {
+    FocusScope.of(context).unfocus();
+    setState(() {
+      _saving = true;
+      _submitError = null;
+    });
+    try {
+      await widget.onSubmit(value);
+      if (mounted) Navigator.pop(context, value);
+    } catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _saving = false;
+        _submitError = HarbourApiException.from(error).message;
+      });
+    }
+  }
+
   @override
-  Widget build(BuildContext context) => AlertDialog(
-    title: Text('Append log · ${widget.task.name}'),
-    content: SizedBox(
-      width: 480,
-      child: Form(
-        key: _form,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            DropdownButtonFormField<TaskStatus>(
-              initialValue: _status,
-              decoration: const InputDecoration(labelText: 'Status'),
-              items: TaskStatus.values
-                  .map((s) => DropdownMenuItem(value: s, child: Text(s.label)))
-                  .toList(),
-              onChanged: (value) => setState(() => _status = value!),
+  Widget build(BuildContext context) => PopScope(
+    canPop: !_saving,
+    child: AbsorbPointer(
+      absorbing: _saving,
+      child: AlertDialog(
+        title: Text('Append log · ${widget.task.name}'),
+        content: SizedBox(
+          width: 480,
+          child: Form(
+            key: _form,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (_saving) const LinearProgressIndicator(),
+                if (_submitError != null)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 12),
+                    child: Text(
+                      _submitError!,
+                      style: TextStyle(
+                        color: Theme.of(context).colorScheme.error,
+                      ),
+                    ),
+                  ),
+
+                DropdownButtonFormField<TaskStatus>(
+                  initialValue: _status,
+                  decoration: const InputDecoration(labelText: 'Status'),
+                  items: TaskStatus.values
+                      .map(
+                        (s) => DropdownMenuItem(value: s, child: Text(s.label)),
+                      )
+                      .toList(),
+                  onChanged: (value) => setState(() => _status = value!),
+                ),
+                const SizedBox(height: 14),
+                TextFormField(
+                  controller: _description,
+                  decoration: const InputDecoration(
+                    labelText: 'Log description',
+                  ),
+                  validator: (value) => value == null || value.trim().isEmpty
+                      ? 'Description is required.'
+                      : null,
+                ),
+                const SizedBox(height: 14),
+                TextFormField(
+                  controller: _remarks,
+                  decoration: const InputDecoration(
+                    labelText: 'Remarks (optional)',
+                  ),
+                ),
+              ],
             ),
-            const SizedBox(height: 14),
-            TextFormField(
-              controller: _description,
-              decoration: const InputDecoration(labelText: 'Log description'),
-              validator: (value) => value == null || value.trim().isEmpty
-                  ? 'Description is required.'
-                  : null,
-            ),
-            const SizedBox(height: 14),
-            TextFormField(
-              controller: _remarks,
-              decoration: const InputDecoration(
-                labelText: 'Remarks (optional)',
-              ),
-            ),
-          ],
+          ),
         ),
+        actions: [
+          TextButton(
+            onPressed: _saving ? null : () => Navigator.pop(context),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: _saving ? null : _save,
+            child: const Text('Append log'),
+          ),
+        ],
       ),
     ),
-    actions: [
-      TextButton(
-        onPressed: () => Navigator.pop(context),
-        child: const Text('Cancel'),
-      ),
-      FilledButton(onPressed: _save, child: const Text('Append log')),
-    ],
   );
 }
 

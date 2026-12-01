@@ -62,9 +62,9 @@ class MobileOperationsShell extends StatefulWidget {
   final List<CargoMovement> movements;
   final List<HarbourUserNotification> notifications;
   final int staffId;
-  final ValueChanged<Incident> onCreateIncident;
-  final void Function(Incident, IncidentLog) onAddIncidentLog;
-  final void Function(PortTask, TaskLog) onAddTaskLog;
+  final Future<void> Function(Incident) onCreateIncident;
+  final Future<void> Function(Incident, IncidentLog) onAddIncidentLog;
+  final Future<void> Function(PortTask, TaskLog) onAddTaskLog;
   final Future<void> Function(CargoMovement) onCreateMovement;
   final Future<CargoDetailsSnapshot> Function(int cargoId)? onGetCargoDetails;
   final Future<Map<int, String>> Function()? onListMovementVessels;

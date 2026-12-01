@@ -23,9 +23,9 @@ class IncidentPage extends StatefulWidget {
 
   final IncidentGateway? gateway;
   final List<Incident> incidents;
-  final ValueChanged<Incident> onCreate;
-  final ValueChanged<IncidentEdit> onEdit;
-  final void Function(Incident, IncidentLog) onAddLog;
+  final Future<void> Function(Incident) onCreate;
+  final Future<void> Function(IncidentEdit) onEdit;
+  final Future<void> Function(Incident, IncidentLog) onAddLog;
   final Future<Uint8List> Function(int fileId) onViewFile;
   final bool loading;
   final String? errorMessage;
@@ -59,30 +59,36 @@ class _IncidentPageState extends State<IncidentPage> {
       0,
       (max, i) => i.id > max ? i.id : max,
     );
-    final value = await showDialog<Incident>(
+    await showDialog<Incident>(
       context: context,
-      builder: (_) => _IncidentForm(nextId: maxId + 1),
+      barrierDismissible: false,
+      builder: (_) =>
+          _IncidentForm(nextId: maxId + 1, onSubmit: widget.onCreate),
     );
-    if (value != null) widget.onCreate(value);
   }
 
   Future<void> _appendLog(Incident incident) async {
     final maxId = widget.incidents
         .expand((item) => item.logs)
         .fold<int>(0, (max, log) => log.id > max ? log.id : max);
-    final value = await showDialog<IncidentLog>(
+    await showDialog<IncidentLog>(
       context: context,
-      builder: (_) => _IncidentLogForm(incident: incident, nextId: maxId + 1),
+      barrierDismissible: false,
+      builder: (_) => _IncidentLogForm(
+        incident: incident,
+        nextId: maxId + 1,
+        onSubmit: (log) => widget.onAddLog(incident, log),
+      ),
     );
-    if (value != null) widget.onAddLog(incident, value);
   }
 
   Future<void> _edit(Incident incident) async {
-    final value = await showDialog<IncidentEdit>(
+    await showDialog<IncidentEdit>(
       context: context,
-      builder: (_) => _IncidentEditForm(incident: incident),
+      barrierDismissible: false,
+      builder: (_) =>
+          _IncidentEditForm(incident: incident, onSubmit: widget.onEdit),
     );
-    if (value != null) widget.onEdit(value);
   }
 
   void _details(Incident incident) => showDialog<void>(
@@ -277,14 +283,19 @@ class _IncidentPageState extends State<IncidentPage> {
 }
 
 class _IncidentForm extends StatefulWidget {
-  const _IncidentForm({required this.nextId});
+  const _IncidentForm({required this.onSubmit, required this.nextId});
   final int nextId;
+
+  final Future<void> Function(Incident) onSubmit;
 
   @override
   State<_IncidentForm> createState() => _IncidentFormState();
 }
 
 class _IncidentFormState extends State<_IncidentForm> {
+  bool _saving = false;
+  String? _submitError;
+
   final _form = GlobalKey<FormState>();
   final _description = TextEditingController();
   final _portId = TextEditingController(text: '1');
@@ -299,15 +310,15 @@ class _IncidentFormState extends State<_IncidentForm> {
     super.dispose();
   }
 
-  void _save() {
+  Future<void> _save() async {
+    if (_saving) return;
     if (!_form.currentState!.validate()) return;
     final now = DateTime.now();
     final portId = int.parse(_portId.text);
     final specificId = _locationType == 'Port only'
         ? null
         : int.parse(_specificLocationId.text);
-    Navigator.pop(
-      context,
+    await _persist(
       Incident(
         id: widget.nextId,
         description: _description.text.trim(),
@@ -336,83 +347,133 @@ class _IncidentFormState extends State<_IncidentForm> {
     );
   }
 
+  Future<void> _persist(Incident value) async {
+    FocusScope.of(context).unfocus();
+    setState(() {
+      _saving = true;
+      _submitError = null;
+    });
+    try {
+      await widget.onSubmit(value);
+      if (mounted) Navigator.pop(context, value);
+    } catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _saving = false;
+        _submitError = HarbourApiException.from(error).message;
+      });
+    }
+  }
+
   @override
-  Widget build(BuildContext context) => AlertDialog(
-    title: const Text('Report incident'),
-    content: SizedBox(
-      width: 480,
-      child: Form(
-        key: _form,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            TextFormField(
-              controller: _description,
-              maxLines: 4,
-              decoration: const InputDecoration(labelText: 'Description'),
-              validator: (value) => value == null || value.trim().isEmpty
-                  ? 'Description is required.'
-                  : null,
-            ),
-            const SizedBox(height: 14),
-            TextFormField(
-              controller: _portId,
-              keyboardType: TextInputType.number,
-              decoration: const InputDecoration(labelText: 'Port ID'),
-              validator: _positiveId,
-            ),
-            const SizedBox(height: 14),
-            DropdownButtonFormField<String>(
-              initialValue: _locationType,
-              decoration: const InputDecoration(
-                labelText: 'Specific location (optional)',
-              ),
-              items: const [
-                DropdownMenuItem(value: 'Port only', child: Text('Port only')),
-                DropdownMenuItem(value: 'Berth', child: Text('Berth')),
-                DropdownMenuItem(value: 'Wharf', child: Text('Wharf')),
-                DropdownMenuItem(value: 'Terminal', child: Text('Terminal')),
+  Widget build(BuildContext context) => PopScope(
+    canPop: !_saving,
+    child: AbsorbPointer(
+      absorbing: _saving,
+      child: AlertDialog(
+        title: const Text('Report incident'),
+        content: SizedBox(
+          width: 480,
+          child: Form(
+            key: _form,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (_saving) const LinearProgressIndicator(),
+                if (_submitError != null)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 12),
+                    child: Text(
+                      _submitError!,
+                      style: TextStyle(
+                        color: Theme.of(context).colorScheme.error,
+                      ),
+                    ),
+                  ),
+
+                TextFormField(
+                  controller: _description,
+                  maxLines: 4,
+                  decoration: const InputDecoration(labelText: 'Description'),
+                  validator: (value) => value == null || value.trim().isEmpty
+                      ? 'Description is required.'
+                      : null,
+                ),
+                const SizedBox(height: 14),
+                TextFormField(
+                  controller: _portId,
+                  keyboardType: TextInputType.number,
+                  decoration: const InputDecoration(labelText: 'Port ID'),
+                  validator: _positiveId,
+                ),
+                const SizedBox(height: 14),
+                DropdownButtonFormField<String>(
+                  initialValue: _locationType,
+                  decoration: const InputDecoration(
+                    labelText: 'Specific location (optional)',
+                  ),
+                  items: const [
+                    DropdownMenuItem(
+                      value: 'Port only',
+                      child: Text('Port only'),
+                    ),
+                    DropdownMenuItem(value: 'Berth', child: Text('Berth')),
+                    DropdownMenuItem(value: 'Wharf', child: Text('Wharf')),
+                    DropdownMenuItem(
+                      value: 'Terminal',
+                      child: Text('Terminal'),
+                    ),
+                  ],
+                  onChanged: (value) => setState(() => _locationType = value!),
+                ),
+                if (_locationType != 'Port only') ...[
+                  const SizedBox(height: 14),
+                  TextFormField(
+                    controller: _specificLocationId,
+                    keyboardType: TextInputType.number,
+                    decoration: InputDecoration(labelText: '$_locationType ID'),
+                    validator: _positiveId,
+                  ),
+                ],
+                const SizedBox(height: 12),
+                const Text(
+                  'Photo evidence can be attached after the Files API is connected. No fake file ID will be sent to the server.',
+                  style: TextStyle(color: Color(0xFF758391), fontSize: 11),
+                ),
               ],
-              onChanged: (value) => setState(() => _locationType = value!),
             ),
-            if (_locationType != 'Port only') ...[
-              const SizedBox(height: 14),
-              TextFormField(
-                controller: _specificLocationId,
-                keyboardType: TextInputType.number,
-                decoration: InputDecoration(labelText: '$_locationType ID'),
-                validator: _positiveId,
-              ),
-            ],
-            const SizedBox(height: 12),
-            const Text(
-              'Photo evidence can be attached after the Files API is connected. No fake file ID will be sent to the server.',
-              style: TextStyle(color: Color(0xFF758391), fontSize: 11),
-            ),
-          ],
+          ),
         ),
+        actions: [
+          TextButton(
+            onPressed: _saving ? null : () => Navigator.pop(context),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: _saving ? null : _save,
+            child: const Text('Submit incident'),
+          ),
+        ],
       ),
     ),
-    actions: [
-      TextButton(
-        onPressed: () => Navigator.pop(context),
-        child: const Text('Cancel'),
-      ),
-      FilledButton(onPressed: _save, child: const Text('Submit incident')),
-    ],
   );
 }
 
 class _IncidentEditForm extends StatefulWidget {
-  const _IncidentEditForm({required this.incident});
+  const _IncidentEditForm({required this.onSubmit, required this.incident});
 
   final Incident incident;
+
+  final Future<void> Function(IncidentEdit) onSubmit;
 
   @override
   State<_IncidentEditForm> createState() => _IncidentEditFormState();
 }
 
 class _IncidentEditFormState extends State<_IncidentEditForm> {
+  bool _saving = false;
+  String? _submitError;
+
   final _form = GlobalKey<FormState>();
   late final TextEditingController _description;
   late final TextEditingController _portId;
@@ -448,10 +509,10 @@ class _IncidentEditFormState extends State<_IncidentEditForm> {
     super.dispose();
   }
 
-  void _save() {
+  Future<void> _save() async {
+    if (_saving) return;
     if (!_form.currentState!.validate()) return;
-    Navigator.pop(
-      context,
+    await _persist(
       IncidentEdit(
         incidentId: widget.incident.id,
         description: _description.text.trim(),
@@ -464,83 +525,133 @@ class _IncidentEditFormState extends State<_IncidentEditForm> {
     );
   }
 
+  Future<void> _persist(IncidentEdit value) async {
+    FocusScope.of(context).unfocus();
+    setState(() {
+      _saving = true;
+      _submitError = null;
+    });
+    try {
+      await widget.onSubmit(value);
+      if (mounted) Navigator.pop(context, value);
+    } catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _saving = false;
+        _submitError = HarbourApiException.from(error).message;
+      });
+    }
+  }
+
   @override
-  Widget build(BuildContext context) => AlertDialog(
-    title: Text('Edit incident · INC-${widget.incident.id}'),
-    content: SizedBox(
-      width: 480,
-      child: Form(
-        key: _form,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            TextFormField(
-              controller: _description,
-              maxLines: 4,
-              decoration: const InputDecoration(labelText: 'Description'),
-              validator: (value) => value == null || value.trim().isEmpty
-                  ? 'Description is required.'
-                  : null,
-            ),
-            const SizedBox(height: 14),
-            TextFormField(
-              controller: _portId,
-              keyboardType: TextInputType.number,
-              decoration: const InputDecoration(labelText: 'Port ID'),
-              validator: _positiveId,
-            ),
-            const SizedBox(height: 14),
-            DropdownButtonFormField<IncidentLocationType>(
-              initialValue: _locationType,
-              decoration: const InputDecoration(labelText: 'Location type'),
-              items: IncidentLocationType.values
-                  .map(
-                    (type) =>
-                        DropdownMenuItem(value: type, child: Text(type.label)),
-                  )
-                  .toList(),
-              onChanged: (value) => setState(() => _locationType = value!),
-            ),
-            if (_locationType != IncidentLocationType.portOnly) ...[
-              const SizedBox(height: 14),
-              TextFormField(
-                controller: _specificLocationId,
-                keyboardType: TextInputType.number,
-                decoration: InputDecoration(
-                  labelText: '${_locationType.label} ID',
+  Widget build(BuildContext context) => PopScope(
+    canPop: !_saving,
+    child: AbsorbPointer(
+      absorbing: _saving,
+      child: AlertDialog(
+        title: Text('Edit incident · INC-${widget.incident.id}'),
+        content: SizedBox(
+          width: 480,
+          child: Form(
+            key: _form,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (_saving) const LinearProgressIndicator(),
+                if (_submitError != null)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 12),
+                    child: Text(
+                      _submitError!,
+                      style: TextStyle(
+                        color: Theme.of(context).colorScheme.error,
+                      ),
+                    ),
+                  ),
+
+                TextFormField(
+                  controller: _description,
+                  maxLines: 4,
+                  decoration: const InputDecoration(labelText: 'Description'),
+                  validator: (value) => value == null || value.trim().isEmpty
+                      ? 'Description is required.'
+                      : null,
                 ),
-                validator: _positiveId,
-              ),
-            ],
-            const SizedBox(height: 12),
-            const Text(
-              'Choose Port only to clear the current berth, wharf or terminal. The server will verify that the selected location belongs to the Port.',
-              style: TextStyle(color: Color(0xFF758391), fontSize: 11),
+                const SizedBox(height: 14),
+                TextFormField(
+                  controller: _portId,
+                  keyboardType: TextInputType.number,
+                  decoration: const InputDecoration(labelText: 'Port ID'),
+                  validator: _positiveId,
+                ),
+                const SizedBox(height: 14),
+                DropdownButtonFormField<IncidentLocationType>(
+                  initialValue: _locationType,
+                  decoration: const InputDecoration(labelText: 'Location type'),
+                  items: IncidentLocationType.values
+                      .map(
+                        (type) => DropdownMenuItem(
+                          value: type,
+                          child: Text(type.label),
+                        ),
+                      )
+                      .toList(),
+                  onChanged: (value) => setState(() => _locationType = value!),
+                ),
+                if (_locationType != IncidentLocationType.portOnly) ...[
+                  const SizedBox(height: 14),
+                  TextFormField(
+                    controller: _specificLocationId,
+                    keyboardType: TextInputType.number,
+                    decoration: InputDecoration(
+                      labelText: '${_locationType.label} ID',
+                    ),
+                    validator: _positiveId,
+                  ),
+                ],
+                const SizedBox(height: 12),
+                const Text(
+                  'Choose Port only to clear the current berth, wharf or terminal. The server will verify that the selected location belongs to the Port.',
+                  style: TextStyle(color: Color(0xFF758391), fontSize: 11),
+                ),
+              ],
             ),
-          ],
+          ),
         ),
+        actions: [
+          TextButton(
+            onPressed: _saving ? null : () => Navigator.pop(context),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: _saving ? null : _save,
+            child: const Text('Save changes'),
+          ),
+        ],
       ),
     ),
-    actions: [
-      TextButton(
-        onPressed: () => Navigator.pop(context),
-        child: const Text('Cancel'),
-      ),
-      FilledButton(onPressed: _save, child: const Text('Save changes')),
-    ],
   );
 }
 
 class _IncidentLogForm extends StatefulWidget {
-  const _IncidentLogForm({required this.incident, required this.nextId});
+  const _IncidentLogForm({
+    required this.onSubmit,
+    required this.incident,
+    required this.nextId,
+  });
   final Incident incident;
   final int nextId;
+
+  final Future<void> Function(IncidentLog) onSubmit;
 
   @override
   State<_IncidentLogForm> createState() => _IncidentLogFormState();
 }
 
 class _IncidentLogFormState extends State<_IncidentLogForm> {
+  bool _saving = false;
+  String? _submitError;
+
   final _form = GlobalKey<FormState>();
   final _description = TextEditingController();
   final _remarks = TextEditingController();
@@ -553,10 +664,10 @@ class _IncidentLogFormState extends State<_IncidentLogForm> {
     super.dispose();
   }
 
-  void _save() {
+  Future<void> _save() async {
+    if (_saving) return;
     if (!_form.currentState!.validate()) return;
-    Navigator.pop(
-      context,
+    await _persist(
       IncidentLog(
         id: widget.nextId,
         status: _status,
@@ -567,55 +678,98 @@ class _IncidentLogFormState extends State<_IncidentLogForm> {
     );
   }
 
+  Future<void> _persist(IncidentLog value) async {
+    FocusScope.of(context).unfocus();
+    setState(() {
+      _saving = true;
+      _submitError = null;
+    });
+    try {
+      await widget.onSubmit(value);
+      if (mounted) Navigator.pop(context, value);
+    } catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _saving = false;
+        _submitError = HarbourApiException.from(error).message;
+      });
+    }
+  }
+
   @override
-  Widget build(BuildContext context) => AlertDialog(
-    title: Text('Append log · INC-${widget.incident.id}'),
-    content: SizedBox(
-      width: 480,
-      child: Form(
-        key: _form,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            DropdownButtonFormField<IncidentStatus>(
-              initialValue: _status,
-              decoration: const InputDecoration(labelText: 'Status'),
-              items: IncidentStatus.values
-                  .map((s) => DropdownMenuItem(value: s, child: Text(s.label)))
-                  .toList(),
-              onChanged: (value) => setState(() => _status = value!),
+  Widget build(BuildContext context) => PopScope(
+    canPop: !_saving,
+    child: AbsorbPointer(
+      absorbing: _saving,
+      child: AlertDialog(
+        title: Text('Append log · INC-${widget.incident.id}'),
+        content: SizedBox(
+          width: 480,
+          child: Form(
+            key: _form,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (_saving) const LinearProgressIndicator(),
+                if (_submitError != null)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 12),
+                    child: Text(
+                      _submitError!,
+                      style: TextStyle(
+                        color: Theme.of(context).colorScheme.error,
+                      ),
+                    ),
+                  ),
+
+                DropdownButtonFormField<IncidentStatus>(
+                  initialValue: _status,
+                  decoration: const InputDecoration(labelText: 'Status'),
+                  items: IncidentStatus.values
+                      .map(
+                        (s) => DropdownMenuItem(value: s, child: Text(s.label)),
+                      )
+                      .toList(),
+                  onChanged: (value) => setState(() => _status = value!),
+                ),
+                const SizedBox(height: 14),
+                TextFormField(
+                  controller: _description,
+                  decoration: const InputDecoration(
+                    labelText: 'Log description',
+                  ),
+                  validator: (value) => value == null || value.trim().isEmpty
+                      ? 'Description is required.'
+                      : null,
+                ),
+                const SizedBox(height: 14),
+                TextFormField(
+                  controller: _remarks,
+                  decoration: const InputDecoration(
+                    labelText: 'Remarks (optional)',
+                  ),
+                ),
+                const SizedBox(height: 12),
+                const Text(
+                  'Evidence is not included until the Files API can supply a real file ID.',
+                  style: TextStyle(color: Color(0xFF758391), fontSize: 11),
+                ),
+              ],
             ),
-            const SizedBox(height: 14),
-            TextFormField(
-              controller: _description,
-              decoration: const InputDecoration(labelText: 'Log description'),
-              validator: (value) => value == null || value.trim().isEmpty
-                  ? 'Description is required.'
-                  : null,
-            ),
-            const SizedBox(height: 14),
-            TextFormField(
-              controller: _remarks,
-              decoration: const InputDecoration(
-                labelText: 'Remarks (optional)',
-              ),
-            ),
-            const SizedBox(height: 12),
-            const Text(
-              'Evidence is not included until the Files API can supply a real file ID.',
-              style: TextStyle(color: Color(0xFF758391), fontSize: 11),
-            ),
-          ],
+          ),
         ),
+        actions: [
+          TextButton(
+            onPressed: _saving ? null : () => Navigator.pop(context),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: _saving ? null : _save,
+            child: const Text('Append log'),
+          ),
+        ],
       ),
     ),
-    actions: [
-      TextButton(
-        onPressed: () => Navigator.pop(context),
-        child: const Text('Cancel'),
-      ),
-      FilledButton(onPressed: _save, child: const Text('Append log')),
-    ],
   );
 }
 
