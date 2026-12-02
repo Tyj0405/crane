@@ -652,10 +652,40 @@ class _RolesListState extends State<_RolesList> {
     });
   }
 
-  Future<void> _createRole() async {
-    final name = TextEditingController();
-    final remark = TextEditingController();
-    final policies = <ResourcePolicy>{};
+  bool _openingRole = false;
+
+  Future<void> _editRole(types.Role role) async {
+    if (_openingRole) return;
+    setState(() => _openingRole = true);
+    try {
+      final current = await widget.gateway.getRole(role.id.toInt());
+      if (!mounted) return;
+      setState(() => _openingRole = false);
+      await _roleForm(existing: current);
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(HarbourApiException.from(error).message)),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _openingRole = false);
+    }
+  }
+
+  Future<void> _roleForm({types.Role? existing}) async {
+    final name = TextEditingController(text: existing?.name ?? '');
+    final remark = TextEditingController(text: existing?.remark ?? '');
+    final policies = <ResourcePolicy>{
+      for (final rule in existing?.policies ?? <types.RolePolicy>[])
+        if (rule.action == PolicyAction.POLICY_ACTION_ALLOW) rule.resource,
+    };
+    // Editing a name must not convert existing deny rules into grants.
+    final retainedRules = <ResourcePolicy, types.RolePolicy>{
+      for (final rule in existing?.policies ?? <types.RolePolicy>[])
+        if (rule.action != PolicyAction.POLICY_ACTION_ALLOW)
+          rule.resource: rule.deepCopy(),
+    };
     final groups = <String, List<ResourcePolicy>>{};
     for (final policy in ResourcePolicy.values.where((p) => p.value != 0)) {
       final group = policy.name.endsWith('_USER')
@@ -670,8 +700,8 @@ class _RolesListState extends State<_RolesList> {
     final saved = await showDialog<bool>(
       context: context,
       builder: (_) => ActionDialog(
-        title: 'Create role',
-        submitLabel: 'Create role',
+        title: existing == null ? 'Create role' : 'Edit role',
+        submitLabel: existing == null ? 'Create role' : 'Save changes',
         controllers: [name, remark],
         fields: [
           TextFormField(
@@ -754,7 +784,24 @@ class _RolesListState extends State<_RolesList> {
                               child: CheckboxListTile(
                                 key: ValueKey('role-policy-${policy.value}'),
                                 value: policies.contains(policy),
+                                subtitle: retainedRules.containsKey(policy)
+                                    ? Text(
+                                        'Existing rule: ${retainedRules[policy]!.action.name.replaceFirst('POLICY_ACTION_', '').toLowerCase()}',
+                                      )
+                                    : null,
+                                secondary: retainedRules.containsKey(policy)
+                                    ? IconButton(
+                                        tooltip: 'Remove explicit policy rule',
+                                        onPressed: () => update(
+                                          () => retainedRules.remove(policy),
+                                        ),
+                                        icon: const Icon(
+                                          Icons.remove_circle_outline,
+                                        ),
+                                      )
+                                    : null,
                                 onChanged: (checked) => update(() {
+                                  retainedRules.remove(policy);
                                   if (checked == true) {
                                     policies.add(policy);
                                   } else {
@@ -789,18 +836,34 @@ class _RolesListState extends State<_RolesList> {
             },
           ),
         ],
-        submit: () => widget.gateway.createRole(
-          types.RoleCreate(
-            name: name.text.trim(),
-            remark: remark.text.trim().isEmpty ? null : remark.text.trim(),
-            policies: policies.map(
+        submit: () async {
+          final rules = [
+            ...retainedRules.values,
+            ...policies.map(
               (policy) => types.RolePolicy(
                 resource: policy,
                 action: PolicyAction.POLICY_ACTION_ALLOW,
               ),
             ),
-          ),
-        ),
+          ];
+          if (existing == null) {
+            await widget.gateway.createRole(
+              types.RoleCreate(
+                name: name.text.trim(),
+                remark: remark.text.trim().isEmpty ? null : remark.text.trim(),
+                policies: rules,
+              ),
+            );
+          } else {
+            final updated = existing.deepCopy()
+              ..name = name.text.trim()
+              ..remark = remark.text.trim();
+            updated.policies
+              ..clear()
+              ..addAll(rules);
+            await widget.gateway.updateRole(updated);
+          }
+        },
       ),
     );
     if (saved == true && mounted) _reload();
@@ -890,7 +953,7 @@ class _RolesListState extends State<_RolesList> {
                   ),
                 ),
                 FilledButton.icon(
-                  onPressed: loading ? null : _createRole,
+                  onPressed: loading || _openingRole ? null : () => _roleForm(),
                   icon: const Icon(Icons.add),
                   label: const Text('Create role'),
                 ),
@@ -902,7 +965,7 @@ class _RolesListState extends State<_RolesList> {
               ],
             ),
             const SizedBox(height: 14),
-            if (loading) const LinearProgressIndicator(),
+            if (loading || _openingRole) const LinearProgressIndicator(),
             if (snapshot.hasError) ...[
               Text(HarbourApiException.from(snapshot.error!).message),
               Align(
@@ -954,10 +1017,23 @@ class _RolesListState extends State<_RolesList> {
                           ),
                           DataCell(Text('${role.policies.length}')),
                           DataCell(
-                            IconButton(
-                              tooltip: 'View role',
-                              icon: const Icon(Icons.visibility_outlined),
-                              onPressed: () => openRole(role),
+                            Row(
+                              mainAxisSize: MainAxisSize.min,
+                              mainAxisAlignment: MainAxisAlignment.end,
+                              children: [
+                                IconButton(
+                                  tooltip: 'View role',
+                                  icon: const Icon(Icons.visibility_outlined),
+                                  onPressed: () => openRole(role),
+                                ),
+                                IconButton(
+                                  tooltip: 'Edit role',
+                                  onPressed: loading || _openingRole
+                                      ? null
+                                      : () => _editRole(role),
+                                  icon: const Icon(Icons.edit_outlined),
+                                ),
+                              ],
                             ),
                           ),
                         ],
