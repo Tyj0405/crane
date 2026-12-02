@@ -22,6 +22,12 @@ dependencies:
   pdf: 3.13.1
   file_selector: 1.1.0
   shared_preferences: ^2.5.6
+  flutter_map_geojson2: ^1.0.2
+  flutter_map: ^8.3.2
+  flutter_map_line_editor: ^8.0.0
+  flutter_map_dragmarker: ^8.0.3
+  url_launcher: ^6.3.3
+  latlong2: ^0.9.1
 
 dev_dependencies:
   flutter_test:
