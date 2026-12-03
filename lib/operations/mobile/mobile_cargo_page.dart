@@ -146,9 +146,9 @@ class _MobileCargoPageState extends State<MobileCargoPage> {
             for (final movement in history)
               ListTile(
                 contentPadding: EdgeInsets.zero,
-                title: Text('${movement.type.label} Â· ${movement.vesselName}'),
+                title: Text('${movement.type.label} · ${movement.vesselName}'),
                 subtitle: Text(
-                  'SHP-${movement.shippingLabelId} Â· ${formatDateTime(movement.createdAt)}',
+                  'SHP-${movement.shippingLabelId} · ${formatDateTime(movement.createdAt)}',
                 ),
                 trailing: const Icon(Icons.chevron_right),
                 onTap: () => Navigator.pop(context, movement),
@@ -510,7 +510,7 @@ class _CargoUpdateSheetState extends State<_CargoUpdateSheet> {
             ),
             const SizedBox(height: 5),
             Text(
-              'CGO-${widget.cargo.id} Â· ${widget.cargo.name}',
+              'CGO-${widget.cargo.id} · ${widget.cargo.name}',
               style: const TextStyle(color: Color(0xFF6F7F8B), fontSize: 11),
             ),
             const SizedBox(height: 14),
@@ -537,7 +537,7 @@ class _CargoUpdateSheetState extends State<_CargoUpdateSheet> {
                     (label) => DropdownMenuItem(
                       value: label,
                       child: Text(
-                        'SHP-${label.id} Â· ${label.shippingCompanyName}',
+                        'SHP-${label.id} · ${label.shippingCompanyName}',
                       ),
                     ),
                   )
@@ -630,7 +630,7 @@ class _CargoUpdateSheetState extends State<_CargoUpdateSheet> {
                     : () => _submit(vesselId, vessels[vesselId]!),
                 icon: const Icon(Icons.check_circle_outline_rounded),
                 label: Text(
-                  _submitting ? 'Savingâ€¦' : 'Confirm cargo operation',
+                  _submitting ? 'Saving…' : 'Confirm cargo operation',
                 ),
               ),
             ),

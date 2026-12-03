@@ -112,9 +112,19 @@ class _HarbourPaginatedTableState extends State<HarbourPaginatedTable> {
               runSpacing: 6,
               crossAxisAlignment: WrapCrossAlignment.center,
               children: [
+                if (!serverPaged)
+                  Text(
+                    rowCount == 0
+                        ? '0 records'
+                        : '${firstRow + 1}–$lastRow of $rowCount records',
+                    style: const TextStyle(
+                      fontSize: 12,
+                      color: Color(0xFF62717E),
+                    ),
+                  ),
                 const Text(
                   'Rows per page',
-                  style: TextStyle(fontSize: 11, color: Color(0xFF62717E)),
+                  style: TextStyle(fontSize: 12, color: Color(0xFF62717E)),
                 ),
                 DropdownButtonHideUnderline(
                   child: DropdownButton<int>(
@@ -140,14 +150,17 @@ class _HarbourPaginatedTableState extends State<HarbourPaginatedTable> {
                   ),
                 ),
                 IconButton(
-                  visualDensity: VisualDensity.compact,
+                  constraints: const BoxConstraints(
+                    minWidth: 44,
+                    minHeight: 44,
+                  ),
                   tooltip: 'Previous page',
                   onPressed: pageIndex == 0
                       ? null
                       : () => _changePage(pageIndex - 1),
                   icon: const Icon(Icons.chevron_left_rounded),
                 ),
-                const Text('Page', style: TextStyle(fontSize: 11)),
+                const Text('Page', style: TextStyle(fontSize: 12)),
                 DropdownButtonHideUnderline(
                   child: DropdownButton<int>(
                     value: pageIndex + 1,
@@ -164,9 +177,12 @@ class _HarbourPaginatedTableState extends State<HarbourPaginatedTable> {
                     },
                   ),
                 ),
-                Text('of $pageCount', style: const TextStyle(fontSize: 11)),
+                Text('of $pageCount', style: const TextStyle(fontSize: 12)),
                 IconButton(
-                  visualDensity: VisualDensity.compact,
+                  constraints: const BoxConstraints(
+                    minWidth: 44,
+                    minHeight: 44,
+                  ),
                   tooltip: 'Next page',
                   onPressed: pageIndex >= pageCount - 1
                       ? null

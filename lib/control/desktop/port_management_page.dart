@@ -1,9 +1,11 @@
+import '../../api/port_api.dart';
+import '../../api/harbour_api.dart' show HarbourApiException;
 import 'package:flutter/material.dart';
 import '../control_models.dart';
 import '../control_common.dart';
 import '../../administration/action_dialog.dart';
 
-/// Preview-only editor until the infrastructure service is available.
+/// Port hierarchy backed by the current tenant, with a separate offline preview.
 class PortManagementPage extends StatefulWidget {
   const PortManagementPage({
     super.key,
@@ -11,10 +13,14 @@ class PortManagementPage extends StatefulWidget {
     required this.onChanged,
     this.storage = false,
     this.onRefresh,
+    this.gateway,
+    this.connected = false,
   });
   final List<InfrastructureRecord> records;
   final ValueChanged<List<InfrastructureRecord>> onChanged;
   final bool storage;
+  final PortGateway? gateway;
+  final bool connected;
   final Future<void> Function()? onRefresh;
   @override
   State<PortManagementPage> createState() => _PortManagementPageState();
@@ -25,9 +31,221 @@ class _PortManagementPageState extends State<PortManagementPage> {
   int? _selectedPortId;
   String _query = '';
   bool _refreshing = false;
+  String? _loadError;
+  int _loadVersion = 0;
+  bool get _live => widget.connected || widget.gateway != null;
+
+  @override
+  void initState() {
+    super.initState();
+    if (_live) {
+      _records = [];
+      _loadPorts();
+    }
+  }
+
+  Future<void> _loadPorts() async {
+    final gateway = widget.gateway;
+    if (gateway == null) return;
+    final version = ++_loadVersion;
+    setState(() {
+      _refreshing = true;
+      _loadError = null;
+    });
+    try {
+      final records = await gateway.loadPorts();
+      if (!mounted ||
+          version != _loadVersion ||
+          !identical(widget.gateway, gateway)) {
+        return;
+      }
+      setState(() => _records = records);
+    } catch (error) {
+      if (mounted && version == _loadVersion) {
+        setState(() => _loadError = HarbourApiException.from(error).message);
+      }
+    } finally {
+      if (mounted && version == _loadVersion) {
+        setState(() => _refreshing = false);
+      }
+    }
+  }
+
+  Future<void> _serverForm(
+    String type, {
+    InfrastructureRecord? record,
+    InfrastructureRecord? parent,
+  }) async {
+    final gateway = widget.gateway!;
+    final name = TextEditingController(text: record?.name ?? '');
+    final identification = TextEditingController(
+      text: record?.identification ?? '',
+    );
+    final dwt = TextEditingController(
+      text: record?.maximumDwt?.toString() ?? '',
+    );
+    final length = TextEditingController(
+      text: record?.maximumLength?.toString() ?? '',
+    );
+    final draft = TextEditingController(
+      text: record?.maximumDraft?.toString() ?? '',
+    );
+    var terminalType = record?.terminalType ?? 'Cargo';
+    String? number(String? value, {bool required = false}) {
+      if (value == null || value.trim().isEmpty) {
+        return required ? 'This field is required.' : null;
+      }
+      final parsed = int.tryParse(value.trim());
+      final min = type == 'Channel' ? 2 : 1;
+      return parsed == null || parsed < min || parsed > 2147483647
+          ? 'Enter a whole number from $min to 2147483647.'
+          : null;
+    }
+
+    final saved = await showDialog<bool>(
+      context: context,
+      builder: (_) => ActionDialog(
+        title: record == null
+            ? (type == 'Port' ? 'Create port' : 'Add $type')
+            : 'Edit $type',
+        submitLabel: record == null ? 'Create' : 'Save changes',
+        controllers: [name, identification, dwt, length, draft],
+        fields: [
+          if (type != 'Port')
+            Text('Parent: ${parent?.name ?? record?.locationLabel}'),
+          TextFormField(
+            controller: name,
+            decoration: const InputDecoration(labelText: 'Name'),
+            validator: requiredText,
+          ),
+          if (type == 'Terminal')
+            DropdownButtonFormField<String>(
+              initialValue: terminalType,
+              isExpanded: true,
+              decoration: const InputDecoration(labelText: 'Terminal type'),
+              items: [
+                'Cargo',
+                'Passenger',
+              ].map((v) => DropdownMenuItem(value: v, child: Text(v))).toList(),
+              onChanged: (v) {
+                if (v != null) terminalType = v;
+              },
+            )
+          else
+            TextFormField(
+              controller: identification,
+              decoration: InputDecoration(
+                labelText: type == 'Port' ? 'Callsign' : 'Identification',
+              ),
+              validator: (v) {
+                final required = requiredText(v);
+                if (required != null) return required;
+                return (type == 'Port' || type == 'Wharf') &&
+                        v!.trim().length < 2
+                    ? 'Enter at least 2 characters.'
+                    : null;
+              },
+            ),
+          if (type == 'Berth')
+            TextFormField(
+              controller: dwt,
+              keyboardType: TextInputType.number,
+              decoration: const InputDecoration(labelText: 'Maximum DWT'),
+              validator: (v) => number(v, required: true),
+            ),
+          if (type == 'Channel' || type == 'Anchorage') ...[
+            TextFormField(
+              controller: length,
+              keyboardType: TextInputType.number,
+              decoration: const InputDecoration(
+                labelText: 'Maximum length (m, optional)',
+              ),
+              validator: number,
+            ),
+            TextFormField(
+              controller: draft,
+              keyboardType: TextInputType.number,
+              decoration: const InputDecoration(
+                labelText: 'Maximum draft depth (m, optional)',
+              ),
+              validator: number,
+            ),
+          ],
+        ],
+        submit: () => gateway.saveFacility(
+          InfrastructureRecord(
+            id: record?.id ?? 0,
+            type: type,
+            name: name.text.trim(),
+            identification: type == 'Terminal'
+                ? terminalType
+                : identification.text.trim(),
+            locationLabel: parent?.name ?? record?.locationLabel ?? '—',
+            parentId: parent?.id ?? record?.parentId,
+            parentType: parent?.type ?? record?.parentType,
+            terminalType: type == 'Terminal' ? terminalType : null,
+            maximumDwt: int.tryParse(dwt.text.trim()),
+            maximumLength: int.tryParse(length.text.trim()),
+            maximumDraft: int.tryParse(draft.text.trim()),
+            currentUsage: 0,
+            usageLimit: 0,
+          ),
+          create: record == null,
+        ),
+      ),
+    );
+    // A refresh failure must not turn a successful create into a duplicate retry.
+    if (saved == true && mounted && identical(gateway, widget.gateway)) {
+      await _loadPorts();
+    }
+  }
+
+  Future<void> _serverDelete(InfrastructureRecord record) async {
+    final gateway = widget.gateway!;
+    final children = _records.where((r) => r.isChildOf(record)).toList();
+    if (children.isNotEmpty) {
+      await showDialog<void>(
+        context: context,
+        builder: (context) => AlertDialog(
+          title: const Text('Remove child facilities first'),
+          content: Text(
+            '${record.name} still contains ${children.length} linked facility(s). Remove or reassign them first.',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context),
+              child: const Text('Close'),
+            ),
+          ],
+        ),
+      );
+      return;
+    }
+    final deleted = await showDialog<bool>(
+      context: context,
+      builder: (_) => ActionDialog(
+        title: 'Delete ${record.type}?',
+        submitLabel: 'Delete',
+        fields: [
+          Text(
+            'Delete "${record.name}"? This record will no longer appear in the active port list.',
+          ),
+        ],
+        submit: () => gateway.deleteFacility(record),
+      ),
+    );
+    if (deleted == true && mounted && identical(gateway, widget.gateway)) {
+      await _loadPorts();
+    }
+  }
 
   Future<void> _refresh() async {
-    if (_refreshing || widget.onRefresh == null) return;
+    if (_refreshing) return;
+    if (_live) {
+      await _loadPorts();
+      return;
+    }
+    if (widget.onRefresh == null) return;
     setState(() => _refreshing = true);
     try {
       await widget.onRefresh!();
@@ -45,13 +263,24 @@ class _PortManagementPageState extends State<PortManagementPage> {
   @override
   void didUpdateWidget(covariant PortManagementPage oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (!identical(oldWidget.records, widget.records)) {
+    if (!identical(oldWidget.gateway, widget.gateway) ||
+        oldWidget.connected != widget.connected) {
+      _loadVersion++;
+      _selectedPortId = null;
+      _records = _live ? [] : widget.records;
+      _loadPorts();
+    }
+    if (!_live && !identical(oldWidget.records, widget.records)) {
       _records = widget.records;
     }
   }
 
   static const storageTypes = {'Warehouse', 'Container Yard', 'Liquid Tank'};
   Future<void> _edit(InfrastructureRecord record) async {
+    if (_live) {
+      await _serverForm(record.type, record: record);
+      return;
+    }
     final name = TextEditingController(text: record.name),
         identification = TextEditingController(text: record.identification);
     await showDialog<bool>(
@@ -110,6 +339,7 @@ class _PortManagementPageState extends State<PortManagementPage> {
   String? _validateName(String? value, {InfrastructureRecord? current}) {
     final error = requiredText(value);
     if (error != null) return error;
+    if (_live) return null;
     // Preview records identify parents by name, so ambiguous names are not allowed.
     if (_records.any(
       (r) =>
@@ -148,6 +378,10 @@ class _PortManagementPageState extends State<PortManagementPage> {
   }
 
   Future<void> _add(InfrastructureRecord parent, String type) async {
+    if (_live) {
+      await _serverForm(type, parent: parent);
+      return;
+    }
     final name = TextEditingController();
     final identification = TextEditingController();
     await showDialog<bool>(
@@ -192,6 +426,10 @@ class _PortManagementPageState extends State<PortManagementPage> {
   }
 
   Future<void> _delete(InfrastructureRecord record) async {
+    if (_live) {
+      await _serverDelete(record);
+      return;
+    }
     final children = _records
         .where(
           (r) =>
@@ -234,6 +472,10 @@ class _PortManagementPageState extends State<PortManagementPage> {
   }
 
   Future<void> _create() async {
+    if (_live) {
+      await _serverForm('Port');
+      return;
+    }
     final storage = widget.storage;
     final name = TextEditingController();
     final identification = TextEditingController();
@@ -339,6 +581,11 @@ class _PortManagementPageState extends State<PortManagementPage> {
 
   @override
   Widget build(BuildContext context) {
+    if (_live && widget.gateway == null) {
+      return const Center(
+        child: Text('Port service is not available for this connection.'),
+      );
+    }
     final query = _query.trim().toLowerCase();
     final selected = widget.storage
         ? null
@@ -359,15 +606,35 @@ class _PortManagementPageState extends State<PortManagementPage> {
     return ListView(
       padding: const EdgeInsets.all(24),
       children: [
-        const Card(
-          child: Padding(
-            padding: EdgeInsets.all(16),
-            child: Text(
-              'UI preview · sample infrastructure data. Changes remain in this sign-in only; the server connection will be added later.',
+        if (!_live)
+          const Card(
+            child: Padding(
+              padding: EdgeInsets.all(16),
+              child: Text(
+                'UI preview · sample infrastructure data. Changes remain in this sign-in only; the server connection will be added later.',
+              ),
             ),
           ),
-        ),
-        const SizedBox(height: 16),
+        if (!_live) const SizedBox(height: 16),
+        if (_loadError != null) ...[
+          Card(
+            child: Padding(
+              padding: const EdgeInsets.all(16),
+              child: Row(
+                children: [
+                  Expanded(child: Text('Could not load ports: $_loadError')),
+                  TextButton.icon(
+                    onPressed: _refreshing ? null : _refresh,
+                    icon: const Icon(Icons.refresh),
+                    label: const Text('Retry'),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          const SizedBox(height: 16),
+        ],
+        if (_refreshing) const LinearProgressIndicator(minHeight: 3),
         if (selected != null) ...[
           Align(
             alignment: Alignment.centerLeft,
@@ -382,6 +649,7 @@ class _PortManagementPageState extends State<PortManagementPage> {
             key: ValueKey('port-hierarchy-${selected.id}'),
             record: selected,
             records: _records,
+            onEdit: _live ? _edit : null,
             onSave: _save,
             onAdd: _add,
             onDelete: _delete,
@@ -420,12 +688,13 @@ class _PortManagementPageState extends State<PortManagementPage> {
                       ),
                     ),
                     IconButton.filledTonal(
-                      tooltip: widget.onRefresh == null
+                      tooltip: !_live && widget.onRefresh == null
                           ? 'Refresh unavailable: server connection has not been added'
                           : widget.storage
                           ? 'Refresh storage'
                           : 'Refresh ports',
-                      onPressed: widget.onRefresh == null || _refreshing
+                      onPressed:
+                          (!_live && widget.onRefresh == null) || _refreshing
                           ? null
                           : _refresh,
                       icon: const Icon(Icons.refresh_rounded),
@@ -433,7 +702,6 @@ class _PortManagementPageState extends State<PortManagementPage> {
                   ],
                 ),
                 const SizedBox(height: 16),
-                if (_refreshing) const LinearProgressIndicator(minHeight: 3),
                 if (records.isEmpty)
                   const Padding(
                     padding: EdgeInsets.all(16),
@@ -446,8 +714,11 @@ class _PortManagementPageState extends State<PortManagementPage> {
                       const DataColumn(label: Text('ID')),
                       if (widget.storage) const DataColumn(label: Text('TYPE')),
                       const DataColumn(label: Text('NAME')),
-                      const DataColumn(label: Text('IDENTIFICATION')),
-                      const DataColumn(label: Text('PARENT / LOCATION')),
+                      DataColumn(
+                        label: Text(_live ? 'CALLSIGN' : 'IDENTIFICATION'),
+                      ),
+                      if (!_live)
+                        const DataColumn(label: Text('PARENT / LOCATION')),
                       if (widget.storage)
                         const DataColumn(label: Text('USAGE / CAPACITY')),
                       const DataColumn(label: Text('ACTION')),
@@ -474,7 +745,7 @@ class _PortManagementPageState extends State<PortManagementPage> {
                                 ),
                               ),
                               DataCell(Text(record.identification)),
-                              DataCell(Text(record.locationLabel)),
+                              if (!_live) DataCell(Text(record.locationLabel)),
                               if (widget.storage)
                                 DataCell(
                                   Text(
@@ -518,6 +789,7 @@ class _PortDetails extends StatefulWidget {
     required this.onDelete,
     required this.validateName,
     this.ancestors = const {},
+    this.onEdit,
   });
   final InfrastructureRecord record;
   final List<InfrastructureRecord> records;
@@ -526,6 +798,7 @@ class _PortDetails extends StatefulWidget {
   final Future<void> Function(InfrastructureRecord) onDelete;
   final String? Function(String?, {InfrastructureRecord? current}) validateName;
   final Set<String> ancestors;
+  final Future<void> Function(InfrastructureRecord)? onEdit;
   @override
   State<_PortDetails> createState() => _PortDetailsState();
 }
@@ -575,7 +848,7 @@ class _PortDetailsState extends State<_PortDetails> {
           (r) =>
               r.type != 'Port' &&
               !_PortManagementPageState.storageTypes.contains(r.type) &&
-              r.locationLabel == record.name &&
+              r.isChildOf(record) &&
               !path.contains('${r.type}:${r.id}'),
         )
         .toList();
@@ -696,46 +969,61 @@ class _PortDetailsState extends State<_PortDetails> {
                               color: Color(0xFF1C2E3D),
                             ),
                             decoration: fieldDecoration.copyWith(
-                              labelText: 'Identification',
+                              labelText: widget.onEdit == null
+                                  ? 'Identification'
+                                  : record.type == 'Port'
+                                  ? 'Callsign'
+                                  : record.type == 'Terminal'
+                                  ? 'Terminal type'
+                                  : 'Identification',
                               prefixIcon: const Icon(Icons.tag, size: 21),
                             ),
                             validator: requiredText,
                           ),
                         ),
-                        SizedBox(
-                          width: constraints.maxWidth,
-                          child: TextFormField(
-                            controller: _location,
-                            readOnly: !_editing || record.type != 'Port',
-                            style: const TextStyle(
-                              fontSize: 16,
-                              color: Color(0xFF536273),
-                            ),
-                            decoration: fieldDecoration.copyWith(
-                              fillColor: record.type != 'Port'
-                                  ? const Color(0xFFF7F9FC)
-                                  : fieldDecoration.fillColor,
-                              prefixIcon: Icon(
-                                record.type == 'Port'
-                                    ? Icons.location_on_outlined
-                                    : Icons.account_tree_outlined,
-                                size: 21,
+                        if (widget.onEdit == null || record.type != 'Port')
+                          SizedBox(
+                            width: constraints.maxWidth,
+                            child: TextFormField(
+                              controller: _location,
+                              readOnly: !_editing || record.type != 'Port',
+                              style: const TextStyle(
+                                fontSize: 16,
+                                color: Color(0xFF536273),
                               ),
-                              labelText: record.type == 'Port'
-                                  ? 'Location'
-                                  : 'Parent',
-                              suffixIcon: record.type != 'Port'
-                                  ? const Icon(Icons.lock_outline, size: 18)
-                                  : null,
+                              decoration: fieldDecoration.copyWith(
+                                fillColor: record.type != 'Port'
+                                    ? const Color(0xFFF7F9FC)
+                                    : fieldDecoration.fillColor,
+                                prefixIcon: Icon(
+                                  record.type == 'Port'
+                                      ? Icons.location_on_outlined
+                                      : Icons.account_tree_outlined,
+                                  size: 21,
+                                ),
+                                labelText: record.type == 'Port'
+                                    ? 'Location'
+                                    : 'Parent',
+                                suffixIcon: record.type != 'Port'
+                                    ? const Icon(Icons.lock_outline, size: 18)
+                                    : null,
+                              ),
+                              validator: requiredText,
                             ),
-                            validator: requiredText,
                           ),
-                        ),
                       ],
                     );
                   },
                 ),
               ),
+              if (widget.onEdit != null) ...[
+                if (record.maximumDwt != null)
+                  Text('Maximum DWT: ${record.maximumDwt}'),
+                if (record.maximumLength != null)
+                  Text('Maximum length: ${record.maximumLength} m'),
+                if (record.maximumDraft != null)
+                  Text('Maximum draft depth: ${record.maximumDraft} m'),
+              ],
               const SizedBox(height: 20),
               Wrap(
                 spacing: 8,
@@ -768,7 +1056,9 @@ class _PortDetailsState extends State<_PortDetails> {
                     ),
                   ] else ...[
                     OutlinedButton.icon(
-                      onPressed: () => setState(() => _editing = true),
+                      onPressed: widget.onEdit != null
+                          ? () => widget.onEdit!(record)
+                          : () => setState(() => _editing = true),
                       icon: const Icon(Icons.edit_outlined),
                       label: Text('Edit ${record.type}'),
                     ),
@@ -778,7 +1068,7 @@ class _PortDetailsState extends State<_PortDetails> {
                         icon: const Icon(Icons.add),
                         label: Text('Add $type'),
                       ),
-                    if (record.type != 'Port')
+                    if (record.type != 'Port' || widget.onEdit != null)
                       TextButton.icon(
                         style: TextButton.styleFrom(
                           foregroundColor: colors.error,
@@ -824,6 +1114,7 @@ class _PortDetailsState extends State<_PortDetails> {
                           record: child,
                           records: widget.records,
                           ancestors: path,
+                          onEdit: widget.onEdit,
                           onSave: widget.onSave,
                           onAdd: widget.onAdd,
                           onDelete: widget.onDelete,
