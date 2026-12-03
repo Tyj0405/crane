@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import '../desktop/common.dart' show SectionCard, StatusChip;
+
 class MobileSectionCard extends StatelessWidget {
   const MobileSectionCard({
     super.key,
@@ -15,45 +17,11 @@ class MobileSectionCard extends StatelessWidget {
   final Widget? action;
 
   @override
-  Widget build(BuildContext context) => Card(
-    child: Padding(
-      padding: const EdgeInsets.all(15),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      title,
-                      style: const TextStyle(
-                        color: Color(0xFF213341),
-                        fontWeight: FontWeight.w800,
-                        fontSize: 14,
-                      ),
-                    ),
-                    if (subtitle != null)
-                      Text(
-                        subtitle!,
-                        style: const TextStyle(
-                          color: Color(0xFF7E8B97),
-                          fontSize: 10,
-                        ),
-                      ),
-                  ],
-                ),
-              ),
-              ?action,
-            ],
-          ),
-          const SizedBox(height: 12),
-          child,
-        ],
-      ),
-    ),
+  Widget build(BuildContext context) => SectionCard(
+    title: title,
+    subtitle: subtitle,
+    action: action,
+    child: child,
   );
 }
 
@@ -64,17 +32,7 @@ class MobileStatusPill extends StatelessWidget {
   final Color color;
 
   @override
-  Widget build(BuildContext context) => Container(
-    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-    decoration: BoxDecoration(
-      color: color.withValues(alpha: 0.12),
-      borderRadius: BorderRadius.circular(20),
-    ),
-    child: Text(
-      label,
-      style: TextStyle(color: color, fontSize: 9, fontWeight: FontWeight.w800),
-    ),
-  );
+  Widget build(BuildContext context) => StatusChip(label: label, color: color);
 }
 
 class MobileMockNotice extends StatelessWidget {
@@ -101,7 +59,11 @@ class MobileMockNotice extends StatelessWidget {
         Expanded(
           child: Text(
             message,
-            style: const TextStyle(color: Color(0xFF41646C), fontSize: 10),
+            style: const TextStyle(
+              color: Color(0xFF41646C),
+              fontSize: 12,
+              height: 1.5,
+            ),
           ),
         ),
       ],

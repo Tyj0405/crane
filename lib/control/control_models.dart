@@ -127,6 +127,12 @@ class InfrastructureRecord {
     required this.locationLabel,
     required this.currentUsage,
     required this.usageLimit,
+    this.parentId,
+    this.parentType,
+    this.terminalType,
+    this.maximumDwt,
+    this.maximumLength,
+    this.maximumDraft,
   });
 
   final int id;
@@ -136,6 +142,16 @@ class InfrastructureRecord {
   final String locationLabel;
   final int currentUsage;
   final int usageLimit;
+  final int? parentId;
+  final String? parentType;
+  final String? terminalType;
+  final int? maximumDwt;
+  final int? maximumLength;
+  final int? maximumDraft;
+
+  bool isChildOf(InfrastructureRecord parent) => parentId != null
+      ? parentId == parent.id && parentType == parent.type
+      : locationLabel == parent.name;
 
   double get usageRatio =>
       usageLimit == 0 ? 0 : (currentUsage / usageLimit).clamp(0, 1);

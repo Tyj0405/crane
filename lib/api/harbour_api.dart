@@ -1,3 +1,4 @@
+import 'port_api.dart';
 import 'administration_api.dart';
 import 'account_security_api.dart';
 import '../gen/harbour/tenant/v1/service.connect.client.dart';
@@ -30,6 +31,7 @@ import 'package:protobuf/well_known_types/google/protobuf/field_mask.pb.dart'
 
 import '../gen/harbour/account/v1/service.connect.client.dart';
 import '../gen/harbour/account/v1/service.pb.dart' as accountv1;
+import '../gen/harbour/types/v1/sort.pbenum.dart' as sortv1;
 import '../gen/harbour/auth/v1/service.connect.client.dart';
 import '../gen/harbour/auth/v1/service.pb.dart' as authv1;
 import '../gen/harbour/types/v1/two_factor.pb.dart' as typesv1;
@@ -391,7 +393,8 @@ abstract interface class AdministrationSource {
   Future<HarbourGateway> impersonateUser(int id);
 }
 
-final class HarbourApi implements HarbourGateway, AdministrationSource {
+final class HarbourApi
+    implements HarbourGateway, AdministrationSource, PortSource {
   HarbourApi(
     String serverAddress, {
     this._original,
@@ -407,6 +410,7 @@ final class HarbourApi implements HarbourGateway, AdministrationSource {
       httpClient: _httpClient,
       interceptors: [_authorizationInterceptor(), _jwtRefreshInterceptor()],
     );
+    ports = ConnectPortGateway(_transport);
     administration = ConnectAdministrationGateway(_transport);
     reports = ConnectReportGateway(ReportServiceClient(_transport));
     _authClient = AuthServiceClient(_transport);
@@ -549,6 +553,8 @@ final class HarbourApi implements HarbourGateway, AdministrationSource {
   late final CompanyGateway companies;
   @override
   late final ReportGateway reports;
+  @override
+  late final PortGateway ports;
 
   @override
   Future<dashboardv1.GetOperationalResourceCountsResponse>
@@ -739,7 +745,11 @@ final class ConnectAccountGateway
       final history = impersonating
           ? accountv1.ViewAccountLoginHistoryResponse()
           : await _client.viewAccountLoginHistory(
-              accountv1.ViewAccountLoginHistoryRequest(),
+              accountv1.ViewAccountLoginHistoryRequest(
+                sorting: accountv1.AccountLoginHistorySorting(
+                  createdAt: sortv1.SortOrder.SORT_ORDER_DESCENDING,
+                ),
+              ),
             );
       accountv1.ViewAccountTwoFactorResponse? securityMethods;
       try {

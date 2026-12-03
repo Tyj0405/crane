@@ -17,7 +17,7 @@ class StatusChip extends StatelessWidget {
     ),
     child: Text(
       label,
-      style: TextStyle(color: color, fontSize: 10, fontWeight: FontWeight.w800),
+      style: TextStyle(color: color, fontSize: 11, fontWeight: FontWeight.w700),
     ),
   );
 }
@@ -87,13 +87,17 @@ class MetricCard extends StatelessWidget {
                       ),
                     ),
                     const SizedBox(height: 4),
-                    Text(
-                      helper,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        color: Color(0xFF91A0AD),
-                        fontSize: 10,
+                    SizedBox(
+                      height: MediaQuery.textScalerOf(context).scale(12) * 2.8,
+                      child: Text(
+                        helper,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          color: Color(0xFF667788),
+                          fontSize: 12,
+                          height: 1.4,
+                        ),
                       ),
                     ),
                   ],
@@ -124,50 +128,59 @@ class SectionCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Card(
     child: Padding(
-      padding: const EdgeInsets.all(18),
+      padding: EdgeInsets.all(MediaQuery.sizeOf(context).width < 600 ? 16 : 20),
       child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.center,
-            children: [
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
+          Builder(
+            builder: (context) {
+              final heading = Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    title,
+                    style: const TextStyle(
+                      color: Color(0xFF1C2E3D),
+                      fontSize: 17,
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
+                  if (subtitle != null) ...[
+                    const SizedBox(height: 5),
                     Text(
-                      title,
+                      subtitle!,
                       style: const TextStyle(
-                        color: Color(0xFF1C2E3D),
-                        fontSize: 16,
-                        fontWeight: FontWeight.w800,
+                        color: Color(0xFF667788),
+                        fontSize: 12,
+                        height: 1.45,
                       ),
                     ),
-                    if (subtitle != null) ...[
-                      const SizedBox(height: 3),
-                      Text(
-                        subtitle!,
-                        style: const TextStyle(
-                          color: Color(0xFF82909D),
-                          fontSize: 11,
-                        ),
-                      ),
-                    ],
                   ],
-                ),
-              ),
-              if (action != null) ...[
-                const SizedBox(width: 12),
-                Flexible(
-                  child: Align(
-                    alignment: Alignment.centerRight,
-                    child: action!,
-                  ),
-                ),
-              ],
-            ],
+                ],
+              );
+              if (MediaQuery.sizeOf(context).width < 600 && action != null) {
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [heading, const SizedBox(height: 12), action!],
+                );
+              }
+              return Row(
+                children: [
+                  Expanded(child: heading),
+                  if (action != null) ...[
+                    const SizedBox(width: 16),
+                    Flexible(
+                      child: Align(
+                        alignment: Alignment.centerRight,
+                        child: action!,
+                      ),
+                    ),
+                  ],
+                ],
+              );
+            },
           ),
-          const SizedBox(height: 14),
+          const SizedBox(height: 18),
           child,
         ],
       ),
@@ -222,9 +235,17 @@ class EmptyState extends StatelessWidget {
       children: [
         Icon(icon, size: 46, color: const Color(0xFF9AABB8)),
         const SizedBox(height: 12),
-        Text(title, style: const TextStyle(fontWeight: FontWeight.w800)),
+        Text(
+          title,
+          textAlign: TextAlign.center,
+          style: const TextStyle(fontWeight: FontWeight.w800),
+        ),
         const SizedBox(height: 5),
-        Text(message, style: const TextStyle(color: Color(0xFF7B8996))),
+        Text(
+          message,
+          textAlign: TextAlign.center,
+          style: const TextStyle(color: Color(0xFF667788), height: 1.5),
+        ),
       ],
     ),
   );
