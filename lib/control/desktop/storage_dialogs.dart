@@ -213,6 +213,7 @@ class _StorageEditorState extends State<StorageEditor> {
           type: _type,
           name: _name.text.trim(),
           identification: '',
+          area: null,  // TODO:
           parentId: _wharfId,
           parentType: 'Wharf',
           locationLabel:

@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:connectrpc/connect.dart' as connect;
 import 'package:fixnum/fixnum.dart';
 import 'package:protobuf/well_known_types/google/protobuf/field_mask.pb.dart';
@@ -93,6 +95,7 @@ final class ConnectStorageGateway implements StorageGateway {
               type: type,
               name: item.name,
               identification: '',
+              area: item.area.isNotEmpty ? jsonDecode(utf8.decode(item.area)) : null,
               locationLabel: item.wharf.name.isEmpty
                   ? 'Unavailable'
                   : item.wharf.name,
@@ -136,6 +139,7 @@ final class ConnectStorageGateway implements StorageGateway {
     type: source.type,
     name: name,
     identification: '',
+    area: null,  // TODO:
     locationLabel: source.locationLabel,
     currentUsage: count,
     usageLimit: capacity,

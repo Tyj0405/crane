@@ -1,8 +1,11 @@
 import '../../api/storage_api.dart';
 import 'storage_dialogs.dart';
+import 'package:latlong2/latlong.dart';
+
 import '../../api/port_api.dart';
 import '../../api/harbour_api.dart' show HarbourApiException;
 import 'package:flutter/material.dart';
+import '../../widgets/area_picker.dart';
 import '../control_models.dart';
 import '../control_common.dart';
 import '../../administration/action_dialog.dart';
@@ -146,6 +149,7 @@ class _PortManagementPageState extends State<PortManagementPage> {
           ? 'Enter a whole number from $min to 2147483647.'
           : null;
     }
+    List<LatLng> polyPoints = record?.area != null ? convertFromGeoJsonMultiPolygon(record!.area!) ?? [] : [];
 
     final saved = await showDialog<bool>(
       context: context,
@@ -191,6 +195,18 @@ class _PortManagementPageState extends State<PortManagementPage> {
                     : null;
               },
             ),
+          TextButton(onPressed: () async {
+            polyPoints = await showDialog<List<LatLng>>(
+              context: context,
+              builder: (BuildContext context) => Dialog(
+                child: AreaPicker(
+                  center: LatLng(3.051158137869781, 101.35611215220187),
+                  zoom: 15,
+                  polyPoints: polyPoints,
+                ),
+              ),
+            ) ?? polyPoints;
+          }, child: const Text('Choose area')),
           if (type == 'Berth')
             TextFormField(
               controller: dwt,
@@ -226,6 +242,7 @@ class _PortManagementPageState extends State<PortManagementPage> {
                 ? terminalType
                 : identification.text.trim(),
             locationLabel: parent?.name ?? record?.locationLabel ?? '—',
+            area: convertGeoJsonMultiPolygon(polyPoints),
             parentId: parent?.id ?? record?.parentId,
             parentType: parent?.type ?? record?.parentType,
             terminalType: type == 'Terminal' ? terminalType : null,
@@ -369,6 +386,7 @@ class _PortManagementPageState extends State<PortManagementPage> {
                   locationLabel: r.locationLabel == record.name
                       ? name.text
                       : r.locationLabel,
+                  area: r.area,
                   currentUsage: r.currentUsage,
                   usageLimit: r.usageLimit,
                 ),
@@ -420,6 +438,7 @@ class _PortManagementPageState extends State<PortManagementPage> {
               : r.locationLabel == record.name
               ? name
               : r.locationLabel,
+          area: r.area,
           currentUsage: r.currentUsage,
           usageLimit: r.usageLimit,
         );
@@ -466,6 +485,7 @@ class _PortManagementPageState extends State<PortManagementPage> {
               name: name.text.trim(),
               identification: identification.text.trim(),
               locationLabel: parent.name,
+              area: null,
               currentUsage: 0,
               usageLimit: 0,
             ),
@@ -616,6 +636,7 @@ class _PortManagementPageState extends State<PortManagementPage> {
               name: name.text.trim(),
               identification: identification.text.trim(),
               locationLabel: storage ? parent!.name : location.text.trim(),
+              area: null,
               currentUsage: 0,
               usageLimit: storage ? int.parse(capacity.text.trim()) : 0,
             ),
