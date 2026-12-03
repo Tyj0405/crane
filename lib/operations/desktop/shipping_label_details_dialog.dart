@@ -182,7 +182,7 @@ class _ShippingLabelDetailsDialogState
         ListTile(
           contentPadding: EdgeInsets.zero,
           leading: const Icon(Icons.inventory_2_outlined),
-          title: Text('CGO-${item.cargoId} Â· ${item.cargoName}'),
+          title: Text('CGO-${item.cargoId} · ${item.cargoName}'),
           subtitle: Text(item.remarks ?? 'No item remarks'),
           trailing: Text(
             '${item.images.length + item.pendingImages.length} image(s)',
@@ -252,12 +252,12 @@ class _ShippingLabelDetailsDialogState
                   (route) =>
                       '${route.orderNo}. ${route.addressLabel}${route.callsign == null ? '' : ' (${route.callsign})'}',
                 )
-                .join(' â†’ '),
+                .join(' → '),
           ),
           _detail('Created at', formatDateTime(label.createdAt)),
           _detail(
             'Remarks',
-            label.remarks?.isNotEmpty == true ? label.remarks! : 'â€”',
+            label.remarks?.isNotEmpty == true ? label.remarks! : '—',
           ),
           const SizedBox(height: 16),
           const Text(

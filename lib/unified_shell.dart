@@ -1,3 +1,4 @@
+import 'api/port_api.dart';
 import 'dashboard_layout_store.dart';
 import 'administration/users_page.dart';
 import 'control/desktop/port_management_page.dart';
@@ -1370,6 +1371,9 @@ class _UnifiedHarbourShellState extends State<UnifiedHarbourShell> {
       vessels: _vessels,
     ),
     HarbourSection.port => PortManagementPage(
+      key: const ValueKey('port-management'),
+      connected: _api != null,
+      gateway: _api is PortSource ? (_api as PortSource).ports : null,
       records: _infrastructurePreview,
       onChanged: (value) => setState(() => _infrastructurePreview = value),
     ),
@@ -1399,6 +1403,7 @@ class _UnifiedHarbourShellState extends State<UnifiedHarbourShell> {
       vessels: _vessels,
     ),
     HarbourSection.storage => PortManagementPage(
+      key: const ValueKey('storage-management'),
       storage: true,
       records: _infrastructurePreview,
       onChanged: (value) => setState(() => _infrastructurePreview = value),
