@@ -1,3 +1,4 @@
+import 'storage_api.dart';
 import 'port_api.dart';
 import 'administration_api.dart';
 import 'account_security_api.dart';
@@ -394,7 +395,7 @@ abstract interface class AdministrationSource {
 }
 
 final class HarbourApi
-    implements HarbourGateway, AdministrationSource, PortSource {
+    implements HarbourGateway, AdministrationSource, PortSource, StorageSource {
   HarbourApi(
     String serverAddress, {
     this._original,
@@ -432,6 +433,7 @@ final class HarbourApi
     tasks = ConnectTaskGateway(TaskServiceClient(_transport));
     cargo = ConnectCargoGateway(CargoServiceClient(_transport));
     containers = ConnectContainerGateway(ContainerServiceClient(_transport));
+    storage = ConnectStorageGateway(_transport, ports, cargo, containers);
     shipping = ConnectShippingGateway(
       ShippingListServiceClient(_transport),
       ShippingMovementServiceClient(_transport),
@@ -555,6 +557,8 @@ final class HarbourApi
   late final ReportGateway reports;
   @override
   late final PortGateway ports;
+  @override
+  late final StorageGateway storage;
 
   @override
   Future<dashboardv1.GetOperationalResourceCountsResponse>

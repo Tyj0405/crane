@@ -1,4 +1,8 @@
+import 'dart:convert';
+
+import 'package:crane/widgets/area_picker.dart';
 import 'package:flutter/material.dart';
+import 'package:latlong2/latlong.dart';
 
 enum VesselNavigationStatus { underway, docking, anchored, moored }
 
@@ -125,6 +129,7 @@ class InfrastructureRecord {
     required this.name,
     required this.identification,
     required this.locationLabel,
+    required this.area,
     required this.currentUsage,
     required this.usageLimit,
     this.parentId,
@@ -140,6 +145,7 @@ class InfrastructureRecord {
   final String name;
   final String identification;
   final String locationLabel;
+  final Map<String, Object?>? area;
   final int currentUsage;
   final int usageLimit;
   final int? parentId;
@@ -155,6 +161,10 @@ class InfrastructureRecord {
 
   double get usageRatio =>
       usageLimit == 0 ? 0 : (currentUsage / usageLimit).clamp(0, 1);
+
+  List<int>? get areaByteString => area != null ? utf8.encode(jsonEncode(area)) : null;
+
+  List<LatLng>? get areaPolyPoints => area != null ? convertFromGeoJsonMultiPolygon(area!) : null;
 }
 
 class VesselRecord {

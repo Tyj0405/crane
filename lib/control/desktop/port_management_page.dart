@@ -1,6 +1,11 @@
+import '../../api/storage_api.dart';
+import 'storage_dialogs.dart';
+import 'package:latlong2/latlong.dart';
+
 import '../../api/port_api.dart';
 import '../../api/harbour_api.dart' show HarbourApiException;
 import 'package:flutter/material.dart';
+import '../../widgets/area_picker.dart';
 import '../control_models.dart';
 import '../control_common.dart';
 import '../../administration/action_dialog.dart';
@@ -14,12 +19,14 @@ class PortManagementPage extends StatefulWidget {
     this.storage = false,
     this.onRefresh,
     this.gateway,
+    this.storageGateway,
     this.connected = false,
   });
   final List<InfrastructureRecord> records;
   final ValueChanged<List<InfrastructureRecord>> onChanged;
   final bool storage;
   final PortGateway? gateway;
+  final StorageGateway? storageGateway;
   final bool connected;
   final Future<void> Function()? onRefresh;
   @override
@@ -33,19 +40,22 @@ class _PortManagementPageState extends State<PortManagementPage> {
   bool _refreshing = false;
   String? _loadError;
   int _loadVersion = 0;
-  bool get _live => widget.connected || widget.gateway != null;
+  bool get _live =>
+      widget.connected ||
+      widget.gateway != null ||
+      widget.storageGateway != null;
 
   @override
   void initState() {
     super.initState();
     if (_live) {
       _records = [];
-      _loadPorts();
+      _loadRecords();
     }
   }
 
-  Future<void> _loadPorts() async {
-    final gateway = widget.gateway;
+  Future<void> _loadRecords() async {
+    final gateway = widget.storage ? widget.storageGateway : widget.gateway;
     if (gateway == null) return;
     final version = ++_loadVersion;
     setState(() {
@@ -53,10 +63,15 @@ class _PortManagementPageState extends State<PortManagementPage> {
       _loadError = null;
     });
     try {
-      final records = await gateway.loadPorts();
+      final records = widget.storage
+          ? await widget.storageGateway!.listStorages()
+          : await widget.gateway!.loadPorts();
       if (!mounted ||
           version != _loadVersion ||
-          !identical(widget.gateway, gateway)) {
+          !identical(
+            widget.storage ? widget.storageGateway : widget.gateway,
+            gateway,
+          )) {
         return;
       }
       setState(() => _records = records);
@@ -68,6 +83,39 @@ class _PortManagementPageState extends State<PortManagementPage> {
       if (mounted && version == _loadVersion) {
         setState(() => _refreshing = false);
       }
+    }
+  }
+
+  Future<void> _storageForm({
+    InfrastructureRecord? record,
+    bool contents = false,
+  }) async {
+    final gateway = widget.storageGateway!;
+    final saved = await showDialog<bool>(
+      context: context,
+      builder: (_) =>
+          StorageEditor(gateway: gateway, record: record, contents: contents),
+    );
+    if (saved == true && mounted && identical(widget.storageGateway, gateway)) {
+      await _loadRecords();
+    }
+  }
+
+  Future<void> _deleteStorage(InfrastructureRecord record) async {
+    final gateway = widget.storageGateway!;
+    final deleted = await showDialog<bool>(
+      context: context,
+      builder: (_) => ActionDialog(
+        title: 'Delete ${record.type}?',
+        submitLabel: 'Delete',
+        fields: [Text('Delete "${record.name}" from the active storage list?')],
+        submit: () => gateway.deleteStorage(record),
+      ),
+    );
+    if (deleted == true &&
+        mounted &&
+        identical(widget.storageGateway, gateway)) {
+      await _loadRecords();
     }
   }
 
@@ -101,6 +149,7 @@ class _PortManagementPageState extends State<PortManagementPage> {
           ? 'Enter a whole number from $min to 2147483647.'
           : null;
     }
+    List<LatLng> polyPoints = record?.area != null ? convertFromGeoJsonMultiPolygon(record!.area!) ?? [] : [];
 
     final saved = await showDialog<bool>(
       context: context,
@@ -146,6 +195,18 @@ class _PortManagementPageState extends State<PortManagementPage> {
                     : null;
               },
             ),
+          TextButton(onPressed: () async {
+            polyPoints = await showDialog<List<LatLng>>(
+              context: context,
+              builder: (BuildContext context) => Dialog(
+                child: AreaPicker(
+                  center: LatLng(3.051158137869781, 101.35611215220187),
+                  zoom: 15,
+                  polyPoints: polyPoints,
+                ),
+              ),
+            ) ?? polyPoints;
+          }, child: const Text('Choose area')),
           if (type == 'Berth')
             TextFormField(
               controller: dwt,
@@ -181,6 +242,7 @@ class _PortManagementPageState extends State<PortManagementPage> {
                 ? terminalType
                 : identification.text.trim(),
             locationLabel: parent?.name ?? record?.locationLabel ?? '—',
+            area: convertGeoJsonMultiPolygon(polyPoints),
             parentId: parent?.id ?? record?.parentId,
             parentType: parent?.type ?? record?.parentType,
             terminalType: type == 'Terminal' ? terminalType : null,
@@ -196,7 +258,7 @@ class _PortManagementPageState extends State<PortManagementPage> {
     );
     // A refresh failure must not turn a successful create into a duplicate retry.
     if (saved == true && mounted && identical(gateway, widget.gateway)) {
-      await _loadPorts();
+      await _loadRecords();
     }
   }
 
@@ -235,14 +297,14 @@ class _PortManagementPageState extends State<PortManagementPage> {
       ),
     );
     if (deleted == true && mounted && identical(gateway, widget.gateway)) {
-      await _loadPorts();
+      await _loadRecords();
     }
   }
 
   Future<void> _refresh() async {
     if (_refreshing) return;
     if (_live) {
-      await _loadPorts();
+      await _loadRecords();
       return;
     }
     if (widget.onRefresh == null) return;
@@ -263,12 +325,13 @@ class _PortManagementPageState extends State<PortManagementPage> {
   @override
   void didUpdateWidget(covariant PortManagementPage oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (!identical(oldWidget.gateway, widget.gateway) ||
+    if (!identical(oldWidget.storageGateway, widget.storageGateway) ||
+        !identical(oldWidget.gateway, widget.gateway) ||
         oldWidget.connected != widget.connected) {
       _loadVersion++;
       _selectedPortId = null;
       _records = _live ? [] : widget.records;
-      _loadPorts();
+      _loadRecords();
     }
     if (!_live && !identical(oldWidget.records, widget.records)) {
       _records = widget.records;
@@ -277,6 +340,10 @@ class _PortManagementPageState extends State<PortManagementPage> {
 
   static const storageTypes = {'Warehouse', 'Container Yard', 'Liquid Tank'};
   Future<void> _edit(InfrastructureRecord record) async {
+    if (_live && widget.storage) {
+      await _storageForm(record: record);
+      return;
+    }
     if (_live) {
       await _serverForm(record.type, record: record);
       return;
@@ -319,6 +386,7 @@ class _PortManagementPageState extends State<PortManagementPage> {
                   locationLabel: r.locationLabel == record.name
                       ? name.text
                       : r.locationLabel,
+                  area: r.area,
                   currentUsage: r.currentUsage,
                   usageLimit: r.usageLimit,
                 ),
@@ -370,6 +438,7 @@ class _PortManagementPageState extends State<PortManagementPage> {
               : r.locationLabel == record.name
               ? name
               : r.locationLabel,
+          area: r.area,
           currentUsage: r.currentUsage,
           usageLimit: r.usageLimit,
         );
@@ -416,6 +485,7 @@ class _PortManagementPageState extends State<PortManagementPage> {
               name: name.text.trim(),
               identification: identification.text.trim(),
               locationLabel: parent.name,
+              area: null,
               currentUsage: 0,
               usageLimit: 0,
             ),
@@ -472,6 +542,10 @@ class _PortManagementPageState extends State<PortManagementPage> {
   }
 
   Future<void> _create() async {
+    if (_live && widget.storage) {
+      await _storageForm();
+      return;
+    }
     if (_live) {
       await _serverForm('Port');
       return;
@@ -562,6 +636,7 @@ class _PortManagementPageState extends State<PortManagementPage> {
               name: name.text.trim(),
               identification: identification.text.trim(),
               locationLabel: storage ? parent!.name : location.text.trim(),
+              area: null,
               currentUsage: 0,
               usageLimit: storage ? int.parse(capacity.text.trim()) : 0,
             ),
@@ -581,9 +656,14 @@ class _PortManagementPageState extends State<PortManagementPage> {
 
   @override
   Widget build(BuildContext context) {
-    if (_live && widget.gateway == null) {
-      return const Center(
-        child: Text('Port service is not available for this connection.'),
+    if (_live &&
+        (widget.storage
+            ? widget.storageGateway == null
+            : widget.gateway == null)) {
+      return Center(
+        child: Text(
+          '${widget.storage ? 'Storage' : 'Port'} service is not available for this connection.',
+        ),
       );
     }
     final query = _query.trim().toLowerCase();
@@ -622,7 +702,11 @@ class _PortManagementPageState extends State<PortManagementPage> {
               padding: const EdgeInsets.all(16),
               child: Row(
                 children: [
-                  Expanded(child: Text('Could not load ports: $_loadError')),
+                  Expanded(
+                    child: Text(
+                      'Could not load ${widget.storage ? 'storage' : 'ports'}: $_loadError',
+                    ),
+                  ),
                   TextButton.icon(
                     onPressed: _refreshing ? null : _refresh,
                     icon: const Icon(Icons.refresh),
@@ -667,19 +751,20 @@ class _PortManagementPageState extends State<PortManagementPage> {
                   runSpacing: 12,
                   crossAxisAlignment: WrapCrossAlignment.center,
                   children: [
-                    SizedBox(
-                      width: 360,
-                      child: TextFormField(
-                        initialValue: _query,
-                        onChanged: (value) => setState(() => _query = value),
-                        decoration: InputDecoration(
-                          hintText: widget.storage
-                              ? 'Search storage, identification or location'
-                              : 'Search port, identification or location',
-                          prefixIcon: const Icon(Icons.search_rounded),
+                    if (!widget.storage || !_live)
+                      SizedBox(
+                        width: 360,
+                        child: TextFormField(
+                          initialValue: _query,
+                          onChanged: (value) => setState(() => _query = value),
+                          decoration: InputDecoration(
+                            hintText: widget.storage
+                                ? 'Search storage, identification or location'
+                                : 'Search port, identification or location',
+                            prefixIcon: const Icon(Icons.search_rounded),
+                          ),
                         ),
                       ),
-                    ),
                     FilledButton.icon(
                       onPressed: _create,
                       icon: const Icon(Icons.add),
@@ -714,13 +799,18 @@ class _PortManagementPageState extends State<PortManagementPage> {
                       const DataColumn(label: Text('ID')),
                       if (widget.storage) const DataColumn(label: Text('TYPE')),
                       const DataColumn(label: Text('NAME')),
-                      DataColumn(
-                        label: Text(_live ? 'CALLSIGN' : 'IDENTIFICATION'),
-                      ),
-                      if (!_live)
+                      if (!(_live && widget.storage))
+                        DataColumn(
+                          label: Text(_live ? 'CALLSIGN' : 'IDENTIFICATION'),
+                        ),
+                      if (!_live || widget.storage)
                         const DataColumn(label: Text('PARENT / LOCATION')),
                       if (widget.storage)
-                        const DataColumn(label: Text('USAGE / CAPACITY')),
+                        DataColumn(
+                          label: Text(
+                            _live ? 'CONTENTS / CAPACITY' : 'USAGE / CAPACITY',
+                          ),
+                        ),
                       const DataColumn(label: Text('ACTION')),
                     ],
                     rows: records
@@ -744,27 +834,66 @@ class _PortManagementPageState extends State<PortManagementPage> {
                                   ),
                                 ),
                               ),
-                              DataCell(Text(record.identification)),
-                              if (!_live) DataCell(Text(record.locationLabel)),
+                              if (!(_live && widget.storage))
+                                DataCell(Text(record.identification)),
+                              if (!_live || widget.storage)
+                                DataCell(Text(record.locationLabel)),
                               if (widget.storage)
                                 DataCell(
                                   Text(
-                                    '${record.currentUsage} / ${record.usageLimit}',
+                                    _live
+                                        ? (record.type == 'Liquid Tank'
+                                              ? '${record.usageLimit} L capacity'
+                                              : '${record.currentUsage} ${record.type == 'Warehouse' ? 'cargo records' : 'containers'}')
+                                        : '${record.currentUsage} / ${record.usageLimit}',
                                   ),
                                 ),
-                              DataCell(
-                                IconButton(
-                                  tooltip: widget.storage
-                                      ? 'Edit ${record.type}'
-                                      : 'View port',
-                                  icon: Icon(
-                                    widget.storage
-                                        ? Icons.edit_outlined
-                                        : Icons.visibility_outlined,
+                              if (_live && widget.storage)
+                                DataCell(
+                                  Row(
+                                    mainAxisAlignment: MainAxisAlignment.end,
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      IconButton(
+                                        tooltip: 'Edit ${record.type}',
+                                        icon: const Icon(Icons.edit_outlined),
+                                        onPressed: () => _edit(record),
+                                      ),
+                                      if (record.type != 'Liquid Tank')
+                                        IconButton(
+                                          tooltip: record.type == 'Warehouse'
+                                              ? 'Manage cargos'
+                                              : 'Manage containers',
+                                          icon: const Icon(
+                                            Icons.inventory_2_outlined,
+                                          ),
+                                          onPressed: () => _storageForm(
+                                            record: record,
+                                            contents: true,
+                                          ),
+                                        ),
+                                      IconButton(
+                                        tooltip: 'Delete ${record.type}',
+                                        icon: const Icon(Icons.delete_outline),
+                                        onPressed: () => _deleteStorage(record),
+                                      ),
+                                    ],
                                   ),
-                                  onPressed: () => _openRecord(record),
+                                )
+                              else
+                                DataCell(
+                                  IconButton(
+                                    tooltip: widget.storage
+                                        ? 'Edit ${record.type}'
+                                        : 'View port',
+                                    icon: Icon(
+                                      widget.storage
+                                          ? Icons.edit_outlined
+                                          : Icons.visibility_outlined,
+                                    ),
+                                    onPressed: () => _openRecord(record),
+                                  ),
                                 ),
-                              ),
                             ],
                           ),
                         )

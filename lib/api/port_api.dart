@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:connectrpc/connect.dart' as connect;
 import 'package:fixnum/fixnum.dart';
 import 'package:protobuf/well_known_types/google/protobuf/field_mask.pb.dart';
@@ -80,7 +82,7 @@ final class ConnectPortGateway implements PortGateway {
         );
         for (final p in response.results) {
           if (p.hasDeletedAt()) continue;
-          records.add(_record(p.id, 'Port', p.name, p.callsign));
+          records.add(_record(p.id, 'Port', p.name, p.callsign, jsonDecode(utf8.decode(p.area))));
           for (final a in p.anchorages) {
             if (a.hasDeleted()) continue;
             records.add(
@@ -89,6 +91,7 @@ final class ConnectPortGateway implements PortGateway {
                 'Anchorage',
                 a.name,
                 a.identification,
+                a.area.isNotEmpty ? jsonDecode(utf8.decode(a.area)) : null,
                 parentId: p.id,
                 parentType: 'Port',
                 parentName: p.name,
@@ -107,6 +110,7 @@ final class ConnectPortGateway implements PortGateway {
                 'Channel',
                 c.name,
                 c.identification,
+                c.area.isNotEmpty ? jsonDecode(utf8.decode(c.area)) : null,
                 parentId: p.id,
                 parentType: 'Port',
                 parentName: p.name,
@@ -128,6 +132,7 @@ final class ConnectPortGateway implements PortGateway {
                 'Terminal',
                 terminal.name,
                 kind,
+                terminal.area.isNotEmpty ? jsonDecode(utf8.decode(terminal.area)) : null,
                 parentId: p.id,
                 parentType: 'Port',
                 parentName: p.name,
@@ -142,6 +147,7 @@ final class ConnectPortGateway implements PortGateway {
                   'Wharf',
                   w.name,
                   w.identification,
+                  w.area.isNotEmpty ? jsonDecode(utf8.decode(w.area)) : null,
                   parentId: terminal.id,
                   parentType: 'Terminal',
                   parentName: terminal.name,
@@ -155,6 +161,7 @@ final class ConnectPortGateway implements PortGateway {
                     'Berth',
                     b.name,
                     b.identification,
+                    b.area.isNotEmpty ? jsonDecode(utf8.decode(b.area)) : null,
                     parentId: w.id,
                     parentType: 'Wharf',
                     parentName: w.name,
@@ -171,6 +178,7 @@ final class ConnectPortGateway implements PortGateway {
                       'Warehouse',
                       s.name,
                       '',
+                      s.area.isNotEmpty ? jsonDecode(utf8.decode(s.area)) : null,
                       parentId: w.id,
                       parentType: 'Wharf',
                       parentName: w.name,
@@ -186,6 +194,7 @@ final class ConnectPortGateway implements PortGateway {
                       'Container Yard',
                       s.name,
                       '',
+                      s.area.isNotEmpty ? jsonDecode(utf8.decode(s.area)) : null,
                       parentId: w.id,
                       parentType: 'Wharf',
                       parentName: w.name,
@@ -201,6 +210,7 @@ final class ConnectPortGateway implements PortGateway {
                       'Liquid Tank',
                       s.name,
                       '',
+                      s.area.isNotEmpty ? jsonDecode(utf8.decode(s.area)) : null,
                       parentId: w.id,
                       parentType: 'Wharf',
                       parentName: w.name,
@@ -226,7 +236,8 @@ final class ConnectPortGateway implements PortGateway {
     Int64 id,
     String type,
     String name,
-    String identification, {
+    String identification,
+    Map<String, Object?>? area, {
     Int64? parentId,
     String? parentType,
     String parentName = '—',
@@ -242,6 +253,7 @@ final class ConnectPortGateway implements PortGateway {
     locationLabel: parentName,
     currentUsage: 0,
     usageLimit: 0,
+    area: area,
     parentId: parentId?.toInt(),
     parentType: parentType,
     terminalType: terminalType,
@@ -266,6 +278,7 @@ final class ConnectPortGateway implements PortGateway {
                 info: t.PortCreate(
                   name: record.name,
                   callsign: record.identification,
+                  area: record.areaByteString,
                 ),
               ),
             );
@@ -276,8 +289,13 @@ final class ConnectPortGateway implements PortGateway {
                   id: id,
                   name: record.name,
                   callsign: record.identification,
+                  area: record.areaByteString,
                 ),
-                updateMask: FieldMask(paths: ['name', 'callsign']),
+                updateMask: FieldMask(paths: [
+                  'name',
+                  'callsign',
+                  if (record.area != null) 'area'
+                ]),
               ),
             );
           }
@@ -291,6 +309,7 @@ final class ConnectPortGateway implements PortGateway {
                   type: record.terminalType == 'Passenger'
                       ? t.TerminalType.TERMINAL_TYPE_PASSENGER
                       : t.TerminalType.TERMINAL_TYPE_CARGO,
+                  area: record.areaByteString,
                   portId: parent,
                 ),
               ),
@@ -304,9 +323,14 @@ final class ConnectPortGateway implements PortGateway {
                   type: record.terminalType == 'Passenger'
                       ? t.TerminalType.TERMINAL_TYPE_PASSENGER
                       : t.TerminalType.TERMINAL_TYPE_CARGO,
+                  area: record.areaByteString,
                   portId: parent,
                 ),
-                updateMask: FieldMask(paths: ['name', 'type']),
+                updateMask: FieldMask(paths: [
+                  'name',
+                  'type',
+                  if (record.area != null) 'area'
+                ]),
               ),
             );
           }
@@ -318,6 +342,7 @@ final class ConnectPortGateway implements PortGateway {
                 info: t.WharfCreate(
                   name: record.name,
                   identification: record.identification,
+                  area: record.areaByteString,
                   terminalId: parent,
                 ),
               ),
@@ -329,9 +354,14 @@ final class ConnectPortGateway implements PortGateway {
                   id: id,
                   name: record.name,
                   identification: record.identification,
+                  area: record.areaByteString,
                   terminalId: parent,
                 ),
-                updateMask: FieldMask(paths: ['name', 'identification']),
+                updateMask: FieldMask(paths: [
+                  'name',
+                  'identification',
+                  if (record.area != null) 'area'
+                ]),
               ),
             );
           }
@@ -344,6 +374,7 @@ final class ConnectPortGateway implements PortGateway {
                   name: record.name,
                   identification: record.identification,
                   maximumDwt: record.maximumDwt,
+                  area: record.areaByteString,
                   wharfId: parent,
                 ),
               ),
@@ -356,10 +387,16 @@ final class ConnectPortGateway implements PortGateway {
                   name: record.name,
                   identification: record.identification,
                   maximumDwt: record.maximumDwt,
+                  area: record.areaByteString,
                   wharfId: parent,
                 ),
                 updateMask: FieldMask(
-                  paths: ['name', 'identification', 'maximum_dwt'],
+                  paths: [
+                    'name',
+                    'identification',
+                    'maximum_dwt',
+                    if (record.area != null) 'area'
+                  ],
                 ),
               ),
             );
@@ -374,6 +411,7 @@ final class ConnectPortGateway implements PortGateway {
                   identification: record.identification,
                   maximumLengthM: record.maximumLength,
                   maximumDraftDepthM: record.maximumDraft,
+                  area: record.areaByteString,
                   portId: parent,
                 ),
               ),
@@ -387,6 +425,7 @@ final class ConnectPortGateway implements PortGateway {
                   identification: record.identification,
                   maximumLengthM: record.maximumLength,
                   maximumDraftDepthM: record.maximumDraft,
+                  area: record.areaByteString,
                   portId: parent,
                 ),
                 updateMask: FieldMask(
@@ -395,6 +434,7 @@ final class ConnectPortGateway implements PortGateway {
                     'identification',
                     'maximum_length_m',
                     'maximum_draft_depth_m',
+                    if (record.area != null) 'area'
                   ],
                 ),
               ),
@@ -410,6 +450,7 @@ final class ConnectPortGateway implements PortGateway {
                   identification: record.identification,
                   maximumLengthM: record.maximumLength,
                   maximumDraftDepthM: record.maximumDraft,
+                  area: record.areaByteString,
                   portId: parent,
                 ),
               ),
@@ -423,6 +464,7 @@ final class ConnectPortGateway implements PortGateway {
                   identification: record.identification,
                   maximumLengthM: record.maximumLength,
                   maximumDraftDepthM: record.maximumDraft,
+                  area: record.areaByteString,
                   portId: parent,
                 ),
                 updateMask: FieldMask(
@@ -431,6 +473,7 @@ final class ConnectPortGateway implements PortGateway {
                     'identification',
                     'maximum_length_m',
                     'maximum_draft_depth_m',
+                    if (record.area != null) 'area'
                   ],
                 ),
               ),
