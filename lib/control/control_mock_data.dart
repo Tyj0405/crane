@@ -138,7 +138,35 @@ class ControlMockData {
       name: 'Wharf North',
       identification: 'WH-N',
       locationLabel: 'Westport Cargo Terminal',
-      area: null,
+      area: {
+        "type": "MultiPolygon",
+        "coordinates": [
+          [
+            [
+              [
+                101.35611215220187,
+                3.051158137869781
+              ],
+              [
+                101.35648395220187,
+                3.043779037869781
+              ],
+              [
+                101.3569374,
+                3.0437212
+              ],
+              [
+                101.35648395220187,
+                3.051096237869781
+              ],
+              [
+                101.35611215220187,
+                3.051158137869781
+              ]
+            ]
+          ]
+        ]
+      },
       currentUsage: 2,
       usageLimit: 4,
     ),
