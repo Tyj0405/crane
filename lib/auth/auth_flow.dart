@@ -1,10 +1,11 @@
-import 'tenant_registration_dialog.dart';
 import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../api/harbour_api.dart';
+import 'tenant_registration_dialog.dart';
 
 const _navy = Color(0xFF082A3A);
 const _navyDeep = Color(0xFF051E2B);
@@ -78,6 +79,31 @@ class _HarbourAuthGateState extends State<HarbourAuthGate> {
   HarbourGateway? _actingApi;
   int? _actingUserId;
 
+  _HarbourAuthGateState() {
+    refreshPreferences();
+  }
+
+  void refreshPreferences() async {
+    final SharedPreferences prefs = await SharedPreferences.getInstance();
+
+    final serverAddress = prefs.get('serverAddress') as String?;
+    if (serverAddress != null) {
+      _serverAddress = serverAddress;
+    }
+
+    final tenant = prefs.get('tenant') as String?;
+    if (tenant != null) {
+      _tenantController.text = tenant;
+    }
+
+    final username = prefs.get('username') as String?;
+    if (username != null) {
+      _emailController.text = username;
+    }
+
+    setState(() => {});
+  }
+
   @override
   void dispose() {
     _tenantController.dispose();
@@ -93,6 +119,9 @@ class _HarbourAuthGateState extends State<HarbourAuthGate> {
       builder: (context) => _ServerDialog(initialValue: _serverAddress),
     );
     if (result == null || !mounted) return;
+
+    final SharedPreferences prefs = await SharedPreferences.getInstance();
+    prefs.setString('serverAddress', result);
     setState(() => _serverAddress = result);
   }
 
@@ -120,6 +149,11 @@ class _HarbourAuthGateState extends State<HarbourAuthGate> {
       );
       if (!mounted) return;
       _api = api;
+
+      final SharedPreferences prefs = await SharedPreferences.getInstance();
+      prefs.setString('tenant', _tenantController.text);
+      prefs.setString('username', _emailController.text);
+
       if (result.requiresTwoFactor) {
         final options = await api.getTwoFactorOptions();
         final method = options.hasEmail
