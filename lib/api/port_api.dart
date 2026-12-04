@@ -112,7 +112,7 @@ final class ConnectPortGateway implements PortGateway, PortBoundsSource {
               'Port',
               p.name,
               p.callsign,
-              p.area.isEmpty ? null : jsonDecode(utf8.decode(p.area)),
+              p.area.isNotEmpty ? jsonDecode(utf8.decode(p.area)) : null
             ),
           );
           for (final a in p.anchorages) {
