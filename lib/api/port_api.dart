@@ -82,7 +82,15 @@ final class ConnectPortGateway implements PortGateway {
         );
         for (final p in response.results) {
           if (p.hasDeletedAt()) continue;
-          records.add(_record(p.id, 'Port', p.name, p.callsign, jsonDecode(utf8.decode(p.area))));
+          records.add(
+            _record(
+              p.id,
+              'Port',
+              p.name,
+              p.callsign,
+              p.area.isNotEmpty ? jsonDecode(utf8.decode(p.area)) : null
+            ),
+          );
           for (final a in p.anchorages) {
             if (a.hasDeleted()) continue;
             records.add(
