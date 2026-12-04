@@ -1,11 +1,9 @@
 import '../../api/storage_api.dart';
 import 'storage_dialogs.dart';
-import 'package:latlong2/latlong.dart';
 
 import '../../api/port_api.dart';
 import '../../api/harbour_api.dart' show HarbourApiException;
 import 'package:flutter/material.dart';
-import '../../widgets/area_picker.dart';
 import '../control_models.dart';
 import '../control_common.dart';
 import '../../administration/action_dialog.dart';
@@ -93,8 +91,14 @@ class _PortManagementPageState extends State<PortManagementPage> {
     final gateway = widget.storageGateway!;
     final saved = await showDialog<bool>(
       context: context,
-      builder: (_) =>
-          StorageEditor(gateway: gateway, record: record, contents: contents),
+      builder: (_) => StorageEditor(
+        gateway: gateway,
+        record: record,
+        contents: contents,
+        boundsSource: widget.gateway is PortBoundsSource
+            ? widget.gateway as PortBoundsSource
+            : null,
+      ),
     );
     if (saved == true && mounted && identical(widget.storageGateway, gateway)) {
       await _loadRecords();
@@ -149,7 +153,8 @@ class _PortManagementPageState extends State<PortManagementPage> {
           ? 'Enter a whole number from $min to 2147483647.'
           : null;
     }
-    List<LatLng> polyPoints = record?.area != null ? convertFromGeoJsonMultiPolygon(record!.area!) ?? [] : [];
+
+    Map<String, Object?>? area = record?.area;
 
     final saved = await showDialog<bool>(
       context: context,
@@ -195,18 +200,13 @@ class _PortManagementPageState extends State<PortManagementPage> {
                     : null;
               },
             ),
-          TextButton(onPressed: () async {
-            polyPoints = await showDialog<List<LatLng>>(
-              context: context,
-              builder: (BuildContext context) => Dialog(
-                child: AreaPicker(
-                  center: LatLng(3.051158137869781, 101.35611215220187),
-                  zoom: 15,
-                  polyPoints: polyPoints,
-                ),
-              ),
-            ) ?? polyPoints;
-          }, child: const Text('Choose area')),
+          AreaSelectionField(
+            area: area,
+            boundsSource: gateway is PortBoundsSource
+                ? gateway as PortBoundsSource
+                : null,
+            onChanged: (value) => area = value,
+          ),
           if (type == 'Berth')
             TextFormField(
               controller: dwt,
@@ -242,7 +242,7 @@ class _PortManagementPageState extends State<PortManagementPage> {
                 ? terminalType
                 : identification.text.trim(),
             locationLabel: parent?.name ?? record?.locationLabel ?? '—',
-            area: convertGeoJsonMultiPolygon(polyPoints),
+            area: area,
             parentId: parent?.id ?? record?.parentId,
             parentType: parent?.type ?? record?.parentType,
             terminalType: type == 'Terminal' ? terminalType : null,
@@ -718,7 +718,12 @@ class _PortManagementPageState extends State<PortManagementPage> {
           ),
           const SizedBox(height: 16),
         ],
-        if (_refreshing) const LinearProgressIndicator(minHeight: 3),
+        SizedBox(
+          height: 3,
+          child: _refreshing
+              ? const LinearProgressIndicator(minHeight: 3)
+              : null,
+        ),
         if (selected != null) ...[
           Align(
             alignment: Alignment.centerLeft,
@@ -1028,6 +1033,7 @@ class _PortDetailsState extends State<_PortDetails> {
       ),
     );
     return Card(
+      key: PageStorageKey('facility-state-${record.type}-${record.id}'),
       child: ExpansionTile(
         key: ValueKey('facility-${record.type}-${record.id}'),
         initiallyExpanded: _expanded,
@@ -1146,6 +1152,7 @@ class _PortDetailsState extends State<_PortDetails> {
                 ),
               ),
               if (widget.onEdit != null) ...[
+                const SizedBox(height: 20),
                 if (record.maximumDwt != null)
                   Text('Maximum DWT: ${record.maximumDwt}'),
                 if (record.maximumLength != null)
@@ -1221,6 +1228,7 @@ class _PortDetailsState extends State<_PortDetails> {
               ],
               for (final child in children)
                 Container(
+                  key: ValueKey('branch-${child.type}-${child.id}'),
                   decoration: const BoxDecoration(
                     border: Border(
                       left: BorderSide(color: Color(0xFFCDDCE2), width: 1.5),

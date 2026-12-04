@@ -1171,6 +1171,17 @@ class _UnifiedHarbourShellState extends State<UnifiedHarbourShell> {
     await _loadVessels();
   }
 
+  Future<void> _updateVesselStatusOnServer(VesselRecord vessel) async {
+    final gateway = _api!.vessels;
+    if (gateway is VesselStatusGateway) {
+      await (gateway as VesselStatusGateway).updateNavigationStatus(vessel);
+    } else {
+      await gateway.updateVessel(vessel);
+    }
+    _updateVessel(vessel);
+    await _loadVessels();
+  }
+
   Future<void> _deleteVessel(int vesselId) async {
     final api = _api!;
     await api.vessels.deleteVessel(vesselId);
@@ -1405,6 +1416,7 @@ class _UnifiedHarbourShellState extends State<UnifiedHarbourShell> {
     ),
     HarbourSection.storage => PortManagementPage(
       key: const ValueKey('storage-management'),
+      gateway: _api is PortSource ? (_api as PortSource).ports : null,
       connected: _api != null,
       storageGateway: _api is StorageSource
           ? (_api as StorageSource).storage
@@ -1512,7 +1524,10 @@ class _UnifiedHarbourShellState extends State<UnifiedHarbourShell> {
       loading: _vesselLoading,
       errorMessage: _vesselError,
     ),
-    HarbourSection.shipLog => ControlShipLogPage(vessels: _vessels),
+    HarbourSection.shipLog => ControlShipLogPage(
+      vessels: _vessels,
+      onUpdate: _api == null ? null : _updateVesselStatusOnServer,
+    ),
     HarbourSection.cargo => _cargoPage(
       pageKey: 'cargo-overview-page',
       initialView: CargoView.overview,

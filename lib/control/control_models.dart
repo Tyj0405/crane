@@ -129,7 +129,7 @@ class InfrastructureRecord {
     required this.name,
     required this.identification,
     required this.locationLabel,
-    required this.area,
+    this.area,
     required this.currentUsage,
     required this.usageLimit,
     this.parentId,
@@ -162,9 +162,11 @@ class InfrastructureRecord {
   double get usageRatio =>
       usageLimit == 0 ? 0 : (currentUsage / usageLimit).clamp(0, 1);
 
-  List<int>? get areaByteString => area != null ? utf8.encode(jsonEncode(area)) : null;
+  List<int>? get areaByteString =>
+      area != null ? utf8.encode(jsonEncode(area)) : null;
 
-  List<LatLng>? get areaPolyPoints => area != null ? convertFromGeoJsonMultiPolygon(area!) : null;
+  List<LatLng>? get areaPolyPoints =>
+      area != null ? convertFromGeoJsonMultiPolygon(area!) : null;
 }
 
 class VesselRecord {
@@ -183,8 +185,10 @@ class VesselRecord {
     this.ownerCompanyId = 0,
     this.locationId = 0,
     this.locationKind,
+    this.coordinate,
   });
 
+  final Map<String, Object?>? coordinate;
   final int id;
   final String name;
   final String type;
@@ -201,6 +205,7 @@ class VesselRecord {
   final DateTime updatedAt;
 
   VesselRecord copyWith({
+    Map<String, Object?>? coordinate,
     int? id,
     String? name,
     String? type,
@@ -216,6 +221,7 @@ class VesselRecord {
     String? locationLabel,
     DateTime? updatedAt,
   }) => VesselRecord(
+    coordinate: coordinate ?? this.coordinate,
     id: id ?? this.id,
     name: name ?? this.name,
     type: type ?? this.type,

@@ -15,6 +15,11 @@ String policyLabel(ResourcePolicy policy) => policy.name
     .replaceAll('_', ' ')
     .toLowerCase();
 
+String policyDescription(ResourcePolicy policy) {
+  final label = policyLabel(policy);
+  return '${label[0].toUpperCase()}${label.substring(1)}';
+}
+
 class UsersPage extends StatefulWidget {
   const UsersPage({
     super.key,
@@ -84,7 +89,7 @@ class _UsersPageState extends State<UsersPage> {
                               (policy) => DataRow(
                                 cells: [
                                   DataCell(Text('${policy.value}')),
-                                  DataCell(Text(policyLabel(policy))),
+                                  DataCell(Text(policyDescription(policy))),
                                   DataCell(Text(policy.name)),
                                 ],
                               ),
@@ -821,7 +826,7 @@ class _RolesListState extends State<_RolesList> {
                                     ? colors.primary.withValues(alpha: 0.07)
                                     : const Color(0xFFF7F9FC),
                                 title: Text(
-                                  '${policyLabel(policy)[0].toUpperCase()}${policyLabel(policy).substring(1)}',
+                                  policyDescription(policy),
                                   style: const TextStyle(fontSize: 14),
                                 ),
                               ),
