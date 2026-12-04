@@ -1,3 +1,5 @@
+import 'package:flutter_map/flutter_map.dart';
+
 import '../../api/storage_api.dart';
 import 'storage_dialogs.dart';
 import 'package:latlong2/latlong.dart';
@@ -200,8 +202,13 @@ class _PortManagementPageState extends State<PortManagementPage> {
               context: context,
               builder: (BuildContext context) => Dialog(
                 child: AreaPicker(
-                  center: LatLng(3.051158137869781, 101.35611215220187),
-                  zoom: 15,
+                  bounds: LatLngBounds.fromPoints([
+                    LatLng(3.0437212, 101.356112152),
+                    LatLng(3.051158138, 101.356112152),
+                    LatLng(3.051158138, 101.3569374),
+                    LatLng(3.0437212, 101.3569374),
+                    LatLng(3.0437212, 101.356112152),
+                  ]),
                   polyPoints: polyPoints,
                 ),
               ),
