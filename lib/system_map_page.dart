@@ -75,6 +75,7 @@ class _SystemMapPageState extends State<SystemMapPage> {
             );
           }
           final (records, bounds) = snapshot.data!;
+
           return ListView(
             padding: const EdgeInsets.all(24),
             children: [
@@ -91,6 +92,7 @@ class _SystemMapPageState extends State<SystemMapPage> {
               PortMapCard(
                 key: ObjectKey(records),
                 infrastructures: records,
+                vessels: widget.vessels,
                 bounds: bounds,
               ),
               const SizedBox(height: 14),
@@ -101,26 +103,41 @@ class _SystemMapPageState extends State<SystemMapPage> {
       );
 }
 
-Map<String, Object?> geoJsonFeatureCollectionsFromInfrastructureRecords(
-  Iterable<InfrastructureRecord> infrastructures,
+List<Map<String, Object?>> geoJsonFeaturesFromInfrastructures(
+    Iterable<InfrastructureRecord> infrastructures) {
+  return infrastructures
+      .where((infra) => infra.area != null)
+      .map(
+        (infra) => {
+      'type': 'Feature',
+      'properties': {
+        'class': 'infrastructure',
+        'type': infra.type,
+        'name': infra.name,
+        'identification': infra.identification,
+      },
+      'geometry': infra.area,
+    },
+  ).toList();
+}
+
+List<Map<String, Object?>> geoJsonFeaturesFromVessels(
+  Iterable<VesselRecord> vessels,
 ) {
-  return {
-    'type': 'FeatureCollection',
-    'features': infrastructures
-        .where((infra) => infra.area != null)
-        .map(
-          (infra) => {
-            'type': 'Feature',
-            'properties': {
-              'type': infra.type,
-              'name': infra.name,
-              'identification': infra.identification,
-            },
-            'geometry': infra.area,
-          },
-        )
-        .toList(),
-  };
+  return vessels
+      .where((vessel) => vessel.coordinate != null)
+      .map(
+        (vessel) => {
+      'type': 'Feature',
+      'properties': {
+        'class': 'vessel',
+        'type': vessel.type,
+        'name': vessel.name,
+        'identification': vessel.callsign,
+      },
+      'geometry': vessel.coordinate,
+    },
+  ).toList();
 }
 
 const _infrastructureColors = <String, Color>{
@@ -167,12 +184,13 @@ class PortMapCard extends StatefulWidget {
   const PortMapCard({
     super.key,
     required this.infrastructures,
+    required this.vessels,
     this.bounds = const [],
   });
 
-  final List<LatLng> bounds;
-
   final List<InfrastructureRecord> infrastructures;
+  final List<VesselRecord> vessels;
+  final List<LatLng> bounds;
 
   @override
   State<PortMapCard> createState() => _PortMapCardState();
@@ -381,10 +399,12 @@ class _PortMapCardState extends State<PortMapCard> {
               }
               setState(() => _selected = hits.first as Map<String, dynamic>);
             },
-            child: GeoJsonLayer.memory(
-              geoJsonFeatureCollectionsFromInfrastructureRecords(
-                widget.infrastructures,
-              ),
+            child: GeoJsonLayer.memory({
+                'type': 'FeatureCollection',
+                'features':
+                geoJsonFeaturesFromInfrastructures(widget.infrastructures)
+                  ..addAll(geoJsonFeaturesFromVessels(widget.vessels)),
+              },
               onPolygon: onPolygon,
               hitNotifier: _hitNotifier,
             ),
