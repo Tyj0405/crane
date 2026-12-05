@@ -665,11 +665,6 @@ Future<VesselRecord?> _vesselEditorDialog(
         : vessel.ownerCompanyId.toString(),
   );
   final ownerName = TextEditingController(text: vessel?.ownerCompany);
-  final locationId = TextEditingController(
-    text: vessel == null || vessel.locationId <= 0
-        ? ''
-        : vessel.locationId.toString(),
-  );
   var type = vessel?.type ?? 'Container';
   var status = vessel?.status == VesselNavigationStatus.docking
       ? VesselNavigationStatus.underway
@@ -678,6 +673,18 @@ Future<VesselRecord?> _vesselEditorDialog(
   final api = HarbourAuthScope.maybeOf(context)?.api;
   final ports = api is PortSource ? (api as PortSource).ports : null;
   var locationKind = vessel?.locationKind ?? VesselLocationKind.berth;
+  InfrastructureRecord? selectedLocation =
+      vessel != null && vessel.locationId > 0
+      ? InfrastructureRecord(
+          id: vessel.locationId,
+          type: locationKind.label,
+          name: vessel.locationLabel,
+          identification: '',
+          locationLabel: '',
+          currentUsage: 0,
+          usageLimit: 0,
+        )
+      : null;
   final route = DialogRoute<VesselRecord>(
     context: context,
     builder: (context) => StatefulBuilder(
@@ -862,19 +869,24 @@ Future<VesselRecord?> _vesselEditorDialog(
                                 ),
                               )
                               .toList(),
-                          onChanged: (value) =>
-                              setState(() => locationKind = value!),
+                          onChanged: (value) {
+                            if (value == null || value == locationKind) return;
+                            setState(() {
+                              locationKind = value;
+                              selectedLocation = null;
+                            });
+                          },
                         ),
                       ),
                       const SizedBox(width: 12),
                       Expanded(
-                        child: TextFormField(
-                          controller: locationId,
-                          keyboardType: TextInputType.number,
-                          decoration: const InputDecoration(
-                            labelText: 'Location ID',
-                          ),
-                          validator: _positiveId,
+                        child: InfrastructureSelectionField(
+                          key: ValueKey(locationKind),
+                          gateway: ports,
+                          type: locationKind.label,
+                          label: 'Location',
+                          initialValue: selectedLocation,
+                          onChanged: (value) => selectedLocation = value,
                         ),
                       ),
                     ],
@@ -906,11 +918,9 @@ Future<VesselRecord?> _vesselEditorDialog(
                   ownerCompany: ownerName.text.trim(),
                   status: status,
                   coordinate: coordinate,
-                  locationId: int.parse(locationId.text.trim()),
+                  locationId: selectedLocation!.id,
                   locationKind: locationKind,
-                  locationLabel:
-                      vessel?.locationLabel ??
-                      '${locationKind.label} ${locationId.text.trim()}',
+                  locationLabel: selectedLocation!.name,
                   updatedAt: vessel?.updatedAt ?? DateTime.now(),
                 ),
               );
@@ -933,7 +943,6 @@ Future<VesselRecord?> _vesselEditorDialog(
   dwt.dispose();
   ownerId.dispose();
   ownerName.dispose();
-  locationId.dispose();
   return result;
 }
 
