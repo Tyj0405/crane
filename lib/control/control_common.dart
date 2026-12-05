@@ -116,7 +116,9 @@ class AreaSelectionField extends FormField<Map<String, Object?>> {
                  }
                  final geometry = convertGeoJsonMultiPolygon(result);
                  field.didChange(geometry);
-                 onChanged(geometry);
+                 if (geometry != null) {
+                   onChanged(geometry);
+                 }
                },
              ),
              Text(
@@ -234,8 +236,13 @@ class _AreaSelectionDialogState extends State<_AreaSelectionDialog> {
                       return HeroMode(
                         enabled: false,
                         child: AreaPicker(
-                          center: camera.center,
-                          zoom: camera.zoom,
+                          bounds: LatLngBounds.fromPoints([
+                            LatLng(3.0437212, 101.356112152),
+                            LatLng(3.051158138, 101.356112152),
+                            LatLng(3.051158138, 101.3569374),
+                            LatLng(3.0437212, 101.3569374),
+                            LatLng(3.0437212, 101.356112152),
+                          ]),
                           polyPoints: _points,
                         ),
                       );
