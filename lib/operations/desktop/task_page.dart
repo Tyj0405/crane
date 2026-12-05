@@ -1,3 +1,6 @@
+import '../../api/port_api.dart';
+import '../../control/control_common.dart' show InfrastructureSelectionField;
+import '../../control/control_models.dart' show InfrastructureRecord;
 import '../../api/harbour_api.dart';
 import '../../api/administration_api.dart';
 import '../../gen/harbour/types/v1/user.pb.dart' as types;
@@ -34,6 +37,7 @@ class TaskPage extends StatefulWidget {
     required this.onAddLog,
     required this.onAssign,
     this.administration,
+    this.ports,
     this.onRefresh,
   });
 
@@ -42,6 +46,7 @@ class TaskPage extends StatefulWidget {
   final Future<void> Function(PortTask, TaskLog) onAddLog;
   final TaskAssignmentCallback onAssign;
   final AdministrationGateway? administration;
+  final PortGateway? ports;
   final Future<void> Function()? onRefresh;
 
   @override
@@ -90,6 +95,7 @@ class _TaskPageState extends State<TaskPage> {
       builder: (_) => _TaskForm(
         nextId: maxId + 1,
         administration: widget.administration,
+        ports: widget.ports,
         onSubmit: widget.onCreate,
       ),
     );
@@ -828,8 +834,10 @@ class _TaskForm extends StatefulWidget {
     required this.onSubmit,
     required this.nextId,
     required this.administration,
+    required this.ports,
   });
   final AdministrationGateway? administration;
+  final PortGateway? ports;
   final int nextId;
 
   final Future<void> Function(PortTask) onSubmit;
@@ -854,13 +862,12 @@ class _TaskFormState extends State<_TaskForm> {
 
   DateTime? _deadline;
   String? _scheduleError;
-  final _portId = TextEditingController(text: '1');
+  InfrastructureRecord? _port;
 
   @override
   void dispose() {
     _name.dispose();
     _description.dispose();
-    _portId.dispose();
     super.dispose();
   }
 
@@ -912,14 +919,14 @@ class _TaskFormState extends State<_TaskForm> {
       return;
     }
     final assignedUserId = _employee!.id.toInt();
-    final portId = int.parse(_portId.text);
+    final portId = _port!.id;
     await _persist(
       PortTask(
         id: widget.nextId,
         userId: assignedUserId,
         assigneeName: taskAssigneeName(_employee!),
         portId: portId,
-        portName: 'Port #$portId',
+        portName: _port!.name,
         name: _name.text.trim(),
         description: _description.text.trim(),
         startAt: _startAt,
@@ -1042,16 +1049,11 @@ class _TaskFormState extends State<_TaskForm> {
                       ),
                     ),
                   const SizedBox(height: 14),
-                  TextFormField(
-                    controller: _portId,
-                    keyboardType: TextInputType.number,
-                    decoration: const InputDecoration(labelText: 'Port ID'),
-                    validator: (value) {
-                      final id = int.tryParse(value?.trim() ?? '');
-                      return id == null || id <= 0
-                          ? 'Enter a valid Port ID.'
-                          : null;
-                    },
+                  InfrastructureSelectionField(
+                    gateway: widget.ports,
+                    type: 'Port',
+                    label: 'Port',
+                    onChanged: (value) => _port = value,
                   ),
                 ],
               ),

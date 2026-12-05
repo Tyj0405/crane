@@ -1,3 +1,4 @@
+import 'control_models.dart';
 import 'package:latlong2/latlong.dart';
 import '../api/port_api.dart';
 import '../api/harbour_api.dart' show HarbourApiException;
@@ -87,4 +88,180 @@ Future<List<LatLng>?> pickArea(
     }
     return null;
   }
+}
+
+/// Shared searchable selection for port and vessel location fields.
+class InfrastructureSelectionField extends FormField<InfrastructureRecord> {
+  InfrastructureSelectionField({
+    super.key,
+    required PortGateway? gateway,
+    required String type,
+    required String label,
+    super.initialValue,
+    required ValueChanged<InfrastructureRecord> onChanged,
+  }) : super(
+         validator: (value) =>
+             value == null ? 'Select a ${label.toLowerCase()}.' : null,
+         builder: (state) => InputDecorator(
+           decoration: InputDecoration(
+             labelText: label,
+             errorText: state.errorText,
+           ),
+           child: Row(
+             children: [
+               Expanded(
+                 child: Text(
+                   state.value?.name ?? 'Select from your organization',
+                 ),
+               ),
+               TextButton(
+                 onPressed: () async {
+                   final selected = await showDialog<InfrastructureRecord>(
+                     context: state.context,
+                     builder: (_) => _InfrastructurePicker(
+                       gateway: gateway,
+                       type: type,
+                       label: label,
+                     ),
+                   );
+                   if (selected == null || !state.mounted) return;
+                   state.didChange(selected);
+                   onChanged(selected);
+                 },
+                 child: Text(
+                   '${state.value == null ? 'Choose' : 'Change'} ${label.toLowerCase()}',
+                 ),
+               ),
+             ],
+           ),
+         ),
+       );
+}
+
+class _InfrastructurePicker extends StatefulWidget {
+  const _InfrastructurePicker({
+    required this.gateway,
+    required this.type,
+    required this.label,
+  });
+  final PortGateway? gateway;
+  final String type;
+  final String label;
+  @override
+  State<_InfrastructurePicker> createState() => _InfrastructurePickerState();
+}
+
+class _InfrastructurePickerState extends State<_InfrastructurePicker> {
+  final _search = TextEditingController();
+  late Future<List<InfrastructureRecord>> _future = _load();
+  Future<List<InfrastructureRecord>> _load() async {
+    final gateway = widget.gateway;
+    if (gateway == null) {
+      throw const HarbourApiException(
+        'Sign in to load locations from the server.',
+      );
+    }
+    return (await gateway.loadPorts())
+        .where((record) => record.type == widget.type)
+        .toList();
+  }
+
+  @override
+  void dispose() {
+    _search.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+    title: Text('Choose ${widget.label.toLowerCase()}'),
+    content: SizedBox(
+      width: 560,
+      height: 420,
+      child: Column(
+        children: [
+          TextField(
+            controller: _search,
+            onChanged: (_) => setState(() {}),
+            decoration: const InputDecoration(
+              labelText: 'Search name or identification',
+              prefixIcon: Icon(Icons.search),
+            ),
+          ),
+          const SizedBox(height: 8),
+          Expanded(
+            child: FutureBuilder<List<InfrastructureRecord>>(
+              future: _future,
+              builder: (context, snapshot) {
+                if (snapshot.connectionState != ConnectionState.done) {
+                  return const Center(child: CircularProgressIndicator());
+                }
+                if (snapshot.hasError) {
+                  return Center(
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          HarbourApiException.from(snapshot.error!).message,
+                          style: TextStyle(
+                            color: Theme.of(context).colorScheme.error,
+                          ),
+                        ),
+                        TextButton(
+                          onPressed: () => setState(() {
+                            _future = _load();
+                          }),
+                          child: const Text('Retry'),
+                        ),
+                      ],
+                    ),
+                  );
+                }
+                final query = _search.text.trim().toLowerCase();
+                final records = snapshot.data!
+                    .where(
+                      (record) =>
+                          '${record.name} ${record.identification} ${record.locationLabel}'
+                              .toLowerCase()
+                              .contains(query),
+                    )
+                    .toList();
+                if (records.isEmpty) {
+                  return Center(
+                    child: Text(
+                      'No matching ${widget.type.toLowerCase()} locations.',
+                    ),
+                  );
+                }
+                return ListView.builder(
+                  itemCount: records.length,
+                  itemBuilder: (context, index) {
+                    final record = records[index];
+                    return ListTile(
+                      key: ValueKey('facility-${record.type}-${record.id}'),
+                      title: Text(record.name),
+                      subtitle: Text(
+                        [
+                          record.locationLabel,
+                          record.identification,
+                          '${record.type} #${record.id}',
+                        ].where((value) => value.isNotEmpty).join(' · '),
+                      ),
+                      onTap: () => Navigator.pop(context, record),
+                    );
+                  },
+                );
+              },
+            ),
+          ),
+        ],
+      ),
+    ),
+    actions: [
+      TextButton(
+        onPressed: () => Navigator.pop(context),
+        child: const Text('Cancel'),
+      ),
+    ],
+  );
 }

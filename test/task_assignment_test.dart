@@ -1,3 +1,4 @@
+import 'port_ui_test.dart' show FakePort, record;
 import 'package:crane/api/administration_api.dart';
 import 'package:crane/api/harbour_api.dart';
 import 'package:crane/operations/desktop/task_page.dart';
@@ -64,9 +65,10 @@ void main() {
         TaskPage(
           tasks: const [],
           administration: api,
-          onCreate: (value) => created = value,
-          onAddLog: (_, _) {},
-          onAssign: (_, _, _) {},
+          ports: FakePort()..records = [record(7, 'Port', 'Port seven')],
+          onCreate: (value) async => created = value,
+          onAddLog: (_, _) async {},
+          onAssign: (_, _, _) async {},
         ),
       );
       await tester.tap(find.text('Create task'));
@@ -78,6 +80,7 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const ValueKey('employee-42')));
       await tester.pumpAndSettle();
+      await choosePort(tester);
       await tester.tap(find.widgetWithText(FilledButton, 'Create task').last);
       await tester.pumpAndSettle();
       expect(created, isNull);
@@ -97,6 +100,8 @@ void main() {
       );
       await tester.tap(find.widgetWithText(FilledButton, 'Create task').last);
       await tester.pumpAndSettle();
+      expect(created!.portId, 7);
+      expect(created!.portName, 'Port seven');
       expect(created!.userId, 42);
       expect(created!.assigneeName, 'Ali');
       expect(created!.endAt, due);
@@ -116,9 +121,9 @@ void main() {
         TaskPage(
           tasks: [task],
           administration: api,
-          onCreate: (_) {},
-          onAddLog: (_, _) {},
-          onAssign: (ids, id, name) => assigned = (ids, id, name),
+          onCreate: (_) async {},
+          onAddLog: (_, _) async {},
+          onAssign: (ids, id, name) async => assigned = (ids, id, name),
         ),
       );
       await tester.ensureVisible(find.byTooltip('Reassign task').first);
@@ -158,9 +163,9 @@ void main() {
       TaskPage(
         tasks: tasks,
         administration: Directory(),
-        onCreate: (_) {},
-        onAddLog: (_, _) {},
-        onAssign: (ids, id, name) => assigned = (ids, id, name),
+        onCreate: (_) async {},
+        onAddLog: (_, _) async {},
+        onAssign: (ids, id, name) async => assigned = (ids, id, name),
       ),
     );
     await tester.tap(find.byType(Checkbox).first);
@@ -184,7 +189,11 @@ void main() {
     final task = MockData.tasks().first;
     await mount(
       tester,
-      MobileTasksPage(staffId: task.userId, tasks: [task], onAddLog: (_, _) {}),
+      MobileTasksPage(
+        staffId: task.userId,
+        tasks: [task],
+        onAddLog: (_, _) async {},
+      ),
     );
     await tester.tap(find.text('Update').first);
     await tester.pumpAndSettle();
@@ -238,4 +247,14 @@ class Directory implements AdministrationGateway {
 
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+Future<void> choosePort(WidgetTester tester) async {
+  await tester.ensureVisible(find.text('Choose port'));
+  await tester.tap(find.text('Choose port'));
+  await tester.pumpAndSettle();
+  await tester.enterText(field('Search name or identification'), 'seven');
+  await tester.pumpAndSettle();
+  await tester.tap(find.byKey(const ValueKey('facility-Port-7')));
+  await tester.pumpAndSettle();
 }
