@@ -1048,8 +1048,15 @@ class _PortDetailsState extends State<_PortDetails> {
       child: ExpansionTile(
         key: ValueKey('facility-${record.type}-${record.id}'),
         initiallyExpanded: _expanded,
-        maintainState: true,
-        onExpansionChanged: (value) => setState(() => _expanded = value),
+        maintainState: false,
+        onExpansionChanged: (value) {
+          // Restoring nested tiles can notify while the tree is building.
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (mounted && _expanded != value) {
+              setState(() => _expanded = value);
+            }
+          });
+        },
         shape: const Border(),
         collapsedShape: const Border(),
         tilePadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
@@ -1074,12 +1081,12 @@ class _PortDetailsState extends State<_PortDetails> {
             children: [
               Form(
                 key: _form,
-                // Keep the form structure stable while diagnosing rebuild errors.
+                // Separate input scroll offsets from the expansion state in PageStorage.
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
                     TextFormField(
-                      key: const ValueKey('name-field'),
+                      key: const PageStorageKey('name-field'),
                       controller: _name,
                       readOnly: !_editing,
                       style: const TextStyle(
@@ -1099,7 +1106,7 @@ class _PortDetailsState extends State<_PortDetails> {
                     ),
                     const SizedBox(height: 20),
                     TextFormField(
-                      key: const ValueKey('identification-field'),
+                      key: const PageStorageKey('identification-field'),
                       controller: _identification,
                       readOnly: !_editing,
                       style: const TextStyle(
@@ -1122,7 +1129,7 @@ class _PortDetailsState extends State<_PortDetails> {
                     if (widget.onEdit == null || record.type != 'Port') ...[
                       const SizedBox(height: 20),
                       TextFormField(
-                        key: const ValueKey('location-field'),
+                        key: const PageStorageKey('location-field'),
                         controller: _location,
                         readOnly: !_editing || record.type != 'Port',
                         style: const TextStyle(
