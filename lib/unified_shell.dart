@@ -1460,6 +1460,7 @@ class _UnifiedHarbourShellState extends State<UnifiedHarbourShell> {
       onViewFile: _viewIncidentFile,
     ),
     HarbourSection.tasks => TaskPage(
+      ports: _api is PortSource ? (_api as PortSource).ports : null,
       onRefresh: _loadTasks,
       administration: _api is AdministrationSource
           ? (_api as AdministrationSource).administration
