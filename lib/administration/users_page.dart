@@ -679,20 +679,58 @@ class _RolesListState extends State<_RolesList> {
   }
 
   Future<void> _roleForm({types.Role? existing}) async {
+    if (_openingRole) return;
+    setState(() => _openingRole = true);
+    final List<types.BriefRolePolicy> assigned;
+    try {
+      assigned = await widget.gateway.getSelfPolicies();
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(HarbourApiException.from(error).message)),
+        );
+      }
+      return;
+    } finally {
+      if (mounted) setState(() => _openingRole = false);
+    }
+    if (!mounted) return;
+    final allowed =
+        assigned
+            .where((rule) => rule.action == PolicyAction.POLICY_ACTION_ALLOW)
+            .map((rule) => rule.resource)
+            .toSet()
+          ..removeAll(
+            assigned
+                .where((rule) => rule.action == PolicyAction.POLICY_ACTION_DENY)
+                .map((rule) => rule.resource),
+          );
+    if (assigned.any(
+      (rule) =>
+          rule.resource == ResourcePolicy.RESOURCE_POLICY_ADMIN &&
+          rule.action == PolicyAction.POLICY_ACTION_ALLOW,
+    )) {
+      allowed.addAll(ResourcePolicy.values.where((p) => p.value != 0));
+    }
     final name = TextEditingController(text: existing?.name ?? '');
     final remark = TextEditingController(text: existing?.remark ?? '');
     final policies = <ResourcePolicy>{
       for (final rule in existing?.policies ?? <types.RolePolicy>[])
-        if (rule.action == PolicyAction.POLICY_ACTION_ALLOW) rule.resource,
+        if (rule.action == PolicyAction.POLICY_ACTION_ALLOW &&
+            allowed.contains(rule.resource))
+          rule.resource,
     };
-    // Editing a name must not convert existing deny rules into grants.
+    // Preserve rules the current user cannot manage, as well as existing denies.
     final retainedRules = <ResourcePolicy, types.RolePolicy>{
       for (final rule in existing?.policies ?? <types.RolePolicy>[])
-        if (rule.action != PolicyAction.POLICY_ACTION_ALLOW)
+        if (rule.action != PolicyAction.POLICY_ACTION_ALLOW ||
+            !allowed.contains(rule.resource))
           rule.resource: rule.deepCopy(),
     };
     final groups = <String, List<ResourcePolicy>>{};
-    for (final policy in ResourcePolicy.values.where((p) => p.value != 0)) {
+    for (final policy in ResourcePolicy.values.where(
+      (p) => p.value != 0 && allowed.contains(p),
+    )) {
       final group = policy.name.endsWith('_USER')
           ? 'Users'
           : policy.name.endsWith('_TENANT')
@@ -744,10 +782,12 @@ class _RolesListState extends State<_RolesList> {
                   ),
                   const SizedBox(height: 6),
                   const Text(
-                    'Tick the permissions to grant to this role.',
+                    'You can only grant permissions assigned to your account.',
                     style: TextStyle(color: Color(0xFF667788), fontSize: 13),
                   ),
                   const SizedBox(height: 16),
+                  if (groups.isEmpty)
+                    const Text('No permissions available to grant.'),
                   for (final group in groups.entries) ...[
                     Card(
                       clipBehavior: Clip.antiAlias,
@@ -866,12 +906,45 @@ class _RolesListState extends State<_RolesList> {
             updated.policies
               ..clear()
               ..addAll(rules);
-            await widget.gateway.updateRole(updated);
+            final original = {
+              for (final p in existing.policies) p.resource: p.action,
+            };
+            final changed =
+                rules.length != original.length ||
+                rules.any((p) => original[p.resource] != p.action);
+            if (changed &&
+                rules.any(
+                  (p) =>
+                      p.action == PolicyAction.POLICY_ACTION_ALLOW &&
+                      !allowed.contains(p.resource),
+                )) {
+              throw const HarbourApiException(
+                'This role includes permissions you do not hold. You can update its name and remarks, but cannot replace its policies.',
+              );
+            }
+            await widget.gateway.updateRole(updated, updatePolicies: changed);
           }
         },
       ),
     );
     if (saved == true && mounted) _reload();
+  }
+
+  Future<void> _deleteRole(types.Role role) async {
+    final deleted = await showDialog<bool>(
+      context: context,
+      builder: (_) => ActionDialog(
+        title: 'Delete role?',
+        submitLabel: 'Delete role',
+        fields: [
+          Text(
+            'Delete "${role.name}"? Users assigned to this role will lose its permissions.',
+          ),
+        ],
+        submit: () => widget.gateway.deleteRole(role.id.toInt()),
+      ),
+    );
+    if (deleted == true && mounted) _reload();
   }
 
   @override
@@ -1037,6 +1110,13 @@ class _RolesListState extends State<_RolesList> {
                                       ? null
                                       : () => _editRole(role),
                                   icon: const Icon(Icons.edit_outlined),
+                                ),
+                                IconButton(
+                                  tooltip: 'Delete role',
+                                  onPressed: loading || _openingRole
+                                      ? null
+                                      : () => _deleteRole(role),
+                                  icon: const Icon(Icons.delete_outline),
                                 ),
                               ],
                             ),

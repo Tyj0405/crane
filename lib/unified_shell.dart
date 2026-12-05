@@ -1379,6 +1379,7 @@ class _UnifiedHarbourShellState extends State<UnifiedHarbourShell> {
       onDispatch: _dispatchNotification,
     ),
     HarbourSection.map => SystemMapPage(
+      gateway: _api is PortSource ? (_api as PortSource).ports : null,
       infrastructures: ControlMockData.infrastructures,
       vessels: _vessels,
     ),

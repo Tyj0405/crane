@@ -60,14 +60,10 @@ List<LatLng>? convertFromGeoJsonMultiPolygon(Map<String, Object?> geojson) {
 }
 
 class AreaPicker extends StatefulWidget {
-  final LatLngBounds bounds;
+  final List<LatLng> bounds;
   final List<LatLng> polyPoints;
 
-  const AreaPicker({
-    super.key,
-    required this.bounds,
-    required this.polyPoints,
-  });
+  const AreaPicker({super.key, required this.bounds, required this.polyPoints});
 
   @override
   State<StatefulWidget> createState() => _AreaPickerState();
@@ -103,16 +99,20 @@ class _AreaPickerState extends State<AreaPicker> {
     return Scaffold(
       body: FlutterMap(
         options: MapOptions(
-            onTap: (_, ll) {
-              polyEditor.add(areaPolygon.points, ll);
-            },
-            // For backwards compatibility with pre v5 don't use const
-            // ignore: prefer_const_constructors
-            initialCameraFit: CameraFit.bounds(
-                bounds: widget.bounds,
-                padding: const EdgeInsets.all(48),
-                maxZoom: 17
-            ),
+          onTap: (_, ll) {
+            polyEditor.add(areaPolygon.points, ll);
+          },
+          // For backwards compatibility with pre v5 don't use const
+          // ignore: prefer_const_constructors
+          initialCenter: const LatLng(0, 0),
+          initialZoom: 2,
+          initialCameraFit: widget.bounds.isEmpty
+              ? null
+              : CameraFit.bounds(
+                  bounds: LatLngBounds.fromPoints(widget.bounds),
+                  padding: const EdgeInsets.all(48),
+                  maxZoom: 17,
+                ),
         ),
         children: [
           TileLayer(
@@ -127,10 +127,9 @@ class _AreaPickerState extends State<AreaPicker> {
             attributions: [
               TextSourceAttribution(
                 'OpenStreetMap contributors',
-                onTap: () =>
-                    launchUrl(
-                      Uri.parse('https://openstreetmap.org/copyright'),
-                    ), // (external)
+                onTap: () => launchUrl(
+                  Uri.parse('https://openstreetmap.org/copyright'),
+                ), // (external)
               ),
             ],
           ),
@@ -140,6 +139,7 @@ class _AreaPickerState extends State<AreaPicker> {
         mainAxisAlignment: MainAxisAlignment.end,
         children: [
           FloatingActionButton(
+            heroTag: null,
             child: const Icon(Icons.replay),
             onPressed: () {
               setState(() {
@@ -149,6 +149,7 @@ class _AreaPickerState extends State<AreaPicker> {
           ),
           SizedBox(width: 10),
           FloatingActionButton(
+            heroTag: null,
             child: const Icon(Icons.play_arrow),
             onPressed: () {
               Navigator.pop(context, widget.polyPoints);

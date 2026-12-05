@@ -26,8 +26,9 @@ abstract interface class AdministrationGateway {
   Future<List<types.Role>> listRoles();
   Future<types.Role> getRole(int id);
   Future<void> createRole(types.RoleCreate info);
-  Future<void> updateRole(types.Role info);
+  Future<void> updateRole(types.Role info, {bool updatePolicies = true});
   Future<void> deleteRole(int id);
+  Future<List<types.BriefRolePolicy>> getSelfPolicies();
 }
 
 final class ConnectAdministrationGateway implements AdministrationGateway {
@@ -116,14 +117,20 @@ final class ConnectAdministrationGateway implements AdministrationGateway {
   }
 
   @override
-  Future<void> updateRole(types.Role info) async {
+  Future<void> updateRole(types.Role info, {bool updatePolicies = true}) async {
     await _roles.updateRole(
       roles.UpdateRoleRequest(
         info: info,
-        updateMask: FieldMask(paths: ['name', 'remark', 'policies']),
+        updateMask: FieldMask(
+          paths: ['name', 'remark', if (updatePolicies) 'policies'],
+        ),
       ),
     );
   }
+
+  @override
+  Future<List<types.BriefRolePolicy>> getSelfPolicies() async =>
+      (await _roles.getSelfPolicies(roles.GetSelfPoliciesRequest())).policies;
 
   @override
   Future<void> deleteRole(int id) async {

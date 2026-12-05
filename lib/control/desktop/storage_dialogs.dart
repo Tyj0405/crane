@@ -1,3 +1,4 @@
+import '../../widgets/area_picker.dart';
 import '../control_common.dart';
 import '../../api/port_api.dart';
 import 'package:flutter/material.dart';
@@ -200,10 +201,20 @@ class _StorageEditorState extends State<StorageEditor> {
           )
         else
           Text('Wharf: ${_record!.locationLabel} (#${_record!.parentId})'),
-        AreaSelectionField(
-          area: _area,
-          boundsSource: widget.boundsSource,
-          onChanged: (value) => _area = value,
+        TextButton(
+          onPressed: () async {
+            final selected = await pickArea(
+              context,
+              points: _area == null
+                  ? []
+                  : convertFromGeoJsonMultiPolygon(_area!) ?? [],
+              source: widget.boundsSource,
+            );
+            if (selected != null && mounted) {
+              setState(() => _area = convertGeoJsonMultiPolygon(selected));
+            }
+          },
+          child: const Text('Choose area'),
         ),
         if (_type == 'Liquid Tank')
           TextFormField(

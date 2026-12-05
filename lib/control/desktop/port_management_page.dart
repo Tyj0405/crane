@@ -1,4 +1,3 @@
-import 'package:flutter_map/flutter_map.dart';
 import 'package:latlong2/latlong.dart';
 
 import '../../api/storage_api.dart';
@@ -157,7 +156,10 @@ class _PortManagementPageState extends State<PortManagementPage> {
           ? 'Enter a whole number from $min to 2147483647.'
           : null;
     }
-    List<LatLng> polyPoints = record?.area != null ? convertFromGeoJsonMultiPolygon(record!.area!) ?? [] : [];
+
+    List<LatLng> polyPoints = record?.area != null
+        ? convertFromGeoJsonMultiPolygon(record!.area!) ?? []
+        : [];
 
     final saved = await showDialog<bool>(
       context: context,
@@ -203,23 +205,19 @@ class _PortManagementPageState extends State<PortManagementPage> {
                     : null;
               },
             ),
-          TextButton(onPressed: () async {
-            polyPoints = await showDialog<List<LatLng>>(
-              context: context,
-              builder: (BuildContext context) => Dialog(
-                child: AreaPicker(
-                  bounds: LatLngBounds.fromPoints([
-                    LatLng(3.0437212, 101.356112152),
-                    LatLng(3.051158138, 101.356112152),
-                    LatLng(3.051158138, 101.3569374),
-                    LatLng(3.0437212, 101.3569374),
-                    LatLng(3.0437212, 101.356112152),
-                  ]),
-                  polyPoints: polyPoints,
-                ),
-              ),
-            ) ?? polyPoints;
-          }, child: const Text('Choose area')),
+          TextButton(
+            onPressed: () async {
+              final selected = await pickArea(
+                context,
+                points: polyPoints,
+                source: gateway is PortBoundsSource
+                    ? gateway as PortBoundsSource
+                    : null,
+              );
+              if (selected != null) polyPoints = selected;
+            },
+            child: const Text('Choose area'),
+          ),
           if (type == 'Berth')
             TextFormField(
               controller: dwt,
