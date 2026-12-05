@@ -23,7 +23,24 @@ class SystemMapPage extends StatefulWidget {
 }
 
 class _SystemMapPageState extends State<SystemMapPage> {
+  final _mapKey = GlobalKey<_PortMapCardState>();
   late Future<(List<InfrastructureRecord>, List<LatLng>)> _future = _load();
+
+  Future<void> _locateVessel(VesselRecord vessel) async {
+    final map = _mapKey.currentState;
+    if (map == null) return;
+    if (!map.locateVessel(vessel)) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('No location is available for ${vessel.name}.')),
+      );
+      return;
+    }
+    await Scrollable.ensureVisible(
+      map.context,
+      duration: const Duration(milliseconds: 300),
+      alignment: 0,
+    );
+  }
 
   Future<(List<InfrastructureRecord>, List<LatLng>)> _load() async {
     final gateway = widget.gateway;
@@ -90,13 +107,13 @@ class _SystemMapPageState extends State<SystemMapPage> {
                 ),
               ),
               PortMapCard(
-                key: ObjectKey(records),
+                key: _mapKey,
                 infrastructures: records,
                 vessels: widget.vessels,
                 bounds: bounds,
               ),
               const SizedBox(height: 14),
-              VesselsCard(vessels: widget.vessels),
+              VesselsCard(vessels: widget.vessels, onLocate: _locateVessel),
             ],
           );
         },
@@ -104,21 +121,23 @@ class _SystemMapPageState extends State<SystemMapPage> {
 }
 
 List<Map<String, Object?>> geoJsonFeaturesFromInfrastructures(
-    Iterable<InfrastructureRecord> infrastructures) {
+  Iterable<InfrastructureRecord> infrastructures,
+) {
   return infrastructures
       .where((infra) => infra.area != null)
       .map(
         (infra) => {
-      'type': 'Feature',
-      'properties': {
-        'class': 'infrastructure',
-        'type': infra.type,
-        'name': infra.name,
-        'identification': infra.identification,
-      },
-      'geometry': infra.area,
-    },
-  ).toList();
+          'type': 'Feature',
+          'properties': {
+            'class': 'infrastructure',
+            'type': infra.type,
+            'name': infra.name,
+            'identification': infra.identification,
+          },
+          'geometry': infra.area,
+        },
+      )
+      .toList();
 }
 
 List<Map<String, Object?>> geoJsonFeaturesFromVessels(
@@ -128,16 +147,17 @@ List<Map<String, Object?>> geoJsonFeaturesFromVessels(
       .where((vessel) => vessel.coordinate != null)
       .map(
         (vessel) => {
-      'type': 'Feature',
-      'properties': {
-        'class': 'vessel',
-        'type': vessel.type,
-        'name': vessel.name,
-        'identification': vessel.callsign,
-      },
-      'geometry': vessel.coordinate,
-    },
-  ).toList();
+          'type': 'Feature',
+          'properties': {
+            'class': 'vessel',
+            'type': vessel.type,
+            'name': vessel.name,
+            'identification': vessel.callsign,
+          },
+          'geometry': vessel.coordinate,
+        },
+      )
+      .toList();
 }
 
 const _infrastructureColors = <String, Color>{
@@ -184,7 +204,7 @@ class PortMapCard extends StatefulWidget {
   const PortMapCard({
     super.key,
     required this.infrastructures,
-    required this.vessels,
+    this.vessels = const [],
     this.bounds = const [],
   });
 
@@ -197,7 +217,59 @@ class PortMapCard extends StatefulWidget {
 }
 
 class _PortMapCardState extends State<PortMapCard> {
+  final _mapController = MapController();
   final LayerHitNotifier<Object> _hitNotifier = ValueNotifier(null);
+
+  bool locateVessel(VesselRecord vessel) {
+    final points = <LatLng>[];
+    void collect(Object? value) {
+      if (value is! List) return;
+      if (value.length >= 2 && value[0] is num && value[1] is num) {
+        final longitude = (value[0] as num).toDouble();
+        final latitude = (value[1] as num).toDouble();
+        if (longitude.isFinite &&
+            latitude.isFinite &&
+            longitude >= -180 &&
+            longitude <= 180 &&
+            latitude >= -90 &&
+            latitude <= 90) {
+          points.add(LatLng(latitude, longitude));
+        }
+      } else {
+        for (final child in value) {
+          collect(child);
+        }
+      }
+    }
+
+    collect(vessel.coordinate?['coordinates']);
+    if (points.isEmpty) return false;
+    final bounds = LatLngBounds.fromPoints(points);
+    if (bounds.southWest == bounds.northEast) {
+      _mapController.move(points.first, 18);
+    } else {
+      final narrow = _mapController.camera.nonRotatedSize.width < 600;
+      _mapController.fitCamera(
+        CameraFit.bounds(
+          bounds: bounds,
+          padding: narrow
+              ? const EdgeInsets.fromLTRB(40, 300, 40, 40)
+              : const EdgeInsets.fromLTRB(48, 48, 360, 48),
+          maxZoom: 18,
+        ),
+      );
+    }
+    setState(
+      () => _selected = {
+        'class': 'vessel',
+        'type': vessel.type,
+        'name': vessel.name,
+        'identification': vessel.callsign,
+      },
+    );
+    return true;
+  }
+
   Map<String, dynamic>? _selected;
 
   @override
@@ -208,6 +280,7 @@ class _PortMapCardState extends State<PortMapCard> {
 
   @override
   void dispose() {
+    _mapController.dispose();
     _hitNotifier.dispose();
     super.dispose();
   }
@@ -365,6 +438,7 @@ class _PortMapCardState extends State<PortMapCard> {
 
   FlutterMap _buildMap(BuildContext context) {
     return FlutterMap(
+      mapController: _mapController,
       options: MapOptions(
         initialCenter: const LatLng(0, 0),
         initialZoom: 2,
@@ -399,11 +473,12 @@ class _PortMapCardState extends State<PortMapCard> {
               }
               setState(() => _selected = hits.first as Map<String, dynamic>);
             },
-            child: GeoJsonLayer.memory({
+            child: GeoJsonLayer.memory(
+              {
                 'type': 'FeatureCollection',
-                'features':
-                geoJsonFeaturesFromInfrastructures(widget.infrastructures)
-                  ..addAll(geoJsonFeaturesFromVessels(widget.vessels)),
+                'features': geoJsonFeaturesFromInfrastructures(
+                  widget.infrastructures,
+                )..addAll(geoJsonFeaturesFromVessels(widget.vessels)),
               },
               onPolygon: onPolygon,
               hitNotifier: _hitNotifier,
@@ -426,7 +501,9 @@ class _PortMapCardState extends State<PortMapCard> {
 }
 
 class VesselsCard extends StatelessWidget {
-  const VesselsCard({super.key, required this.vessels});
+  const VesselsCard({super.key, required this.vessels, this.onLocate});
+
+  final ValueChanged<VesselRecord>? onLocate;
 
   final List<VesselRecord> vessels;
 
@@ -448,47 +525,65 @@ class VesselsCard extends StatelessWidget {
               runSpacing: 12,
               children: vessels
                   .map(
-                    (vessel) => Container(
-                      width: 245,
-                      padding: const EdgeInsets.all(11),
-                      decoration: BoxDecoration(
-                        color: vessel.status.color.withValues(alpha: 0.07),
-                        borderRadius: BorderRadius.circular(11),
-                        border: Border.all(
-                          color: vessel.status.color.withValues(alpha: 0.2),
-                        ),
-                      ),
-                      child: Row(
-                        children: [
-                          Icon(
-                            Icons.directions_boat_rounded,
-                            color: vessel.status.color,
-                          ),
-                          const SizedBox(width: 9),
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  vessel.name,
-                                  style: const TextStyle(
-                                    fontSize: 11,
-                                    fontWeight: FontWeight.w700,
-                                  ),
+                    (vessel) => Tooltip(
+                      message: 'Locate ${vessel.name} on map',
+                      child: Material(
+                        color: Colors.transparent,
+                        child: InkWell(
+                          key: ValueKey('locate-vessel-${vessel.id}'),
+                          borderRadius: BorderRadius.circular(11),
+                          onTap: onLocate == null
+                              ? null
+                              : () => onLocate!(vessel),
+                          child: Container(
+                            width: 245,
+                            padding: const EdgeInsets.all(11),
+                            decoration: BoxDecoration(
+                              color: vessel.status.color.withValues(
+                                alpha: 0.07,
+                              ),
+                              borderRadius: BorderRadius.circular(11),
+                              border: Border.all(
+                                color: vessel.status.color.withValues(
+                                  alpha: 0.2,
                                 ),
-                                Text(
-                                  '${vessel.status.label} · ${vessel.locationLabel}',
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: const TextStyle(
-                                    color: Color(0xFF74838F),
-                                    fontSize: 9,
+                              ),
+                            ),
+                            child: Row(
+                              children: [
+                                Icon(
+                                  Icons.directions_boat_rounded,
+                                  color: vessel.status.color,
+                                ),
+                                const SizedBox(width: 9),
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Text(
+                                        vessel.name,
+                                        style: const TextStyle(
+                                          fontSize: 11,
+                                          fontWeight: FontWeight.w700,
+                                        ),
+                                      ),
+                                      Text(
+                                        '${vessel.status.label} · ${vessel.locationLabel}',
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: const TextStyle(
+                                          color: Color(0xFF74838F),
+                                          fontSize: 9,
+                                        ),
+                                      ),
+                                    ],
                                   ),
                                 ),
                               ],
                             ),
                           ),
-                        ],
+                        ),
                       ),
                     ),
                   )
