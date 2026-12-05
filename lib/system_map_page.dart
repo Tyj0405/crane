@@ -1,3 +1,5 @@
+import 'api/port_api.dart';
+import 'api/harbour_api.dart' show HarbourApiException;
 import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:flutter_map_geojson2/flutter_map_geojson2.dart';
@@ -6,25 +8,97 @@ import 'package:url_launcher/url_launcher.dart';
 
 import 'control/control_models.dart';
 
-class SystemMapPage extends StatelessWidget {
+class SystemMapPage extends StatefulWidget {
   const SystemMapPage({
     super.key,
     required this.infrastructures,
     required this.vessels,
+    this.gateway,
   });
-
   final List<InfrastructureRecord> infrastructures;
   final List<VesselRecord> vessels;
+  final PortGateway? gateway;
+  @override
+  State<SystemMapPage> createState() => _SystemMapPageState();
+}
+
+class _SystemMapPageState extends State<SystemMapPage> {
+  late Future<(List<InfrastructureRecord>, List<LatLng>)> _future = _load();
+
+  Future<(List<InfrastructureRecord>, List<LatLng>)> _load() async {
+    final gateway = widget.gateway;
+    if (gateway == null) return (widget.infrastructures, <LatLng>[]);
+    final results = await Future.wait<Object>([
+      gateway.loadPorts(),
+      gateway is PortBoundsSource
+          ? (gateway as PortBoundsSource).getBounds()
+          : Future.value(<LatLng>[]),
+    ]);
+    return (
+      results[0] as List<InfrastructureRecord>,
+      results[1] as List<LatLng>,
+    );
+  }
 
   @override
-  Widget build(BuildContext context) => ListView(
-    padding: const EdgeInsets.all(24),
-    children: [
-      PortMapCard(infrastructures: infrastructures),
-      const SizedBox(height: 14),
-      VesselsCard(vessels: vessels),
-    ],
-  );
+  void didUpdateWidget(covariant SystemMapPage oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!identical(oldWidget.gateway, widget.gateway) ||
+        (widget.gateway == null &&
+            oldWidget.infrastructures != widget.infrastructures)) {
+      _future = _load();
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) =>
+      FutureBuilder<(List<InfrastructureRecord>, List<LatLng>)>(
+        future: _future,
+        builder: (context, snapshot) {
+          if (snapshot.connectionState != ConnectionState.done) {
+            return const Center(child: CircularProgressIndicator());
+          }
+          if (snapshot.hasError) {
+            return Center(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(HarbourApiException.from(snapshot.error!).message),
+                  TextButton(
+                    onPressed: () => setState(() {
+                      _future = _load();
+                    }),
+                    child: const Text('Retry'),
+                  ),
+                ],
+              ),
+            );
+          }
+          final (records, bounds) = snapshot.data!;
+          return ListView(
+            padding: const EdgeInsets.all(24),
+            children: [
+              Align(
+                alignment: Alignment.centerRight,
+                child: IconButton(
+                  tooltip: 'Refresh map',
+                  icon: const Icon(Icons.refresh),
+                  onPressed: () => setState(() {
+                    _future = _load();
+                  }),
+                ),
+              ),
+              PortMapCard(
+                key: ObjectKey(records),
+                infrastructures: records,
+                bounds: bounds,
+              ),
+              const SizedBox(height: 14),
+              VesselsCard(vessels: widget.vessels),
+            ],
+          );
+        },
+      );
 }
 
 Map<String, Object?> geoJsonFeatureCollectionsFromInfrastructureRecords(
@@ -38,8 +112,6 @@ Map<String, Object?> geoJsonFeatureCollectionsFromInfrastructureRecords(
           (infra) => {
             'type': 'Feature',
             'properties': {
-              // 'fill': 'rgba(130, 47, 47, 1)',
-              // 'fill-opacity': 0.3,
               'type': infra.type,
               'name': infra.name,
               'identification': infra.identification,
@@ -51,6 +123,13 @@ Map<String, Object?> geoJsonFeatureCollectionsFromInfrastructureRecords(
   };
 }
 
+const _infrastructureColors = <String, Color>{
+  'Port': Color(0xFF2563EB),
+  'Terminal': Color(0xFF0D9488),
+  'Channel': Color(0xFF7C3AED),
+  'Anchorage': Color(0xFFD97706),
+};
+
 Polygon onPolygon(
   List<LatLng> points,
   List<List<LatLng>>? holes,
@@ -59,25 +138,61 @@ Polygon onPolygon(
 }) {
   final polygon = defaultOnPolygon(points, holes, props, defaults: defaults);
   var label = '';
-  if (props.containsValue('type')) {
+  if (props.containsKey('type')) {
     label = "${props['type']} - ${props['identification']}";
   }
+
+  final color = _infrastructureColors[props['type']];
 
   return Polygon(
     points: polygon.points,
     holePointsList: polygon.holePointsList,
-    color: polygon.color,
-    borderColor: polygon.borderColor,
-    borderStrokeWidth: polygon.borderStrokeWidth,
+    color: color?.withValues(alpha: 0.16) ?? polygon.color,
+    borderColor: color ?? polygon.borderColor,
+    borderStrokeWidth: color == null ? polygon.borderStrokeWidth : 2,
     hitValue: props,
     label: label,
+    labelStyle: TextStyle(
+      color: Color.alphaBlend(Colors.black54, color ?? const Color(0xFF334155)),
+      backgroundColor: Colors.white,
+      fontSize: 12,
+      fontWeight: FontWeight.w700,
+    ),
+    rotateLabel: true,
+    labelPlacementCalculator: const PolygonLabelPlacementCalculator.polylabel(),
   );
 }
 
-class PortMapCard extends StatelessWidget {
-  const PortMapCard({super.key, required this.infrastructures});
+class PortMapCard extends StatefulWidget {
+  const PortMapCard({
+    super.key,
+    required this.infrastructures,
+    this.bounds = const [],
+  });
+
+  final List<LatLng> bounds;
 
   final List<InfrastructureRecord> infrastructures;
+
+  @override
+  State<PortMapCard> createState() => _PortMapCardState();
+}
+
+class _PortMapCardState extends State<PortMapCard> {
+  final LayerHitNotifier<Object> _hitNotifier = ValueNotifier(null);
+  Map<String, dynamic>? _selected;
+
+  @override
+  void didUpdateWidget(covariant PortMapCard oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.infrastructures != widget.infrastructures) _selected = null;
+  }
+
+  @override
+  void dispose() {
+    _hitNotifier.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -88,12 +203,28 @@ class PortMapCard extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             const Text(
-              'Port Klang infrastructure map',
+              'Port infrastructure map',
               style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800),
             ),
             const Text(
               'Terminals, wharfs, berths, anchorages, channels and storage',
               style: TextStyle(color: Color(0xFF74838F), fontSize: 10),
+            ),
+            const SizedBox(height: 12),
+            Wrap(
+              spacing: 16,
+              runSpacing: 8,
+              children: [
+                for (final entry in _infrastructureColors.entries)
+                  Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(Icons.square_rounded, size: 12, color: entry.value),
+                      const SizedBox(width: 6),
+                      Text(entry.key, style: const TextStyle(fontSize: 12)),
+                    ],
+                  ),
+              ],
             ),
             const SizedBox(height: 14),
             LayoutBuilder(
@@ -104,7 +235,108 @@ class PortMapCard extends StatelessWidget {
                   borderRadius: BorderRadius.circular(15),
                   border: Border.all(color: const Color(0xFFC7DDE3)),
                 ),
-                child: _buildMap(context),
+                clipBehavior: Clip.antiAlias,
+                child: Stack(
+                  children: [
+                    _buildMap(context),
+                    if (_selected != null)
+                      Positioned(
+                        top: 12,
+                        right: 12,
+                        left: constraints.maxWidth < 400 ? 12 : null,
+                        child: _buildDetails(_selected!),
+                      ),
+                  ],
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildDetails(Map<String, dynamic> props) {
+    final type = props['type']?.toString() ?? 'Infrastructure';
+    final color = _infrastructureColors[type] ?? const Color(0xFF475569);
+    final name = props['name']?.toString().trim();
+    final identification = props['identification']?.toString().trim();
+    return Container(
+      key: const ValueKey('map-area-details'),
+      width: 320,
+      constraints: const BoxConstraints(maxHeight: 280),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: color.withValues(alpha: 0.35)),
+        boxShadow: const [
+          BoxShadow(
+            color: Color(0x260F172A),
+            blurRadius: 20,
+            offset: Offset(0, 6),
+          ),
+        ],
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: SingleChildScrollView(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Container(height: 4, color: color),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 8, 8, 0),
+              child: Row(
+                children: [
+                  Icon(Icons.layers_outlined, size: 20, color: color),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      type,
+                      style: TextStyle(
+                        color: Color.alphaBlend(Colors.black54, color),
+                        fontSize: 13,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ),
+                  IconButton(
+                    tooltip: 'Close area details',
+                    onPressed: () => setState(() => _selected = null),
+                    icon: const Icon(Icons.close, size: 20),
+                  ),
+                ],
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    name == null || name.isEmpty ? type : name,
+                    style: const TextStyle(
+                      color: Color(0xFF142D3B),
+                      fontSize: 17,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  const Text(
+                    'Identification',
+                    style: TextStyle(color: Color(0xFF526475), fontSize: 12),
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    identification == null || identification.isEmpty
+                        ? 'Not provided'
+                        : identification,
+                    style: const TextStyle(
+                      color: Color(0xFF142D3B),
+                      fontSize: 14,
+                    ),
+                  ),
+                ],
               ),
             ),
           ],
@@ -114,12 +346,22 @@ class PortMapCard extends StatelessWidget {
   }
 
   FlutterMap _buildMap(BuildContext context) {
-    final LayerHitNotifier<Object> hitNotifier = ValueNotifier(null);
-
     return FlutterMap(
       options: MapOptions(
-        initialCenter: LatLng(3.051158137869781, 101.35611215220187),
-        initialZoom: 15,
+        initialCenter: const LatLng(0, 0),
+        initialZoom: 2,
+        onTap: (_, _) {
+          if (_hitNotifier.value?.hitValues.isNotEmpty != true) {
+            setState(() => _selected = null);
+          }
+        },
+        initialCameraFit: widget.bounds.isEmpty
+            ? null
+            : CameraFit.bounds(
+                bounds: LatLngBounds.fromPoints(widget.bounds),
+                padding: const EdgeInsets.all(48),
+                maxZoom: 17,
+              ),
       ),
       children: [
         TileLayer(
@@ -130,47 +372,21 @@ class PortMapCard extends StatelessWidget {
           hitTestBehavior: HitTestBehavior.deferToChild,
           cursor: SystemMouseCursors.click,
           child: GestureDetector(
-            onTap: () async {
-              final LayerHitResult<Object>? result = hitNotifier.value;
-              if (result == null) return;
-
-              final props = result.hitValues.first as Map<String, dynamic>;
-              final entry = OverlayEntry(
-                builder: (_) => Positioned(
-                  top: result.point.dy + 150, // magic numbers
-                  left: result.point.dx + 120,
-                  child: Material(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Text(
-                          props['identification'],
-                          style: const TextStyle(
-                            fontWeight: FontWeight.bold,
-                            fontSize: 13,
-                          ),
-                        ),
-                        const SizedBox(height: 8),
-                        Text("Name: ${props['name']}"),
-                        const SizedBox(height: 4),
-                        Text("Type: ${props['type']}"),
-                      ],
-                    ),
-                  ),
-                ),
-              );
-
-              Overlay.of(context).insert(entry);
-              await Future.delayed(Duration(seconds: 4));
-              entry.remove();
+            behavior: HitTestBehavior.translucent,
+            onTap: () {
+              final hits = _hitNotifier.value?.hitValues;
+              if (hits == null || hits.isEmpty) {
+                setState(() => _selected = null);
+                return;
+              }
+              setState(() => _selected = hits.first as Map<String, dynamic>);
             },
             child: GeoJsonLayer.memory(
               geoJsonFeatureCollectionsFromInfrastructureRecords(
-                infrastructures,
+                widget.infrastructures,
               ),
               onPolygon: onPolygon,
-              hitNotifier: hitNotifier,
+              hitNotifier: _hitNotifier,
             ),
           ),
         ),

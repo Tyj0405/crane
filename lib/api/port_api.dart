@@ -1,3 +1,4 @@
+import 'package:latlong2/latlong.dart';
 import 'dart:convert';
 
 import 'package:connectrpc/connect.dart' as connect;
@@ -42,9 +43,7 @@ abstract interface class PortGateway {
 }
 
 abstract interface class PortBoundsSource {
-  Future<Map<String, Object?>?> getPortsBoundingBox({
-    List<int> portIds = const [],
-  });
+  Future<List<LatLng>> getBounds({List<int> portIds = const []});
 }
 
 final class ConnectPortGateway implements PortGateway, PortBoundsSource {
@@ -63,18 +62,26 @@ final class ConnectPortGateway implements PortGateway, PortBoundsSource {
   final ChannelServiceClient _channel;
 
   @override
-  Future<Map<String, Object?>?> getPortsBoundingBox({
-    List<int> portIds = const [],
-  }) async {
+  Future<List<LatLng>> getBounds({List<int> portIds = const []}) async {
     try {
       final result = await _port.getPortsBoundingBox(
         port.GetPortsBoundingBoxRequest(
           portIds: portIds.toSet().map(Int64.new),
         ),
       );
-      if (!result.hasPolygon() || result.polygon.isEmpty) return null;
+      if (!result.hasPolygon() || result.polygon.isEmpty) return [];
       final decoded = jsonDecode(utf8.decode(result.polygon));
-      return decoded == null ? null : Map<String, Object?>.from(decoded as Map);
+      if (decoded == null) return [];
+      final rings = decoded['coordinates'] as List;
+      if (rings.isEmpty) return [];
+      return (rings.first as List)
+          .map(
+            (point) => LatLng(
+              (point[1] as num).toDouble(),
+              (point[0] as num).toDouble(),
+            ),
+          )
+          .toList();
     } catch (error) {
       throw HarbourApiException.from(error);
     }
@@ -112,7 +119,7 @@ final class ConnectPortGateway implements PortGateway, PortBoundsSource {
               'Port',
               p.name,
               p.callsign,
-              p.area.isNotEmpty ? jsonDecode(utf8.decode(p.area)) : null
+              p.area.isNotEmpty ? jsonDecode(utf8.decode(p.area)) : null,
             ),
           );
           for (final a in p.anchorages) {

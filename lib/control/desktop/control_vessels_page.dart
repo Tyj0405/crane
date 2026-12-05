@@ -1,6 +1,7 @@
+import '../../widgets/area_picker.dart';
+import '../../api/harbour_api.dart' show HarbourApiException;
 import '../../auth/auth_flow.dart';
 import '../../api/port_api.dart';
-import '../../administration/action_dialog.dart';
 import 'package:flutter/material.dart';
 
 import '../control_common.dart';
@@ -459,18 +460,23 @@ class _TrafficBoardState extends State<_TrafficBoard> {
       return;
     }
     setState(() => _busy.add(vessel.id));
-    await showDialog<bool>(
-      context: context,
-      builder: (_) => ActionDialog(
-        title: 'Update vessel status',
-        submitLabel: 'Update status',
-        fields: [
-          Text('${vessel.name}: ${vessel.status.label} → ${status.label}'),
-        ],
-        submit: () => widget.onUpdate!(vessel.copyWith(status: status)),
-      ),
-    );
-    if (mounted) setState(() => _busy.remove(vessel.id));
+    try {
+      await widget.onUpdate!(vessel.copyWith(status: status));
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(HarbourApiException.from(error).message),
+            action: SnackBarAction(
+              label: 'Retry',
+              onPressed: () => _change(vessel, status),
+            ),
+          ),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _busy.remove(vessel.id));
+    }
   }
 
   Future<void> _details(VesselRecord vessel) async {
@@ -798,12 +804,25 @@ Future<VesselRecord?> _vesselEditorDialog(
                     ],
                   ),
                   const Divider(height: 28),
-                  AreaSelectionField(
-                    area: coordinate,
-                    boundsSource: ports is PortBoundsSource
-                        ? ports as PortBoundsSource
-                        : null,
-                    onChanged: (value) => coordinate = value,
+                  TextButton(
+                    onPressed: () async {
+                      final selected = await pickArea(
+                        context,
+                        points: coordinate == null
+                            ? []
+                            : convertFromGeoJsonMultiPolygon(coordinate!) ?? [],
+                        source: ports is PortBoundsSource
+                            ? ports as PortBoundsSource
+                            : null,
+                      );
+                      if (selected != null && context.mounted) {
+                        setState(
+                          () =>
+                              coordinate = convertGeoJsonMultiPolygon(selected),
+                        );
+                      }
+                    },
+                    child: const Text('Choose area'),
                   ),
                   const SizedBox(height: 12),
                   DropdownButtonFormField<VesselNavigationStatus>(

@@ -94,7 +94,8 @@ class _HarbourAuthGateState extends State<HarbourAuthGate> {
   @override
   void initState() {
     super.initState();
-    _restore();
+    _restoring = _sessionStore != null;
+    _initialize();
   }
 
   Future<void> _store(Future<void> Function() operation) {
@@ -195,13 +196,19 @@ class _HarbourAuthGateState extends State<HarbourAuthGate> {
     }
   }
 
-  _HarbourAuthGateState() {
-    refreshPreferences();
+  Future<void> _initialize() async {
+    try {
+      await refreshPreferences();
+    } catch (_) {
+      // Remembered form fields are optional; secure-session restore can proceed.
+    }
+    if (mounted) await _restore();
   }
 
-  void refreshPreferences() async {
+  Future<void> refreshPreferences() async {
     final SharedPreferences prefs = await SharedPreferences.getInstance();
 
+    if (!mounted) return;
     final serverAddress = prefs.get('serverAddress') as String?;
     if (serverAddress != null) {
       _serverAddress = serverAddress;
@@ -625,39 +632,44 @@ class _DesktopAuthCard extends StatelessWidget {
   final Widget form;
 
   @override
-  Widget build(BuildContext context) => IntrinsicHeight(
-    child: Container(
-      constraints: const BoxConstraints(minHeight: 650),
-      clipBehavior: Clip.antiAlias,
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(28),
-        border: Border.all(color: const Color(0xFFDDE7EA)),
-        boxShadow: const [
-          BoxShadow(
-            color: Color(0x1A173A45),
-            blurRadius: 36,
-            offset: Offset(0, 16),
-          ),
-        ],
-      ),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          const SizedBox(width: 410, child: _BrandPanel()),
-          Expanded(
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 58, vertical: 44),
-              child: Center(
-                child: ConstrainedBox(
-                  constraints: const BoxConstraints(maxWidth: 470),
-                  child: form,
-                ),
-              ),
+  Widget build(BuildContext context) => Container(
+    width: double.infinity,
+    constraints: const BoxConstraints(minHeight: 650),
+    clipBehavior: Clip.antiAlias,
+    decoration: BoxDecoration(
+      color: Colors.white,
+      borderRadius: BorderRadius.circular(28),
+      border: Border.all(color: const Color(0xFFDDE7EA)),
+      boxShadow: const [
+        BoxShadow(
+          color: Color(0x1A173A45),
+          blurRadius: 36,
+          offset: Offset(0, 16),
+        ),
+      ],
+    ),
+    // Let the form determine the height, including wrapped errors and validators.
+    // The surrounding scroll view can then expose the entire card.
+    child: Stack(
+      children: [
+        const Positioned(
+          left: 0,
+          top: 0,
+          bottom: 0,
+          width: 410,
+          child: _BrandPanel(),
+        ),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(468, 44, 58, 44),
+          child: Align(
+            heightFactor: 1,
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 470),
+              child: form,
             ),
           ),
-        ],
-      ),
+        ),
+      ],
     ),
   );
 }
@@ -766,9 +778,11 @@ class _BrandPanel extends StatelessWidget {
                     color: _tealBright,
                   ),
                   SizedBox(width: 8),
-                  Text(
-                    'Password + email verification',
-                    style: TextStyle(color: Color(0xFFABC0CA), fontSize: 12),
+                  Expanded(
+                    child: Text(
+                      'Password + email verification',
+                      style: TextStyle(color: Color(0xFFABC0CA), fontSize: 12),
+                    ),
                   ),
                 ],
               ),
