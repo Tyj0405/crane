@@ -5,17 +5,19 @@ import 'package:flutter_map_line_editor/flutter_map_line_editor.dart';
 import 'package:latlong2/latlong.dart';
 import 'package:url_launcher/url_launcher.dart';
 
-Map<String, Object?> convertGeoJsonMultiPolygon(List<LatLng> polyPoints) {
+Map<String, Object?>? convertGeoJsonMultiPolygon(List<LatLng> polyPoints) {
   var coordinates = polyPoints
       .map((ll) => [ll.longitude, ll.latitude])
       .toList();
-  if (polyPoints.isNotEmpty) {
-    final first = polyPoints.first;
-    final last = polyPoints.last;
+  if (polyPoints.isEmpty) {
+    return null;
+  }
 
-    if (first != last) {
-      coordinates.add([first.longitude, first.latitude]);
-    }
+  final first = polyPoints.first;
+  final last = polyPoints.last;
+
+  if (first != last) {
+    coordinates.add([first.longitude, first.latitude]);
   }
 
   return {
@@ -58,14 +60,12 @@ List<LatLng>? convertFromGeoJsonMultiPolygon(Map<String, Object?> geojson) {
 }
 
 class AreaPicker extends StatefulWidget {
-  final LatLng center;
-  final double zoom;
+  final LatLngBounds bounds;
   final List<LatLng> polyPoints;
 
   const AreaPicker({
     super.key,
-    required this.center,
-    required this.zoom,
+    required this.bounds,
     required this.polyPoints,
   });
 
@@ -103,13 +103,16 @@ class _AreaPickerState extends State<AreaPicker> {
     return Scaffold(
       body: FlutterMap(
         options: MapOptions(
-          onTap: (_, ll) {
-            polyEditor.add(areaPolygon.points, ll);
-          },
-          // For backwards compatibility with pre v5 don't use const
-          // ignore: prefer_const_constructors
-          initialCenter: widget.center,
-          initialZoom: widget.zoom,
+            onTap: (_, ll) {
+              polyEditor.add(areaPolygon.points, ll);
+            },
+            // For backwards compatibility with pre v5 don't use const
+            // ignore: prefer_const_constructors
+            initialCameraFit: CameraFit.bounds(
+                bounds: widget.bounds,
+                padding: const EdgeInsets.all(48),
+                maxZoom: 17
+            ),
         ),
         children: [
           TileLayer(
@@ -124,9 +127,10 @@ class _AreaPickerState extends State<AreaPicker> {
             attributions: [
               TextSourceAttribution(
                 'OpenStreetMap contributors',
-                onTap: () => launchUrl(
-                  Uri.parse('https://openstreetmap.org/copyright'),
-                ), // (external)
+                onTap: () =>
+                    launchUrl(
+                      Uri.parse('https://openstreetmap.org/copyright'),
+                    ), // (external)
               ),
             ],
           ),

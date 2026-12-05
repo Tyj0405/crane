@@ -1,4 +1,8 @@
+import 'package:flutter_map/flutter_map.dart';
+import 'package:latlong2/latlong.dart';
+
 import '../../api/storage_api.dart';
+import '../../widgets/area_picker.dart';
 import 'storage_dialogs.dart';
 
 import '../../api/port_api.dart';
@@ -153,8 +157,7 @@ class _PortManagementPageState extends State<PortManagementPage> {
           ? 'Enter a whole number from $min to 2147483647.'
           : null;
     }
-
-    Map<String, Object?>? area = record?.area;
+    List<LatLng> polyPoints = record?.area != null ? convertFromGeoJsonMultiPolygon(record!.area!) ?? [] : [];
 
     final saved = await showDialog<bool>(
       context: context,
@@ -200,13 +203,23 @@ class _PortManagementPageState extends State<PortManagementPage> {
                     : null;
               },
             ),
-          AreaSelectionField(
-            area: area,
-            boundsSource: gateway is PortBoundsSource
-                ? gateway as PortBoundsSource
-                : null,
-            onChanged: (value) => area = value,
-          ),
+          TextButton(onPressed: () async {
+            polyPoints = await showDialog<List<LatLng>>(
+              context: context,
+              builder: (BuildContext context) => Dialog(
+                child: AreaPicker(
+                  bounds: LatLngBounds.fromPoints([
+                    LatLng(3.0437212, 101.356112152),
+                    LatLng(3.051158138, 101.356112152),
+                    LatLng(3.051158138, 101.3569374),
+                    LatLng(3.0437212, 101.3569374),
+                    LatLng(3.0437212, 101.356112152),
+                  ]),
+                  polyPoints: polyPoints,
+                ),
+              ),
+            ) ?? polyPoints;
+          }, child: const Text('Choose area')),
           if (type == 'Berth')
             TextFormField(
               controller: dwt,
@@ -242,7 +255,7 @@ class _PortManagementPageState extends State<PortManagementPage> {
                 ? terminalType
                 : identification.text.trim(),
             locationLabel: parent?.name ?? record?.locationLabel ?? '—',
-            area: area,
+            area: convertGeoJsonMultiPolygon(polyPoints),
             parentId: parent?.id ?? record?.parentId,
             parentType: parent?.type ?? record?.parentType,
             terminalType: type == 'Terminal' ? terminalType : null,
