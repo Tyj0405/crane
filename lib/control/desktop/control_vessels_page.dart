@@ -1,3 +1,6 @@
+import '../../auth/auth_flow.dart';
+import '../../api/port_api.dart';
+import '../../administration/action_dialog.dart';
 import 'package:flutter/material.dart';
 
 import '../control_common.dart';
@@ -139,14 +142,17 @@ class ControlEntryRequestsPage extends StatelessWidget {
 }
 
 class ControlShipLogPage extends StatelessWidget {
-  const ControlShipLogPage({super.key, required this.vessels});
+  const ControlShipLogPage({super.key, required this.vessels, this.onUpdate});
+  final Future<void> Function(VesselRecord)? onUpdate;
 
   final List<VesselRecord> vessels;
 
   @override
   Widget build(BuildContext context) => Padding(
     padding: const EdgeInsets.all(24),
-    child: Card(child: _TrafficBoard(vessels: vessels)),
+    child: Card(
+      child: _TrafficBoard(vessels: vessels, onUpdate: onUpdate),
+    ),
   );
 }
 
@@ -433,10 +439,75 @@ class _EntryRequests extends StatelessWidget {
   );
 }
 
-class _TrafficBoard extends StatelessWidget {
-  const _TrafficBoard({required this.vessels});
-
+class _TrafficBoard extends StatefulWidget {
+  const _TrafficBoard({required this.vessels, this.onUpdate});
   final List<VesselRecord> vessels;
+  final Future<void> Function(VesselRecord)? onUpdate;
+  @override
+  State<_TrafficBoard> createState() => _TrafficBoardState();
+}
+
+class _TrafficBoardState extends State<_TrafficBoard> {
+  final Set<int> _busy = {};
+  Future<void> _change(
+    VesselRecord vessel,
+    VesselNavigationStatus status,
+  ) async {
+    if (_busy.contains(vessel.id) ||
+        vessel.status == status ||
+        widget.onUpdate == null) {
+      return;
+    }
+    setState(() => _busy.add(vessel.id));
+    await showDialog<bool>(
+      context: context,
+      builder: (_) => ActionDialog(
+        title: 'Update vessel status',
+        submitLabel: 'Update status',
+        fields: [
+          Text('${vessel.name}: ${vessel.status.label} → ${status.label}'),
+        ],
+        submit: () => widget.onUpdate!(vessel.copyWith(status: status)),
+      ),
+    );
+    if (mounted) setState(() => _busy.remove(vessel.id));
+  }
+
+  Future<void> _details(VesselRecord vessel) async {
+    await showDialog<void>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text(vessel.name),
+        content: SizedBox(
+          width: 420,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text('VES-${vessel.id} · ${vessel.type}'),
+              const SizedBox(height: 12),
+              StatusChip(
+                label: vessel.status.label,
+                color: vessel.status.color,
+              ),
+              const SizedBox(height: 12),
+              Text('Owner: ${vessel.ownerCompany}'),
+              Text('Location: ${vessel.locationLabel}'),
+              Text('IMO: ${vessel.imo.isEmpty ? '—' : vessel.imo}'),
+              Text('MMSI: ${vessel.mmsi.isEmpty ? '—' : vessel.mmsi}'),
+              Text('Deadweight: ${vessel.dwt}'),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('Close'),
+          ),
+        ],
+      ),
+    );
+  }
 
   @override
   Widget build(BuildContext context) => SingleChildScrollView(
@@ -445,102 +516,129 @@ class _TrafficBoard extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         const Text(
-          'Shipping vessel docking state',
-          style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800),
+          'Vessel status board',
+          style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700),
         ),
-        const SizedBox(height: 5),
-        const Text(
-          'Underway → Docking ↔ Anchored · Docking → Moored → Underway',
-          style: TextStyle(color: Color(0xFF75838F), fontSize: 10),
+        const SizedBox(height: 8),
+        Text(
+          widget.onUpdate == null
+              ? 'Double-click a vessel to view details.'
+              : 'Double-click for details. Drag a vessel to another column to update its status.',
         ),
         const SizedBox(height: 16),
         LayoutBuilder(
-          builder: (context, constraints) {
-            final width = constraints.maxWidth < 900
-                ? 260.0
-                : (constraints.maxWidth - 42) / 4;
-            return SingleChildScrollView(
-              scrollDirection: Axis.horizontal,
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: VesselNavigationStatus.values
-                    .map(
-                      (status) => Container(
-                        width: width,
-                        margin: const EdgeInsets.only(right: 14),
-                        padding: const EdgeInsets.all(12),
-                        decoration: BoxDecoration(
-                          color: status.color.withValues(alpha: 0.06),
-                          borderRadius: BorderRadius.circular(13),
-                          border: Border.all(
-                            color: status.color.withValues(alpha: 0.25),
-                          ),
+          builder: (context, constraints) => SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                // Docking is a preview-only value; the server supports these three states.
+                for (final status in [
+                  VesselNavigationStatus.underway,
+                  VesselNavigationStatus.anchored,
+                  VesselNavigationStatus.moored,
+                ])
+                  DragTarget<VesselRecord>(
+                    key: ValueKey('vessel-status-${status.name}'),
+                    onWillAcceptWithDetails: (d) =>
+                        widget.onUpdate != null &&
+                        d.data.status != status &&
+                        !_busy.contains(d.data.id),
+                    onAcceptWithDetails: (d) => _change(d.data, status),
+                    builder: (context, candidates, rejected) => Container(
+                      width: constraints.maxWidth < 800
+                          ? 260
+                          : (constraints.maxWidth - 28) / 3,
+                      constraints: const BoxConstraints(minHeight: 220),
+                      margin: const EdgeInsets.only(right: 14),
+                      padding: const EdgeInsets.all(12),
+                      decoration: BoxDecoration(
+                        color: status.color.withValues(
+                          alpha: candidates.isEmpty ? .06 : .2,
                         ),
-                        child: Column(
-                          children: [
-                            Row(
-                              children: [
-                                Container(
-                                  width: 9,
-                                  height: 9,
-                                  decoration: BoxDecoration(
-                                    color: status.color,
-                                    shape: BoxShape.circle,
-                                  ),
-                                ),
-                                const SizedBox(width: 7),
-                                Expanded(
-                                  child: Text(
-                                    status.label,
-                                    style: const TextStyle(
-                                      fontWeight: FontWeight.w800,
-                                    ),
-                                  ),
-                                ),
-                                Text(
-                                  '${vessels.where((v) => v.status == status).length}',
-                                ),
-                              ],
-                            ),
-                            const SizedBox(height: 11),
-                            ...vessels
-                                .where((vessel) => vessel.status == status)
-                                .map(
-                                  (vessel) => Card(
-                                    child: Padding(
-                                      padding: const EdgeInsets.all(11),
-                                      child: Column(
-                                        crossAxisAlignment:
-                                            CrossAxisAlignment.start,
-                                        children: [
-                                          Text(
-                                            vessel.name,
-                                            style: const TextStyle(
-                                              fontWeight: FontWeight.w700,
-                                            ),
-                                          ),
-                                          Text(
-                                            vessel.locationLabel,
-                                            style: const TextStyle(
-                                              color: Color(0xFF75838F),
-                                              fontSize: 9,
-                                            ),
-                                          ),
-                                        ],
-                                      ),
-                                    ),
-                                  ),
-                                ),
-                          ],
+                        borderRadius: BorderRadius.circular(13),
+                        border: Border.all(
+                          color: status.color.withValues(alpha: .35),
                         ),
                       ),
-                    )
-                    .toList(),
-              ),
-            );
-          },
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          Text(
+                            status.label,
+                            style: const TextStyle(fontWeight: FontWeight.w700),
+                          ),
+                          const SizedBox(height: 12),
+                          for (final vessel in widget.vessels.where(
+                            (v) =>
+                                v.status == status ||
+                                (status == VesselNavigationStatus.underway &&
+                                    v.status == VesselNavigationStatus.docking),
+                          ))
+                            Padding(
+                              padding: const EdgeInsets.only(bottom: 8),
+                              child: Draggable<VesselRecord>(
+                                data: vessel,
+                                maxSimultaneousDrags:
+                                    widget.onUpdate == null ||
+                                        _busy.contains(vessel.id)
+                                    ? 0
+                                    : 1,
+                                feedback: Material(
+                                  elevation: 6,
+                                  borderRadius: BorderRadius.circular(12),
+                                  child: Padding(
+                                    padding: const EdgeInsets.all(16),
+                                    child: Text(vessel.name),
+                                  ),
+                                ),
+                                childWhenDragging: Opacity(
+                                  opacity: .3,
+                                  child: _card(vessel),
+                                ),
+                                child: _card(vessel),
+                              ),
+                            ),
+                        ],
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          ),
         ),
       ],
+    ),
+  );
+  Widget _card(VesselRecord vessel) => Card(
+    child: InkWell(
+      key: ValueKey('ship-log-vessel-${vessel.id}'),
+      onDoubleTap: () => _details(vessel),
+      child: Padding(
+        padding: const EdgeInsets.all(12),
+        child: Row(
+          children: [
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    vessel.name,
+                    style: const TextStyle(fontWeight: FontWeight.w700),
+                  ),
+                  Text(vessel.locationLabel),
+                ],
+              ),
+            ),
+            IconButton(
+              tooltip: 'View vessel details',
+              onPressed: () => _details(vessel),
+              icon: const Icon(Icons.info_outline),
+            ),
+            if (widget.onUpdate != null) const Icon(Icons.drag_indicator),
+          ],
+        ),
+      ),
     ),
   );
 }
@@ -570,6 +668,9 @@ Future<VesselRecord?> _vesselEditorDialog(
   var status = vessel?.status == VesselNavigationStatus.docking
       ? VesselNavigationStatus.underway
       : vessel?.status ?? VesselNavigationStatus.underway;
+  Map<String, Object?>? coordinate = vessel?.coordinate;
+  final api = HarbourAuthScope.maybeOf(context)?.api;
+  final ports = api is PortSource ? (api as PortSource).ports : null;
   var locationKind = vessel?.locationKind ?? VesselLocationKind.berth;
   final route = DialogRoute<VesselRecord>(
     context: context,
@@ -697,6 +798,14 @@ Future<VesselRecord?> _vesselEditorDialog(
                     ],
                   ),
                   const Divider(height: 28),
+                  AreaSelectionField(
+                    area: coordinate,
+                    boundsSource: ports is PortBoundsSource
+                        ? ports as PortBoundsSource
+                        : null,
+                    onChanged: (value) => coordinate = value,
+                  ),
+                  const SizedBox(height: 12),
                   DropdownButtonFormField<VesselNavigationStatus>(
                     initialValue: status,
                     decoration: const InputDecoration(
@@ -777,6 +886,7 @@ Future<VesselRecord?> _vesselEditorDialog(
                   ownerCompanyId: int.parse(ownerId.text.trim()),
                   ownerCompany: ownerName.text.trim(),
                   status: status,
+                  coordinate: coordinate,
                   locationId: int.parse(locationId.text.trim()),
                   locationKind: locationKind,
                   locationLabel:

@@ -1,5 +1,6 @@
 import 'dart:async';
-
+import 'session_store.dart';
+import 'package:connectrpc/connect.dart' as connect;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -47,10 +48,16 @@ class HarbourAuthScope extends InheritedWidget {
 }
 
 class HarbourAuthGate extends StatefulWidget {
-  const HarbourAuthGate({required this.child, this.gatewayFactory, super.key});
+  const HarbourAuthGate({
+    required this.child,
+    this.gatewayFactory,
+    this.sessionStore,
+    super.key,
+  });
 
   final Widget child;
   final HarbourGatewayFactory? gatewayFactory;
+  final SessionStore? sessionStore;
 
   @override
   State<HarbourAuthGate> createState() => _HarbourAuthGateState();
@@ -78,6 +85,115 @@ class _HarbourAuthGateState extends State<HarbourAuthGate> {
   HarbourGateway? _api;
   HarbourGateway? _actingApi;
   int? _actingUserId;
+  late final SessionStore? _sessionStore =
+      widget.sessionStore ??
+      (widget.gatewayFactory == null ? const SecureSessionStore() : null);
+  Future<void> _sessionWrites = Future.value();
+  bool _restoring = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _restore();
+  }
+
+  Future<void> _store(Future<void> Function() operation) {
+    final next = _sessionWrites.then((_) => operation());
+    _sessionWrites = next.catchError((Object _) {});
+    return next;
+  }
+
+  Future<void> _restore() async {
+    if (_sessionStore == null) return;
+    setState(() => _restoring = true);
+    try {
+      final saved = await _sessionStore.read();
+      if (saved == null || !mounted) return;
+      _serverAddress = saved.server;
+      _tenantController.text = saved.tenant;
+      final api = (widget.gatewayFactory ?? HarbourApi.new)(saved.server);
+      if (api is! PersistentSessionGateway) return;
+      final persistent = api as PersistentSessionGateway;
+      // Preserve a rotated refresh token even if the following account request is temporarily unavailable.
+      persistent.onSessionTokenChanged = (value) {
+        unawaited(
+          _store(
+            () => _sessionStore.save(
+              SavedSession(
+                server: saved.server,
+                tenant: saved.tenant,
+                refreshToken: value,
+              ),
+            ),
+          ).catchError((Object _) {}),
+        );
+      };
+      try {
+        await persistent.restoreSession(saved.refreshToken);
+      } finally {
+        persistent.onSessionTokenChanged = null;
+        await _sessionWrites;
+      }
+      if (!mounted) return;
+      _api = api;
+      await _remember(api);
+      if (mounted) setState(() => _authenticated = true);
+    } catch (error) {
+      if (error is connect.ConnectException &&
+          (error.code == connect.Code.unauthenticated ||
+              error.code == connect.Code.permissionDenied ||
+              error.code == connect.Code.invalidArgument)) {
+        await _store(() => _sessionStore.clear());
+      }
+      if (mounted) {
+        _errorMessage =
+            'Could not restore your session. Please sign in again. ${HarbourApiException.from(error).message}';
+      }
+    } finally {
+      if (mounted) setState(() => _restoring = false);
+    }
+  }
+
+  Future<void> _remember(HarbourGateway api) async {
+    if (_sessionStore == null || api is! PersistentSessionGateway) return;
+    final session = api as PersistentSessionGateway;
+    final token = session.sessionRefreshToken;
+    if (token == null || token.isEmpty) return;
+    final server = api.baseUrl, tenant = _tenantController.text.trim();
+    Future<void> save(String value) => _store(
+      () => _sessionStore.save(
+        SavedSession(server: server, tenant: tenant, refreshToken: value),
+      ),
+    );
+    session.onSessionTokenChanged = (value) {
+      unawaited(
+        save(value).catchError((Object error) {
+          if (mounted) {
+            ScaffoldMessenger.of(context).showSnackBar(
+              const SnackBar(
+                content: Text(
+                  'Could not save the refreshed session. You may need to sign in again next time.',
+                ),
+              ),
+            );
+          }
+        }),
+      );
+    };
+    try {
+      await save(token);
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text(
+              'Signed in, but this device could not securely save your session.',
+            ),
+          ),
+        );
+      }
+    }
+  }
 
   _HarbourAuthGateState() {
     refreshPreferences();
@@ -179,6 +295,8 @@ class _HarbourAuthGateState extends State<HarbourAuthGate> {
           _codeController.clear();
         });
       } else {
+        await _remember(api);
+        if (!mounted) return;
         setState(() {
           _busy = false;
           _authenticated = true;
@@ -215,6 +333,7 @@ class _HarbourAuthGateState extends State<HarbourAuthGate> {
       } else {
         await api.submitAuthenticatorCode(_codeController.text);
       }
+      await _remember(api);
       if (!mounted) return;
       setState(() {
         _busy = false;
@@ -271,6 +390,24 @@ class _HarbourAuthGateState extends State<HarbourAuthGate> {
 
   void _logout() {
     final api = _api;
+    if (api is PersistentSessionGateway) {
+      (api as PersistentSessionGateway).onSessionTokenChanged = null;
+    }
+    if (_sessionStore != null) {
+      unawaited(
+        _store(() => _sessionStore.clear()).catchError((Object _) {
+          if (mounted) {
+            ScaffoldMessenger.of(context).showSnackBar(
+              const SnackBar(
+                content: Text(
+                  'Could not remove the saved session from this device.',
+                ),
+              ),
+            );
+          }
+        }),
+      );
+    }
     _passwordController.clear();
     _codeController.clear();
     setState(() {
@@ -346,6 +483,9 @@ class _HarbourAuthGateState extends State<HarbourAuthGate> {
 
   @override
   Widget build(BuildContext context) {
+    if (_restoring) {
+      return const Scaffold(body: Center(child: CircularProgressIndicator()));
+    }
     if (_authenticated) {
       return HarbourAuthScope(
         logout: _logout,

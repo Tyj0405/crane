@@ -1,3 +1,4 @@
+import '../auth/session_store.dart';
 import 'storage_api.dart';
 import 'port_api.dart';
 import 'administration_api.dart';
@@ -395,7 +396,12 @@ abstract interface class AdministrationSource {
 }
 
 final class HarbourApi
-    implements HarbourGateway, AdministrationSource, PortSource, StorageSource {
+    implements
+        HarbourGateway,
+        AdministrationSource,
+        PortSource,
+        StorageSource,
+        PersistentSessionGateway {
   HarbourApi(
     String serverAddress, {
     this._original,
@@ -461,6 +467,40 @@ final class HarbourApi
 
   final HarbourApi? _original;
   final int? _actingUserId;
+  bool _signedOut = false;
+  Future<void>? _refreshInFlight;
+  @override
+  void Function(String)? onSessionTokenChanged;
+  @override
+  String? get sessionRefreshToken => _refreshToken;
+
+  @override
+  Future<void> restoreSession(String refreshToken) async {
+    _signedOut = false;
+    _sessionRefreshToken = refreshToken;
+    await _refreshSession();
+    // Refreshing a partial 2FA session must not unlock the application.
+    await AccountServiceClient(
+      _transport,
+    ).viewAccount(accountv1.ViewAccountRequest());
+  }
+
+  Future<void> _refreshSession() {
+    if (_original != null) return _original._refreshSession();
+    return _refreshInFlight ??= _performRefresh().whenComplete(
+      () => _refreshInFlight = null,
+    );
+  }
+
+  Future<void> _performRefresh() async {
+    final response = await _authClient.refreshToken(
+      authv1.RefreshTokenRequest(refreshToken: _refreshToken),
+    );
+    if (_signedOut) throw const HarbourApiException('You have signed out.');
+    _accessToken = response.accessToken;
+    _refreshToken = response.refreshToken;
+  }
+
   String? _sessionAccessToken;
   String? _sessionRefreshToken;
   String? get _accessToken => _original?._accessToken ?? _sessionAccessToken;
@@ -478,6 +518,9 @@ final class HarbourApi
       _original._refreshToken = value;
     } else {
       _sessionRefreshToken = value;
+      if (value != null && value.isNotEmpty && !_signedOut) {
+        onSessionTokenChanged?.call(value);
+      }
     }
   }
 
@@ -607,16 +650,7 @@ final class HarbourApi
               _refreshToken != null &&
               error.code == connect.Code.unauthenticated &&
               error.message == "not authenticated") {
-            try {
-              final response = await _authClient.refreshToken(
-                authv1.RefreshTokenRequest(refreshToken: _refreshToken),
-              );
-
-              _accessToken = response.accessToken;
-              _refreshToken = response.refreshToken;
-            } catch (error) {
-              //
-            }
+            await _refreshSession();
 
             request.headers['Authorization'] = 'Bearer $_accessToken';
             return await next(request);
@@ -712,6 +746,8 @@ final class HarbourApi
   @override
   Future<void> logout() async {
     final refreshToken = _refreshToken;
+    _signedOut = true;
+    onSessionTokenChanged = null;
     try {
       if (_accessToken != null && refreshToken != null) {
         await _authClient.logout(
@@ -1914,7 +1950,11 @@ final class ConnectShippingGateway implements ShippingGateway {
   }
 }
 
-final class ConnectVesselGateway implements VesselGateway {
+abstract interface class VesselStatusGateway {
+  Future<void> updateNavigationStatus(VesselRecord vessel);
+}
+
+final class ConnectVesselGateway implements VesselGateway, VesselStatusGateway {
   ConnectVesselGateway(this._client);
 
   final VesselServiceClient _client;
@@ -1966,6 +2006,20 @@ final class ConnectVesselGateway implements VesselGateway {
   }
 
   @override
+  Future<void> updateNavigationStatus(VesselRecord vessel) async {
+    try {
+      await _client.updateVessel(
+        vesselv1.UpdateVesselRequest(
+          info: _vesselToProto(vessel),
+          updateMask: protobuf.FieldMask(paths: ['navigation.status']),
+        ),
+      );
+    } catch (error) {
+      throw HarbourApiException.from(error);
+    }
+  }
+
+  @override
   Future<void> updateVessel(VesselRecord vessel) async {
     try {
       final locationPath = switch (vessel.locationKind) {
@@ -1986,6 +2040,7 @@ final class ConnectVesselGateway implements VesselGateway {
               'callsign',
               'dwt',
               'navigation.status',
+              if (vessel.coordinate != null) 'navigation.coordinate',
               'owner_company.id',
               ?locationPath,
             ],
@@ -2193,6 +2248,11 @@ VesselRecord _vesselFromProto(typesv1.Vessel value) {
     ownerCompany: value.hasOwnerCompany()
         ? value.ownerCompany.name
         : 'Not linked',
+    coordinate: navigation.coordinate.isEmpty
+        ? null
+        : Map<String, Object?>.from(
+            jsonDecode(utf8.decode(navigation.coordinate)) as Map,
+          ),
     status: _vesselStatusFromProto(navigation.status),
     locationId: locationId,
     locationKind: locationKind,
@@ -2246,6 +2306,9 @@ typesv1.Vessel _vesselToProto(VesselRecord value) {
 typesv1.VesselNavigation _vesselNavigationToProto(VesselRecord value) {
   final navigation = typesv1.VesselNavigation(
     status: _vesselStatusToProto(value.status),
+    coordinate: value.coordinate == null
+        ? null
+        : utf8.encode(jsonEncode(value.coordinate)),
   );
   final location = typesv1.LocationReference(
     id: fixnum.Int64(value.locationId),

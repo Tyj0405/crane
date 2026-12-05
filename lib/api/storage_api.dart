@@ -95,7 +95,9 @@ final class ConnectStorageGateway implements StorageGateway {
               type: type,
               name: item.name,
               identification: '',
-              area: item.area.isNotEmpty ? jsonDecode(utf8.decode(item.area)) : null,
+              area: item.area.isNotEmpty
+                  ? jsonDecode(utf8.decode(item.area))
+                  : null,
               locationLabel: item.wharf.name.isEmpty
                   ? 'Unavailable'
                   : item.wharf.name,
@@ -132,6 +134,7 @@ final class ConnectStorageGateway implements StorageGateway {
     InfrastructureRecord source,
     String name,
     int wharfId, {
+    List<int> area = const [],
     int count = 0,
     int capacity = 0,
   }) => InfrastructureRecord(
@@ -139,7 +142,9 @@ final class ConnectStorageGateway implements StorageGateway {
     type: source.type,
     name: name,
     identification: '',
-    area: null,  // TODO:
+    area: area.isEmpty
+        ? null
+        : Map<String, Object?>.from(jsonDecode(utf8.decode(area)) as Map),
     locationLabel: source.locationLabel,
     currentUsage: count,
     usageLimit: capacity,
@@ -164,6 +169,7 @@ final class ConnectStorageGateway implements StorageGateway {
               record,
               info.name,
               info.wharfId.toInt(),
+              area: info.area,
               count: info.cargos.length,
             ),
             contents: info.cargos
@@ -186,6 +192,7 @@ final class ConnectStorageGateway implements StorageGateway {
               record,
               info.name,
               info.wharfId.toInt(),
+              area: info.area,
               count: info.containers.length,
             ),
             contents: info.containers
@@ -201,6 +208,7 @@ final class ConnectStorageGateway implements StorageGateway {
               record,
               info.name,
               info.wharfId.toInt(),
+              area: info.area,
               capacity: info.maximumVolumeL,
             ),
           );
@@ -239,14 +247,25 @@ final class ConnectStorageGateway implements StorageGateway {
           if (create) {
             await _warehouse.createWarehouse(
               w.CreateWarehouseRequest(
-                info: t.WarehouseCreate(name: record.name, wharfId: wharf),
+                info: t.WarehouseCreate(
+                  name: record.name,
+                  wharfId: wharf,
+                  area: record.areaByteString,
+                ),
               ),
             );
           } else {
             await _warehouse.updateWarehouse(
               w.UpdateWarehouseRequest(
-                info: t.Warehouse(id: id, name: record.name, wharfId: wharf),
-                updateMask: FieldMask(paths: ['name']),
+                info: t.Warehouse(
+                  id: id,
+                  name: record.name,
+                  wharfId: wharf,
+                  area: record.areaByteString,
+                ),
+                updateMask: FieldMask(
+                  paths: ['name', if (record.area != null) 'area'],
+                ),
               ),
             );
           }
@@ -255,7 +274,11 @@ final class ConnectStorageGateway implements StorageGateway {
           if (create) {
             await _yard.createContainerYard(
               y.CreateContainerYardRequest(
-                info: t.ContainerYardCreate(name: record.name, wharfId: wharf),
+                info: t.ContainerYardCreate(
+                  name: record.name,
+                  wharfId: wharf,
+                  area: record.areaByteString,
+                ),
               ),
             );
           } else {
@@ -265,8 +288,11 @@ final class ConnectStorageGateway implements StorageGateway {
                   id: id,
                   name: record.name,
                   wharfId: wharf,
+                  area: record.areaByteString,
                 ),
-                updateMask: FieldMask(paths: ['name']),
+                updateMask: FieldMask(
+                  paths: ['name', if (record.area != null) 'area'],
+                ),
               ),
             );
           }
@@ -278,6 +304,7 @@ final class ConnectStorageGateway implements StorageGateway {
                 info: t.LiquidTankCreate(
                   name: record.name,
                   wharfId: wharf,
+                  area: record.areaByteString,
                   maximumVolumeL: record.usageLimit,
                 ),
               ),
@@ -289,9 +316,16 @@ final class ConnectStorageGateway implements StorageGateway {
                   id: id,
                   name: record.name,
                   wharfId: wharf,
+                  area: record.areaByteString,
                   maximumVolumeL: record.usageLimit,
                 ),
-                updateMask: FieldMask(paths: ['name', 'maximum_volume_l']),
+                updateMask: FieldMask(
+                  paths: [
+                    'name',
+                    'maximum_volume_l',
+                    if (record.area != null) 'area',
+                  ],
+                ),
               ),
             );
           }

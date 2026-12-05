@@ -1,3 +1,5 @@
+import '../control_common.dart';
+import '../../api/port_api.dart';
 import 'package:flutter/material.dart';
 import '../../administration/action_dialog.dart';
 import '../../api/harbour_api.dart' show HarbourApiException;
@@ -11,8 +13,10 @@ class StorageEditor extends StatefulWidget {
     required this.gateway,
     this.record,
     this.contents = false,
+    this.boundsSource,
   });
   final StorageGateway gateway;
+  final PortBoundsSource? boundsSource;
   final InfrastructureRecord? record;
   final bool contents;
   @override
@@ -23,6 +27,7 @@ class _StorageEditorState extends State<StorageEditor> {
   final _name = TextEditingController();
   final _capacity = TextEditingController();
   String _type = 'Warehouse';
+  Map<String, Object?>? _area;
   bool _loading = true;
   String? _error;
   String _query = '';
@@ -48,6 +53,7 @@ class _StorageEditorState extends State<StorageEditor> {
         final details = await widget.gateway.getStorage(record);
         if (!mounted) return;
         _record = details.record;
+        _area = details.record.area;
         _type = details.record.type;
         _name.text = details.record.name;
         _capacity.text = details.record.usageLimit.toString();
@@ -194,6 +200,11 @@ class _StorageEditorState extends State<StorageEditor> {
           )
         else
           Text('Wharf: ${_record!.locationLabel} (#${_record!.parentId})'),
+        AreaSelectionField(
+          area: _area,
+          boundsSource: widget.boundsSource,
+          onChanged: (value) => _area = value,
+        ),
         if (_type == 'Liquid Tank')
           TextFormField(
             controller: _capacity,
@@ -213,7 +224,7 @@ class _StorageEditorState extends State<StorageEditor> {
           type: _type,
           name: _name.text.trim(),
           identification: '',
-          area: null,  // TODO:
+          area: _area,
           parentId: _wharfId,
           parentType: 'Wharf',
           locationLabel:
